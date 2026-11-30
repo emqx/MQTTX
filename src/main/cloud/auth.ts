@@ -5,6 +5,7 @@ import version from '../../version'
 import { randomBytes, createHash, timingSafeEqual } from 'crypto'
 import { AddressInfo } from 'net'
 import { cloudCallbackHtml } from './callbackPage'
+import type { CallbackDiagnostics } from './callbackPage'
 import { CloudToken, CredentialVault } from './storage'
 
 import type { CloudSession, CloudSessionStatus, CloudIssue } from '../../types/cloud'
@@ -15,6 +16,27 @@ interface AuthOptions {
   openExternal: (url: string) => Promise<void>
   now?: () => number
   timeout?: number
+}
+
+const authErrorDescriptions = [
+  ['invalid_request', 'Expected form-encoded request', 'expectedFormEncodedRequest'],
+  ['invalid_request', 'Unsupported User-Agent', 'unsupportedUserAgent'],
+  ['invalid_request', 'Invalid token request', 'invalidTokenRequest'],
+  ['unsupported_grant_type', 'Unsupported grant type', 'unsupportedGrantType'],
+  ['invalid_client', 'Invalid client', 'invalidClient'],
+  ['invalid_grant', 'Invalid authorization code', 'invalidAuthorizationCode'],
+  ['temporarily_unavailable', 'Too many requests. Try again later', 'tooManyRequests'],
+  ['server_error', 'Internal server error', 'internalServerError'],
+] as const
+
+function readAuthError(data: unknown): CallbackDiagnostics['authError'] {
+  if (!data || typeof data !== 'object' || !('error' in data) || !('error_description' in data)) return
+  const { error, error_description: description } = data
+  // Auth defines fixed descriptions. A changed response must not reflect arbitrary text to the browser.
+  const match = authErrorDescriptions.find(([code, expected]) => code === error && expected === description)
+  if (!match) return
+  const [code, , messageKey] = match
+  return { code, messageKey }
 }
 
 export function origin(value: string): string {
@@ -167,6 +189,7 @@ export class CloudAuth {
     })
     const server = http.createServer(async (req, res) => {
       const url = new URL(req.url || '/', 'http://127.0.0.1')
+      const diagnostics: CallbackDiagnostics = { phase: 'callback validation' }
       const reply = (status: number, code: string) => {
         res.writeHead(status, {
           'Content-Type': 'text/html; charset=utf-8',
@@ -175,7 +198,7 @@ export class CloudAuth {
           'X-Content-Type-Options': 'nosniff',
           'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:",
         })
-        res.end(cloudCallbackHtml(code, locale))
+        res.end(cloudCallbackHtml(code, locale, diagnostics))
       }
       if (req.method !== 'GET' || url.pathname !== '/mqttx/callback') return reply(404, 'OPERATION_DENIED')
       const received = url.searchParams.get('state') || ''
@@ -200,8 +223,7 @@ export class CloudAuth {
       this.notify()
       callbackReply = reply
       server.close()
-      let phase = 'token request'
-      let responseStatus: number | undefined
+      diagnostics.phase = 'token request'
       let jsonResponse: boolean | undefined
       try {
         const response = await fetch(`${this.authURL}/api/v2/oauth/token`, {
@@ -220,13 +242,16 @@ export class CloudAuth {
           }),
           signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10000)]),
         })
-        responseStatus = response.status
+        diagnostics.httpStatus = response.status
         jsonResponse = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'application/json'
-        phase = 'token response parsing'
+        diagnostics.phase = 'token response parsing'
         const data = await response.json()
-        phase = 'token response validation'
+        diagnostics.phase = 'token response validation'
+        if (!response.ok) {
+          if (jsonResponse) diagnostics.authError = readAuthError(data)
+          throw new CloudError('AUTH_RESULT_INVALID')
+        }
         if (
-          !response.ok ||
           typeof data.access_token !== 'string' ||
           !data.access_token ||
           data.access_token.length > 16384 ||
@@ -241,9 +266,9 @@ export class CloudAuth {
         if (settled || run !== this.generation) throw new CloudError('AUTH_CANCELLED')
         const token = { value: data.access_token, expiresAt: this.now() + data.expires_in * 1000 }
         // Persist successfully before exposing the new session in memory.
-        phase = 'session storage'
+        diagnostics.phase = 'session storage'
         this.vault.save(token)
-        phase = 'session activation'
+        diagnostics.phase = 'session activation'
         this.token = token
         this.status = 'signed-in'
         this.scheduleExpiry()
@@ -252,7 +277,7 @@ export class CloudAuth {
         settle()
       } catch (e) {
         logCloudFailure(
-          `authorization callback: ${phase} (HTTP ${responseStatus ?? 'unavailable'}, JSON ${
+          `authorization callback: ${diagnostics.phase} (HTTP ${diagnostics.httpStatus ?? 'unavailable'}, JSON ${
             jsonResponse ?? 'unknown'
           })`,
           e,

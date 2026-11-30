@@ -153,15 +153,25 @@ describe('Cloud authorization contract', function () {
     }
   })
 
-  for (const [outcome, code] of [
+  for (const [outcome, code, tokenError] of [
     ['success', 'AUTH_COMPLETE'],
-    ['exchange-failure', 'AUTH_RESULT_INVALID'],
+    [
+      'exchange-failure',
+      'AUTH_RESULT_INVALID',
+      { error: 'invalid_grant', error_description: 'Invalid authorization code' },
+    ],
+    ['unknown-auth-error', 'AUTH_RESULT_INVALID', { error: 'private_error', error_description: 'private details' }],
+    [
+      'unexpected-auth-description',
+      'AUTH_RESULT_INVALID',
+      { error: 'invalid_grant', error_description: '<script>private details</script>' },
+    ],
     ['invalid-json', 'OPERATION_FAILED'],
     ['storage-json-failure', 'OPERATION_FAILED'],
     ['storage-failure', 'STORAGE_UNAVAILABLE'],
     ['cancel', 'AUTH_CANCELLED'],
     ['timeout', 'AUTH_TIMEOUT'],
-  ]) {
+  ] as const) {
     it(`finishes the browser callback with the actual login result after ${outcome}`, async () => {
       let tokenRequests = 0
       let releaseToken!: () => void
@@ -181,9 +191,11 @@ describe('Cloud authorization contract', function () {
           response.end('<html>synthetic-private-response</html>')
           return
         }
-        response.writeHead(outcome === 'exchange-failure' ? 400 : 200, { 'Content-Type': 'application/json' })
+        response.writeHead(tokenError ? 400 : 200, { 'Content-Type': 'application/json' })
         response.end(
-          JSON.stringify({ access_token: 'token', token_type: 'Bearer', expires_in: 3600, scope: 'deployments:read' }),
+          JSON.stringify(
+            tokenError ?? { access_token: 'token', token_type: 'Bearer', expires_in: 3600, scope: 'deployments:read' },
+          ),
         )
       })
       await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -223,7 +235,8 @@ describe('Cloud authorization contract', function () {
       try {
         if (outcome === 'invalid-json' || outcome === 'storage-json-failure')
           console.error = (...values: unknown[]) => records.push(values)
-        const login = auth.login('en')
+        const locale = outcome === 'exchange-failure' ? 'zh' : 'en'
+        const login = auth.login(locale)
         await tokenRequested
         await new Promise<void>((resolve) => setImmediate(resolve))
         assert.isFalse(responseReceived)
@@ -234,11 +247,40 @@ describe('Cloud authorization contract', function () {
         const response = await callbackResponse
         assert.strictEqual(response.status, outcome === 'success' ? 200 : 500)
         assert.include(response.headers.get('content-type') || '', 'text/html')
-        assert.strictEqual(await response.text(), cloudCallbackHtml(code, 'en'))
+        const html = await response.text()
+        if (outcome === 'success' || outcome === 'cancel') {
+          assert.strictEqual(html, cloudCallbackHtml(code, 'en'))
+          assert.notInclude(html, '<details')
+        } else {
+          assert.include(html, '<details class="diagnostics">')
+          assert.include(html, locale === 'zh' ? '<span>错误详情</span>' : '<span>Error details</span>')
+        }
         assert.strictEqual(state.status, outcome === 'success' ? 'signed-in' : 'signed-out')
         assert.strictEqual(saved, outcome === 'success')
         assert.strictEqual(tokenRequests, 1)
-        if (outcome === 'exchange-failure') assert.strictEqual(state.message?.code, 'AUTH_RESULT_INVALID')
+        if (tokenError) {
+          assert.strictEqual(state.message?.code, code)
+          assert.include(html, '<dd>400</dd>')
+          if (outcome === 'exchange-failure') {
+            assert.include(html, '<dd>授权服务的响应未通过校验</dd>')
+            assert.include(html, '<code>invalid_grant</code> · 授权码无效')
+            assert.notInclude(html, tokenError.error_description)
+          } else {
+            assert.include(html, '<dd>Auth response validation failed</dd>')
+            assert.notInclude(html, tokenError.error)
+            assert.notInclude(html, 'private details')
+          }
+        }
+        if (outcome === 'invalid-json') {
+          assert.include(html, '<dd>Could not parse the Auth response</dd>')
+          assert.include(html, '<dd>502</dd>')
+          assert.isBelow(html.indexOf('<dd>502</dd>'), html.indexOf('<dd>Could not parse the Auth response</dd>'))
+          assert.notInclude(html, 'synthetic-private-response')
+        }
+        if (outcome === 'timeout') {
+          assert.include(html, '<dd>Could not complete the token request</dd>')
+          assert.include(html, '<dd>—</dd>')
+        }
         if (outcome === 'invalid-json' || outcome === 'storage-json-failure') {
           const diagnostic = JSON.stringify(records)
           assert.include(
