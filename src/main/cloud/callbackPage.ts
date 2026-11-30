@@ -7,9 +7,15 @@ const MQTTX_LOGO_DATA_URI = require('!!url-loader?limit=true!../../assets/images
 
 type CallbackStatus = 'success' | 'warning' | 'error'
 
+export interface CallbackDiagnostics {
+  phase: keyof typeof messages.callbackPage.failurePhases
+  httpStatus?: number
+  authError?: { code: string; messageKey: keyof typeof messages.callbackPage.authErrors }
+}
+
 function callbackStatus(code: string): {
   kind: CallbackStatus
-  titleKey: keyof typeof messages.callbackPage
+  titleKey: 'successTitle' | 'cancelledTitle' | 'handledTitle' | 'errorTitle'
   iconSvg: string
 } {
   if (code === 'AUTH_COMPLETE') {
@@ -36,7 +42,7 @@ function callbackStatus(code: string): {
   }
 }
 
-export function cloudCallbackHtml(code: string, locale: string): string {
+export function cloudCallbackHtml(code: string, locale: string, diagnostics?: CallbackDiagnostics): string {
   const lang = resolveCloudLocale(locale)
   const { kind, titleKey, iconSvg } = callbackStatus(code)
   const title = escapeXmlForHtml(messages.callbackPage[titleKey][lang])
@@ -46,6 +52,30 @@ export function cloudCallbackHtml(code: string, locale: string): string {
       ? `<a class="support-link" href="mailto:cloud-support@emqx.io">${escapeXmlForHtml(
           messages.callbackPage.contactSupport[lang],
         )}</a>`
+      : ''
+  const diagnosticDetails =
+    kind === 'error' && diagnostics
+      ? `<details class="diagnostics">
+      <summary>
+        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 3 4 3-4 3"/></svg>
+        <span>${messages.callbackPage.diagnostics[lang]}</span>
+      </summary>
+      <div class="diagnostic-content">
+        <dl>
+          <dt>${messages.callbackPage.authHttpStatus[lang]}</dt><dd>${diagnostics.httpStatus ?? '—'}</dd>
+          <dt>${messages.callbackPage.failurePhase[lang]}</dt><dd>${escapeXmlForHtml(
+          messages.callbackPage.failurePhases[diagnostics.phase][lang],
+        )}</dd>
+        </dl>
+        ${
+          diagnostics.authError
+            ? `<p><code>${escapeXmlForHtml(diagnostics.authError.code)}</code> · ${escapeXmlForHtml(
+                messages.callbackPage.authErrors[diagnostics.authError.messageKey][lang],
+              )}</p>`
+            : ''
+        }
+      </div>
+    </details>`
       : ''
 
   return `<!DOCTYPE html>
@@ -96,6 +126,9 @@ export function cloudCallbackHtml(code: string, locale: string): string {
     }
     * {
       box-sizing: border-box;
+    }
+    html {
+      scrollbar-gutter: stable both-edges;
     }
     html,
     body {
@@ -196,11 +229,67 @@ export function cloudCallbackHtml(code: string, locale: string): string {
       line-height: 1.5;
       text-underline-offset: 3px;
     }
+    .diagnostics {
+      position: relative;
+      margin-top: 16px;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+    .diagnostics summary {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      list-style: none;
+      cursor: pointer;
+    }
+    .diagnostics summary::-webkit-details-marker {
+      display: none;
+    }
+    .diagnostics summary svg {
+      flex: none;
+      width: 12px;
+      height: 12px;
+    }
+    .diagnostics[open] summary svg {
+      transform: rotate(90deg);
+    }
+    .diagnostic-content {
+      position: absolute;
+      top: 100%;
+      inset-inline: 0;
+      padding: 8px 0 16px;
+    }
+    .diagnostics:not([open]) .diagnostic-content {
+      display: none;
+    }
+    .diagnostics dl {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 4px 10px;
+      width: fit-content;
+      max-width: 100%;
+      margin: 0 auto;
+      text-align: left;
+    }
+    .diagnostics dt {
+      text-align: right;
+    }
+    .diagnostics dd {
+      margin: 0;
+      color: var(--text-body);
+    }
+    .diagnostics p {
+      margin: 8px 0 0;
+      color: var(--text-body);
+    }
     .footer {
+      width: 100%;
+      max-width: 420px;
       margin-top: 20px;
       font-size: 12px;
       color: var(--text-muted);
       letter-spacing: 0.02em;
+      text-align: center;
     }
   </style>
 </head>
@@ -214,7 +303,10 @@ export function cloudCallbackHtml(code: string, locale: string): string {
     <p class="detail">${detail}</p>
     ${supportLink}
   </main>
-  <footer class="footer">MQTTX &middot; EMQX Cloud</footer>
+  <footer class="footer">
+    <div>MQTTX &middot; EMQX Cloud</div>
+    ${diagnosticDetails}
+  </footer>
 </body>
 </html>`
 }
