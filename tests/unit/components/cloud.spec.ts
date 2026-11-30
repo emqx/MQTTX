@@ -275,7 +275,7 @@ describe('Cloud host appearance and interaction', () => {
     await settle()
     expect(wrapper.find('.cloud-account-menu').exists()).to.equal(false)
     const more = wrapper.find('.cloud-more')
-    expect(more.attributes('aria-label')).to.equal('Remove Cloud extension')
+    expect(more.attributes('aria-label')).to.equal('Extension information')
     let operation = ''
     vm.$confirm = async () => undefined
     ipcRenderer.invoke = async (_channel, method) => {
@@ -284,13 +284,48 @@ describe('Cloud host appearance and interaction', () => {
     }
     await more.trigger('click')
     await settle()
+    expect(wrapper.find(DropdownMenu).find('.cloud-version-item').text()).to.equal('Version unavailable')
     const item = wrapper.find(DropdownItem)
     expect(item.text()).to.equal('Remove Cloud extension')
+    expect(item.classes()).to.include('cloud-extension-remove')
     await item.trigger('click')
     await settle()
     expect(operation).to.equal('remove')
-    // The extension is gone, so the menu's only action no longer applies.
+    // The menu no longer applies once the extension is gone.
     expect(wrapper.find('.cloud-more').exists()).to.equal(false)
+  })
+  it('shows the prepared version before sign-in and the active version after sign-in as read-only information', async () => {
+    vm.frameManager.sync = async () => {}
+    const release = { id: 'r-12345678-1234-1234-1234-123456789abc', version: '1.2.3', url: 'https://example.com' }
+    const state = { ...removed, removed: false, revision: 1, candidate: release }
+    listener({}, state)
+    await settle()
+    await wrapper.find('.cloud-more').trigger('click')
+    await settle()
+    const prepared = wrapper.find(DropdownMenu).find('.cloud-version-item')
+    expect(prepared.find('span').text()).to.equal('Version')
+    expect(prepared.find('code').text()).to.equal('1.2.3')
+    expect(wrapper.findAll(DropdownItem).length).to.equal(1)
+
+    listener(
+      {},
+      {
+        ...state,
+        revision: 2,
+        active: release,
+        candidate: { ...release, id: 'r-12345678-1234-1234-1234-123456789abd', version: '1.2.4' },
+        session: { status: 'signed-in', message: null, expiresAt: null, email: 'reader@example.com' },
+      },
+    )
+    await settle()
+    await wrapper.find('.cloud-more').trigger('click')
+    await settle()
+    const items = wrapper.findAll(DropdownItem)
+    expect(items.length).to.equal(1)
+    expect(items.at(0).text()).to.equal('Sign out')
+    const active = wrapper.findAll(DropdownMenu).at(1).find('.cloud-version-item')
+    expect(active.find('span').text()).to.equal('Version')
+    expect(active.find('code').text()).to.equal('1.2.3')
   })
   it('owns login and cancellation UI without loading an extension while signed out', async () => {
     listener({}, { ...removed, removed: false, revision: 1 })
