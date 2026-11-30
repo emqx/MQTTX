@@ -22,18 +22,38 @@
             <el-dropdown-item command="logout">{{ $t('cloud.logout') }}</el-dropdown-item>
           </el-dropdown-menu>
         </el-dropdown>
-        <el-dropdown v-else-if="!state.removed" class="cloud-more-menu" trigger="click" @command="remove">
+        <el-dropdown
+          v-if="!state.removed"
+          :key="signedIn ? 'signed-in-extension-menu' : 'signed-out-extension-menu'"
+          class="cloud-more-menu"
+          trigger="click"
+          @command="remove"
+        >
           <button
             type="button"
             class="cloud-more"
-            :title="$t('cloud.remove')"
-            :aria-label="$t('cloud.remove')"
+            :title="$t('cloud.extensionInfo')"
+            :aria-label="$t('cloud.extensionInfo')"
             :disabled="removing"
+            @keydown.enter.prevent
           >
             <i class="iconfont icon-more" aria-hidden="true"></i>
           </button>
           <el-dropdown-menu slot="dropdown">
-            <el-dropdown-item command="remove">{{ $t('cloud.remove') }}</el-dropdown-item>
+            <!-- Element UI needs a focus target for arrow navigation when there is no remove action. -->
+            <li class="cloud-extension-details" :tabindex="signedIn ? -1 : null">
+              <div class="cloud-extension-heading">{{ $t('cloud.extensionInfo') }}</div>
+              <div class="cloud-version-item">
+                <template v-if="extensionVersion">
+                  <span>{{ $t('cloud.extensionVersion') }}</span>
+                  <code>{{ extensionVersion }}</code>
+                </template>
+                <template v-else>{{ $t('cloud.extensionVersionUnavailable') }}</template>
+              </div>
+            </li>
+            <el-dropdown-item v-if="!signedIn" class="cloud-extension-remove" command="remove">
+              {{ $t('cloud.remove') }}
+            </el-dropdown-item>
           </el-dropdown-menu>
         </el-dropdown>
       </div>
@@ -226,6 +246,9 @@ export default class Cloud extends Vue {
   private get signedIn(): boolean {
     return this.state.session.status === 'signed-in'
   }
+  private get extensionVersion(): string | undefined {
+    return this.state.active?.version ?? this.state.candidate?.version
+  }
   private get accountInitial(): string {
     return this.state.session.email?.charAt(0).toUpperCase() || ''
   }
@@ -404,6 +427,28 @@ export default class Cloud extends Vue {
 .cloud-more-menu {
   flex-shrink: 0;
   -webkit-app-region: no-drag;
+}
+.cloud-extension-details {
+  padding: 4px 20px;
+  list-style: none;
+}
+.cloud-extension-heading {
+  margin-bottom: 8px;
+  color: var(--color-text-light);
+  font-size: 12px;
+}
+.cloud-version-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  color: var(--color-text-default);
+  font-size: 14px;
+}
+.cloud-extension-remove {
+  margin-top: 6px;
+  padding: 4px 20px 0;
+  border-top: 1px solid var(--color-border-default);
 }
 .cloud-account {
   display: flex;
