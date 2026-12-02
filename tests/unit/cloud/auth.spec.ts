@@ -153,20 +153,9 @@ describe('Cloud authorization contract', function () {
     }
   })
 
-  for (const [outcome, code, tokenError] of [
+  for (const [outcome, code] of [
     ['success', 'AUTH_COMPLETE'],
-    [
-      'exchange-failure',
-      'AUTH_RESULT_INVALID',
-      { error: 'invalid_grant', error_description: 'Invalid authorization code' },
-    ],
-    ['unknown-auth-error', 'AUTH_RESULT_INVALID', { error: 'private_error', error_description: 'private details' }],
-    [
-      'unexpected-auth-description',
-      'AUTH_RESULT_INVALID',
-      { error: 'invalid_grant', error_description: '<script>private details</script>' },
-    ],
-    ['invalid-json', 'OPERATION_FAILED'],
+    ['exchange-failure', 'AUTH_RESULT_INVALID'],
     ['storage-json-failure', 'OPERATION_FAILED'],
     ['storage-failure', 'STORAGE_UNAVAILABLE'],
     ['cancel', 'AUTH_CANCELLED'],
@@ -186,16 +175,9 @@ describe('Cloud authorization contract', function () {
         tokenRequests++
         exchanging()
         await tokenGate
-        if (outcome === 'invalid-json') {
-          response.writeHead(502, { 'Content-Type': 'text/html' })
-          response.end('<html>synthetic-private-response</html>')
-          return
-        }
-        response.writeHead(tokenError ? 400 : 200, { 'Content-Type': 'application/json' })
+        response.writeHead(outcome === 'exchange-failure' ? 400 : 200, { 'Content-Type': 'application/json' })
         response.end(
-          JSON.stringify(
-            tokenError ?? { access_token: 'token', token_type: 'Bearer', expires_in: 3600, scope: 'deployments:read' },
-          ),
+          JSON.stringify({ access_token: 'token', token_type: 'Bearer', expires_in: 3600, scope: 'deployments:read' }),
         )
       })
       await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -233,10 +215,8 @@ describe('Cloud authorization contract', function () {
       const originalLog = console.error
       const records: unknown[][] = []
       try {
-        if (outcome === 'invalid-json' || outcome === 'storage-json-failure')
-          console.error = (...values: unknown[]) => records.push(values)
-        const locale = outcome === 'exchange-failure' ? 'zh' : 'en'
-        const login = auth.login(locale)
+        if (outcome === 'storage-json-failure') console.error = (...values: unknown[]) => records.push(values)
+        const login = auth.login('en')
         await tokenRequested
         await new Promise<void>((resolve) => setImmediate(resolve))
         assert.isFalse(responseReceived)
@@ -250,47 +230,16 @@ describe('Cloud authorization contract', function () {
         const html = await response.text()
         if (outcome === 'success' || outcome === 'cancel') {
           assert.strictEqual(html, cloudCallbackHtml(code, 'en'))
-          assert.notInclude(html, '<details')
-        } else {
-          assert.include(html, '<details class="diagnostics">')
-          assert.include(html, locale === 'zh' ? '<span>错误详情</span>' : '<span>Error details</span>')
         }
         assert.strictEqual(state.status, outcome === 'success' ? 'signed-in' : 'signed-out')
+        assert.strictEqual(state.message?.code, outcome === 'success' || outcome === 'cancel' ? undefined : code)
         assert.strictEqual(saved, outcome === 'success')
         assert.strictEqual(tokenRequests, 1)
-        if (tokenError) {
-          assert.strictEqual(state.message?.code, code)
-          assert.include(html, '<dd>400</dd>')
-          if (outcome === 'exchange-failure') {
-            assert.include(html, '<dd>授权服务的响应未通过校验</dd>')
-            assert.include(html, '<code>invalid_grant</code> · 授权码无效')
-            assert.notInclude(html, tokenError.error_description)
-          } else {
-            assert.include(html, '<dd>Auth response validation failed</dd>')
-            assert.notInclude(html, tokenError.error)
-            assert.notInclude(html, 'private details')
-          }
-        }
-        if (outcome === 'invalid-json') {
-          assert.include(html, '<dd>Could not parse the Auth response</dd>')
-          assert.include(html, '<dd>502</dd>')
-          assert.isBelow(html.indexOf('<dd>502</dd>'), html.indexOf('<dd>Could not parse the Auth response</dd>'))
-          assert.notInclude(html, 'synthetic-private-response')
-        }
-        if (outcome === 'timeout') {
-          assert.include(html, '<dd>Could not complete the token request</dd>')
-          assert.include(html, '<dd>—</dd>')
-        }
-        if (outcome === 'invalid-json' || outcome === 'storage-json-failure') {
+        if (outcome === 'storage-json-failure') {
           const diagnostic = JSON.stringify(records)
-          assert.include(
-            diagnostic,
-            outcome === 'invalid-json'
-              ? 'token response parsing (HTTP 502, JSON false)'
-              : 'session storage (HTTP 200, JSON true)',
-          )
+          assert.include(diagnostic, 'session storage (HTTP 200, JSON true)')
           assert.include(diagnostic, 'SyntaxError')
-          assert.notMatch(diagnostic, /synthetic-private-response|synthetic-private-session/)
+          assert.notInclude(diagnostic, 'synthetic-private-session')
         }
       } finally {
         console.error = originalLog
@@ -301,6 +250,94 @@ describe('Cloud authorization contract', function () {
       }
     })
   }
+
+  describe('browser callback error details', () => {
+    async function readErrorPage(respond: http.RequestListener, locale = 'en', timeout = 2000) {
+      const server = http.createServer(respond)
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+      let callbackResponse!: Promise<Response>
+      const auth = new CloudAuth({
+        authURL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+        getDeviceId: async () => 'device-id',
+        vault: { load: () => null, save() {}, clear() {} },
+        timeout,
+        async openExternal(value) {
+          const authorization = new URL(value)
+          const callback = new URL(authorization.searchParams.get('redirect_uri')!)
+          callback.search = new URLSearchParams({
+            state: authorization.searchParams.get('state')!,
+            code: 'test-code',
+          }).toString()
+          callbackResponse = fetch(callback)
+          await callbackResponse
+        },
+      })
+      const originalLog = console.error
+      const records: unknown[][] = []
+      try {
+        console.error = (...values: unknown[]) => records.push(values)
+        const session = await auth.login(locale)
+        const response = await callbackResponse
+        return { html: await response.text(), diagnostic: JSON.stringify(records), session }
+      } finally {
+        console.error = originalLog
+        auth.dispose()
+        server.closeAllConnections()
+        await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
+      }
+    }
+
+    it('localizes a known Auth error when its JSON response is labeled as plain text', async () => {
+      const { html, diagnostic } = await readErrorPage((_request, response) => {
+        response.writeHead(400, { 'Content-Type': 'text/plain' })
+        response.end(JSON.stringify({ error: 'invalid_grant', error_description: 'Invalid authorization code' }))
+      }, 'zh')
+      assert.include(html, '<details class="diagnostics">')
+      assert.include(html, '<span>错误详情</span>')
+      assert.include(html, '<dd>400</dd>')
+      assert.include(html, '<dd>授权服务的响应未通过校验</dd>')
+      assert.include(html, '<code>invalid_grant</code> · 授权码无效')
+      assert.notInclude(html, 'Invalid authorization code')
+      assert.include(diagnostic, 'token response validation (HTTP 400, JSON false)')
+    })
+
+    for (const [scenario, error, description] of [
+      ['an unknown Auth error code', 'private_error', 'private details'],
+      ['an unexpected description for a known Auth error code', 'invalid_grant', '<script>private details</script>'],
+    ]) {
+      it(`hides details for ${scenario}`, async () => {
+        const { html, session } = await readErrorPage((_request, response) => {
+          response.writeHead(400, { 'Content-Type': 'application/json' })
+          response.end(JSON.stringify({ error, error_description: description }))
+        })
+        assert.strictEqual(session.message?.code, 'AUTH_RESULT_INVALID')
+        assert.include(html, '<dd>400</dd>')
+        assert.include(html, '<dd>Auth response validation failed</dd>')
+        assert.notInclude(html, error)
+        assert.notInclude(html, 'private details')
+      })
+    }
+
+    it('shows the HTTP status and parsing failure without exposing a non-JSON Auth response', async () => {
+      const { html, diagnostic, session } = await readErrorPage((_request, response) => {
+        response.writeHead(502, { 'Content-Type': 'text/html' })
+        response.end('<html>synthetic-private-response</html>')
+      })
+      assert.strictEqual(session.message?.code, 'OPERATION_FAILED')
+      assert.include(html, '<dd>502</dd>')
+      assert.include(html, '<dd>Could not parse the Auth response</dd>')
+      assert.notInclude(html, 'synthetic-private-response')
+      assert.include(diagnostic, 'token response parsing (HTTP 502, JSON false)')
+      assert.include(diagnostic, 'SyntaxError')
+      assert.notInclude(diagnostic, 'synthetic-private-response')
+    })
+
+    it('shows the token request failure without an HTTP status when Auth times out', async () => {
+      const { html } = await readErrorPage(() => {}, 'en', 1000)
+      assert.include(html, '<dd>—</dd>')
+      assert.include(html, '<dd>Could not complete the token request</dd>')
+    })
+  })
 
   it('keeps sessions usable when display metadata is absent or malformed', () => {
     for (const value of [

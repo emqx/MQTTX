@@ -248,7 +248,7 @@ export class CloudAuth {
         const data = await response.json()
         diagnostics.phase = 'token response validation'
         if (!response.ok) {
-          if (jsonResponse) diagnostics.authError = readAuthError(data)
+          diagnostics.authError = readAuthError(data)
           throw new CloudError('AUTH_RESULT_INVALID')
         }
         if (
