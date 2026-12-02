@@ -3,45 +3,32 @@
     <header class="titlebar">
       <h1><i class="iconfont icon-cloud-logo" aria-hidden="true"></i>EMQX Cloud</h1>
       <div class="cloud-actions">
-        <el-dropdown v-if="signedIn" class="cloud-account-menu" trigger="click" @command="authenticate('logout')">
-          <button
-            type="button"
-            class="cloud-account"
-            :title="state.session.email"
-            :aria-label="state.session.email || $t('cloud.account')"
-            @keydown.enter.prevent
-          >
-            <span class="cloud-account-avatar" aria-hidden="true">
-              <template v-if="accountInitial">{{ accountInitial }}</template>
-              <i v-else class="el-icon-user"></i>
-            </span>
-            <span v-if="state.session.email" class="cloud-account-email">{{ state.session.email }}</span>
-            <i class="el-icon-arrow-down" aria-hidden="true"></i>
-          </button>
-          <el-dropdown-menu slot="dropdown">
-            <el-dropdown-item command="logout">{{ $t('cloud.logout') }}</el-dropdown-item>
-          </el-dropdown-menu>
-        </el-dropdown>
         <el-dropdown
-          v-if="!state.removed"
-          :key="signedIn ? 'signed-in-extension-menu' : 'signed-out-extension-menu'"
-          class="cloud-more-menu"
+          v-if="signedIn || !state.removed"
+          :class="signedIn ? 'cloud-account-menu' : 'cloud-more-menu'"
           trigger="click"
-          @command="remove"
+          @command="$event === 'logout' ? authenticate('logout') : remove()"
         >
           <button
             type="button"
-            class="cloud-more"
-            :title="$t('cloud.extensionInfo')"
-            :aria-label="$t('cloud.extensionInfo')"
-            :disabled="removing"
+            class="cloud-menu-trigger"
+            :title="signedIn ? state.session.email : $t('cloud.extensionInfo')"
+            :aria-label="signedIn ? state.session.email || $t('cloud.account') : $t('cloud.extensionInfo')"
+            :disabled="!signedIn && removing"
             @keydown.enter.prevent
           >
-            <i class="iconfont icon-more" aria-hidden="true"></i>
+            <template v-if="signedIn">
+              <span class="cloud-account-avatar" aria-hidden="true">
+                <template v-if="accountInitial">{{ accountInitial }}</template>
+                <i v-else class="el-icon-user"></i>
+              </span>
+              <span v-if="state.session.email" class="cloud-account-email">{{ state.session.email }}</span>
+              <i class="el-icon-arrow-down" aria-hidden="true"></i>
+            </template>
+            <i v-else class="iconfont icon-more" aria-hidden="true"></i>
           </button>
           <el-dropdown-menu slot="dropdown">
-            <!-- Element UI needs a focus target for arrow navigation when there is no remove action. -->
-            <li class="cloud-extension-details" :tabindex="signedIn ? -1 : null">
+            <li class="cloud-extension-details">
               <div class="cloud-extension-heading">{{ $t('cloud.extensionInfo') }}</div>
               <div class="cloud-version-item">
                 <template v-if="extensionVersion">
@@ -51,8 +38,8 @@
                 <template v-else>{{ $t('cloud.extensionVersionUnavailable') }}</template>
               </div>
             </li>
-            <el-dropdown-item v-if="!signedIn" class="cloud-extension-remove" command="remove">
-              {{ $t('cloud.remove') }}
+            <el-dropdown-item class="cloud-menu-action" :command="signedIn ? 'logout' : 'remove'">
+              {{ $t(signedIn ? 'cloud.logout' : 'cloud.remove') }}
             </el-dropdown-item>
           </el-dropdown-menu>
         </el-dropdown>
@@ -445,12 +432,12 @@ export default class Cloud extends Vue {
   color: var(--color-text-default);
   font-size: 14px;
 }
-.cloud-extension-remove {
+.cloud-menu-action {
   margin-top: 6px;
   padding: 4px 20px 0;
   border-top: 1px solid var(--color-border-default);
 }
-.cloud-account {
+.cloud-account-menu .cloud-menu-trigger {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -496,7 +483,7 @@ export default class Cloud extends Vue {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.cloud-more {
+.cloud-more-menu .cloud-menu-trigger {
   display: flex;
   align-items: center;
   justify-content: center;

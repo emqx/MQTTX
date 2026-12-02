@@ -90,6 +90,7 @@ describe('Cloud host appearance and interaction', () => {
       store,
       i18n,
       sync: false,
+      attachToDocument: true,
       stubs: ['el-button', 'el-alert'],
     })
     vm = wrapper.vm
@@ -219,7 +220,7 @@ describe('Cloud host appearance and interaction', () => {
     expect(operation).to.equal('retry')
   })
   it('shows an email avatar and signs out through the account dropdown', async () => {
-    expect(wrapper.find('.cloud-account').exists()).to.equal(false)
+    expect(wrapper.find('.cloud-account-menu').exists()).to.equal(false)
     listener(
       {},
       {
@@ -230,7 +231,7 @@ describe('Cloud host appearance and interaction', () => {
       },
     )
     await settle()
-    const account = wrapper.find('.cloud-actions .cloud-account')
+    const account = wrapper.find('.cloud-account-menu .cloud-menu-trigger')
     expect(account.find('.cloud-account-avatar').text()).to.equal('R')
     expect(account.find('.cloud-account-email').text()).to.equal('reader@example.com')
     expect(account.attributes('title')).to.equal('reader@example.com')
@@ -262,7 +263,7 @@ describe('Cloud host appearance and interaction', () => {
       },
     )
     await settle()
-    const account = wrapper.find('.cloud-account')
+    const account = wrapper.find('.cloud-account-menu .cloud-menu-trigger')
     expect(account.attributes('aria-label')).to.equal('Account menu')
     expect(account.find('.el-icon-user').exists()).to.equal(true)
     expect(account.find('.cloud-account-email').exists()).to.equal(false)
@@ -274,7 +275,7 @@ describe('Cloud host appearance and interaction', () => {
     listener({}, { ...removed, removed: false, revision: 1 })
     await settle()
     expect(wrapper.find('.cloud-account-menu').exists()).to.equal(false)
-    const more = wrapper.find('.cloud-more')
+    const more = wrapper.find('.cloud-more-menu .cloud-menu-trigger')
     expect(more.attributes('aria-label')).to.equal('Extension information')
     let operation = ''
     vm.$confirm = async () => undefined
@@ -287,12 +288,12 @@ describe('Cloud host appearance and interaction', () => {
     expect(wrapper.find(DropdownMenu).find('.cloud-version-item').text()).to.equal('Version unavailable')
     const item = wrapper.find(DropdownItem)
     expect(item.text()).to.equal('Remove Cloud extension')
-    expect(item.classes()).to.include('cloud-extension-remove')
+    expect(item.classes()).to.include('cloud-menu-action')
     await item.trigger('click')
     await settle()
     expect(operation).to.equal('remove')
     // The menu no longer applies once the extension is gone.
-    expect(wrapper.find('.cloud-more').exists()).to.equal(false)
+    expect(wrapper.find('.cloud-more-menu').exists()).to.equal(false)
   })
   it('shows the prepared version before sign-in and the active version after sign-in as read-only information', async () => {
     vm.frameManager.sync = async () => {}
@@ -300,12 +301,17 @@ describe('Cloud host appearance and interaction', () => {
     const state = { ...removed, removed: false, revision: 1, candidate: release }
     listener({}, state)
     await settle()
-    await wrapper.find('.cloud-more').trigger('click')
+    const more = wrapper.find('.cloud-more-menu .cloud-menu-trigger')
+    await more.trigger('click')
     await settle()
     const prepared = wrapper.find(DropdownMenu).find('.cloud-version-item')
     expect(prepared.find('span').text()).to.equal('Version')
     expect(prepared.find('code').text()).to.equal('1.2.3')
-    expect(wrapper.findAll(DropdownItem).length).to.equal(1)
+    const remove = wrapper.find(DropdownItem)
+    await more.trigger('keydown.down')
+    expect(document.activeElement).to.equal(remove.element)
+    await remove.trigger('keydown.esc')
+    await settle()
 
     listener(
       {},
@@ -318,14 +324,20 @@ describe('Cloud host appearance and interaction', () => {
       },
     )
     await settle()
-    await wrapper.find('.cloud-more').trigger('click')
+    expect(wrapper.find('.cloud-more-menu').exists()).to.equal(false)
+    const account = wrapper.find('.cloud-account-menu .cloud-menu-trigger')
+    await account.trigger('click')
     await settle()
     const items = wrapper.findAll(DropdownItem)
     expect(items.length).to.equal(1)
     expect(items.at(0).text()).to.equal('Sign out')
-    const active = wrapper.findAll(DropdownMenu).at(1).find('.cloud-version-item')
+    const menu = wrapper.find(DropdownMenu)
+    expect(menu.find('.cloud-extension-details').element.nextElementSibling).to.equal(items.at(0).element)
+    const active = menu.find('.cloud-version-item')
     expect(active.find('span').text()).to.equal('Version')
     expect(active.find('code').text()).to.equal('1.2.3')
+    await account.trigger('keydown.down')
+    expect(document.activeElement).to.equal(items.at(0).element)
   })
   it('owns login and cancellation UI without loading an extension while signed out', async () => {
     listener({}, { ...removed, removed: false, revision: 1 })
