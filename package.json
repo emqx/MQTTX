@@ -171,13 +171,12 @@
   ],
   "husky": {
     "hooks": {
-      "pre-commit": "lint-staged"
+      "pre-commit": "lint-staged",
+      "commit-msg": "node scripts/check-commit-message.js --commit $HUSKY_GIT_PARAMS"
     }
   },
   "lint-staged": {
-    "*.{vue,ts,js,scss}": [
-      "prettier --write \"src/**/*.ts\" \"src/**/*.vue\" \"src/**/*.scss\" \"web/**/*.ts\" \"web/**/*.vue\" \"web/**/*.scss\" \"cli/**/*.ts\" \"cli/**/*.js\""
-    ]
+    "*.{vue,ts,js,scss}": "prettier --write"
   },
   "license": "Apache-2.0",
   "repository": "https://github.com/emqx/MQTTX",
