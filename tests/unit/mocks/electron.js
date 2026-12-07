@@ -3,7 +3,7 @@ module.exports = {
   BrowserWindow: {
     fromWebContents: () => null,
   },
-  getGlobal: () => ({}),
+  getGlobal: () => '{}',
   nativeTheme: {
     shouldUseDarkColors: false,
     on: () => {},

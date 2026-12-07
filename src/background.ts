@@ -23,18 +23,7 @@ import { initMCPHandlers, cleanupMCPConnections } from './main/ai/mcp/MCPManager
 import { getEnableHardwareAccelerationSetting } from '@/utils/settings'
 import { decryptAPIKey, encryptAPIKey, migrateAPIKey } from '@/utils/apiKey'
 import { initializeCloud } from './main/cloud'
-
-/**
- * Fix the PATH environment variable in packaged Electron apps
- *
- * When running as a GUI app, Electron doesn't inherit the $PATH from shell configs
- * (.bashrc, .zshrc), causing spawn/exec commands to fail with ENOENT errors.
- *
- * fix-path restores the shell's PATH to make external commands work properly.
- */
-const fixPath = require('fix-path')
-fixPath()
-console.log('[PATH] System PATH environment variable has been fixed')
+import './main/pathReady'
 
 console.log('[ENV] Node.js version:', process.versions.node)
 console.log('[ENV] Electron version:', process.versions.electron)
@@ -71,6 +60,8 @@ if (!enableHardwareAccelerationBySetting) {
 let win: BrowserWindow | null
 
 let menu: Menu | null
+let dbReady: Promise<void>
+ipcMain.handle('db-ready', () => dbReady)
 
 // Scheme must be registered before the app is ready
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { secure: true, standard: true } }])
@@ -204,7 +195,7 @@ function beforeAppQuit() {
   app.quit()
 }
 
-async function createWindow() {
+async function initializeDatabase() {
   // Check and migrate data if needed (fixes Windows %APPDATA% redirect issue)
   try {
     const migrationResult = await migrateDataIfNeeded('MQTTX.db')
@@ -239,7 +230,7 @@ async function createWindow() {
       autoCheckUpdate = setting.autoCheck
       syncOsTheme = setting.syncOsTheme
       //@ts-ignore - global.sharedData is attached at runtime during app init
-      global.sharedData = {
+      global.sharedData = JSON.stringify({
         currentTheme: setting.currentTheme,
         currentLang: setting.currentLang,
         autoCheck: setting.autoCheck,
@@ -257,13 +248,13 @@ async function createWindow() {
         topicWhitespaceDetection: electronStore.get('settings.topicWhitespaceDetection', false),
         decompressGzip: electronStore.get('settings.decompressGzip', false),
         enableHardwareAcceleration: enableHardwareAccelerationBySetting,
-      }
+      })
     }
   } catch (error) {
     const err = error as unknown as Error
     console.error('ConnectionInit error:', err.toString())
     //@ts-ignore - global.sharedData is attached at runtime during app init
-    global.sharedData = {
+    global.sharedData = JSON.stringify({
       connectDatabaseFailMessage: err.message,
       currentTheme: 'light',
       currentLang: 'en',
@@ -271,11 +262,15 @@ async function createWindow() {
       topicWhitespaceDetection: electronStore.get('settings.topicWhitespaceDetection', false),
       decompressGzip: electronStore.get('settings.decompressGzip', false),
       enableHardwareAcceleration: enableHardwareAccelerationBySetting,
-    }
+    })
   }
-  // Create the browser window.
+}
+
+async function createWindow() {
+  // Load the renderer while migrations and settings initialize; reveal it with the saved theme.
   win = new BrowserWindow({
     ...defaultWindowSize,
+    show: false,
     webPreferences: {
       devTools: true,
       webSecurity: false,
@@ -292,22 +287,6 @@ async function createWindow() {
   if (win) {
     require('@electron/remote/main').enable(win.webContents)
   }
-
-  // Restore window state
-  restoreWindowState(win)
-
-  // Theme change
-  onSystemThemeChanged(async (theme) => {
-    // @ts-ignore - global.sharedData is attached at runtime during app init
-    if (global.sharedData.syncOsTheme) {
-      win?.webContents.send('setting', 'theme', theme)
-    }
-  })
-  // Menu Manger
-  // @ts-ignore - global.sharedData is attached at runtime during app init
-  const templateMenu = getMenuTemplate(win, global.sharedData.currentLang)
-  menu = Menu.buildFromTemplate(templateMenu)
-  Menu.setApplicationMenu(menu)
 
   if (process.env.WEBPACK_DEV_SERVER_URL) {
     // Load the url of the dev server if in development mode
@@ -341,7 +320,25 @@ async function createWindow() {
       beforeAppQuit()
     }
   })
-  handleIpcMessages()
+  await dbReady
+  if (!win || win.isDestroyed()) return
+  win.setBackgroundColor(theme === 'dark' ? '#232323' : theme === 'night' ? '#212328' : '#ffffff')
+  // Restore window state
+  restoreWindowState(win)
+
+  // Theme change
+  onSystemThemeChanged(async (theme) => {
+    if (syncOsTheme) {
+      win?.webContents.send('setting', 'theme', theme)
+    }
+  })
+  // Menu Manger
+  // @ts-ignore - global.sharedData is attached at runtime during app init
+  const templateMenu = getMenuTemplate(win, JSON.parse(global.sharedData).currentLang)
+  menu = Menu.buildFromTemplate(templateMenu)
+  Menu.setApplicationMenu(menu)
+
+  win.show()
   if (electronStore.get('isVersion') !== version) {
     createUpdateWindow()
     electronStore.set('isVersion', version)
@@ -352,6 +349,8 @@ async function createWindow() {
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
 app.on('ready', async () => {
+  dbReady = initializeDatabase()
+  handleIpcMessages()
   initializeCloud()
   // Install Vue Devtools on development mode
   if (isDevelopment && !process.env.IS_TEST) {
