@@ -44,7 +44,7 @@ export default class ConnectionSelect extends Vue {
 
   private getConnectionStatus(connectionId: string): boolean {
     if (this.activeConnection[connectionId]) {
-      return this.activeConnection[connectionId].client.connected
+      return this.activeConnection[connectionId].connected ?? this.activeConnection[connectionId].client.connected
     }
     return false
   }

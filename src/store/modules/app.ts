@@ -133,15 +133,25 @@ const app = {
       state.jsonHighlight = jsonHighlight
     },
     [CHANGE_ACTIVE_CONNECTION](state: App, payload: Client) {
-      const { id, ...connection } = payload
+      const { id, client, ...connection } = payload
+      const connected = connection.connected ?? Boolean(client.connected)
       if (state.activeConnection[id]) {
-        // already exists activeConnection
-        Object.entries(connection).forEach(([key, value]) => {
-          Vue.set(state.activeConnection[id], key, value)
+        const current = state.activeConnection[id]
+        if (current.client !== client) current.client = client as ActiveConnection[string]['client']
+        Object.entries({ ...connection, connected }).forEach(([key, value]) => {
+          Vue.set(current, key, value)
         })
       } else {
-        // new activeConnection
-        Vue.set(state.activeConnection, id, connection)
+        // Observe the replaceable holder, never the live client or its socket internals.
+        const reference = Vue.observable({ value: Object.freeze({ client }) })
+        const current = { ...connection, connected }
+        Object.defineProperty(current, 'client', {
+          get: () => reference.value.client,
+          set: (client: Partial<ActiveConnection[string]['client']>) => {
+            reference.value = Object.freeze({ client })
+          },
+        })
+        Vue.set(state.activeConnection, id, current)
       }
     },
     [REMOVE_ACTIVE_CONNECTION](state: App, id: string) {

@@ -37,7 +37,7 @@
               :open-delay="500"
               placement="top"
             >
-              <h2 ref="title" :class="[{ offline: !client.connected }, 'title-name']">
+              <h2 ref="title" :class="[{ offline: !clientConnected }, 'title-name']">
                 {{ titleName }}
               </h2>
             </el-tooltip>
@@ -51,7 +51,7 @@
             </a>
             <transition name="el-fade-in">
               <el-popover
-                v-if="client.connected"
+                v-if="clientConnected"
                 :title="$t('connections.messageCount')"
                 popper-class="message-popover"
                 placement="right"
@@ -85,7 +85,7 @@
               </a>
             </el-tooltip>
             <transition name="el-fade-in">
-              <template v-if="!showClientInfo && client.connected">
+              <template v-if="!showClientInfo && clientConnected">
                 <el-tooltip
                   v-if="sendTimeId"
                   placement="bottom"
@@ -111,7 +111,7 @@
                 </el-tooltip>
               </template>
               <el-tooltip
-                v-if="!showClientInfo && !client.connected"
+                v-if="!showClientInfo && !clientConnected"
                 placement="bottom"
                 :effect="theme !== 'light' ? 'light' : 'dark'"
                 :open-delay="500"
@@ -142,7 +142,7 @@
                 :content="$t('common.config')"
               >
                 <a
-                  :class="['edit-btn', { disabled: client.connected || connectLoading }]"
+                  :class="['edit-btn', { disabled: clientConnected || connectLoading }]"
                   href="javascript:;"
                   @click="handleEdit($route.params.id)"
                 >
@@ -169,7 +169,7 @@
                   </el-dropdown-item>
                   <el-dropdown-item
                     command="useScript"
-                    :disabled="!client.connected || batchPublishing"
+                    :disabled="!clientConnected || batchPublishing"
                     :title="batchPublishing ? $t('connections.batchProcessingDisabled') : ''"
                   >
                     <i class="iconfont icon-use-script"></i>{{ $t('script.useScript') }}
@@ -186,10 +186,10 @@
                   <el-dropdown-item command="syncToTopicTree">
                     <i class="iconfont icon-tree-view"></i>{{ $t('connections.syncToTopicTree') }}
                   </el-dropdown-item>
-                  <el-dropdown-item command="trafficMonitor" :disabled="!client.connected">
+                  <el-dropdown-item command="trafficMonitor" :disabled="!clientConnected">
                     <i class="iconfont icon-bytes-statistics"></i>{{ $t('viewer.trafficMonitor') }}
                   </el-dropdown-item>
-                  <el-dropdown-item command="disconnect" :disabled="!client.connected">
+                  <el-dropdown-item command="disconnect" :disabled="!clientConnected">
                     <i class="el-icon-switch-button"></i>{{ $t('connections.disconnect') }}
                   </el-dropdown-item>
                   <el-dropdown-item class="delete-item" command="deleteConnect" divided>
@@ -206,7 +206,7 @@
             class="connection-info"
             :connection="record"
             :titleName="titleName"
-            :client="client"
+            :client-connected="clientConnected"
             :batch-negotiation="batchNegotiation"
             :maximum-packet-size="brokerMaximumPacketSize"
             :btn-loading="connectLoading"
@@ -348,7 +348,7 @@
           :editor-height="inputHeight - 75"
           :style="{ height: `${inputHeight}px` }"
           :disabled="sendTimeId !== null"
-          :clientConnected="client.connected"
+          :clientConnected="clientConnected"
           :sendTimeId="sendTimeId"
           @focus="loadMessages"
           @handleSend="throttleSendMessage"
@@ -551,9 +551,12 @@ export default class ConnectionsDetail extends Vue {
   private receivedMsgType: PayloadType = this.getReceivedMsgType()
   private msgType: MessageType = 'all'
 
-  private client: Partial<MqttClient> = {
-    connected: false,
-    options: {},
+  get client(): Partial<MqttClient> {
+    return this.activeConnection[this.curConnectionId]?.client || { connected: false, options: {} }
+  }
+
+  get clientConnected(): boolean {
+    return this.activeConnection[this.curConnectionId]?.connected === true
   }
   private recordMsgs: MessagePaginationModel = {
     total: 0,
@@ -593,12 +596,14 @@ export default class ConnectionsDetail extends Vue {
   }
 
   get responseInformation(): string {
-    if (!this.client.connected || this.record.mqttVersion !== '5.0') return ''
-    return this.activeConnection[this.curConnectionId]?.responseInformation || ''
+    const connection = this.activeConnection[this.curConnectionId]
+    if (connection?.connected === false || !this.client.connected || this.record.mqttVersion !== '5.0') return ''
+    return connection?.responseInformation || ''
   }
 
   get brokerMaximumPacketSize() {
-    return this.client.connected ? this.activeConnection[this.curConnectionId]?.maximumPacketSize : undefined
+    const connection = this.activeConnection[this.curConnectionId]
+    return connection?.connected !== false && this.client.connected ? connection?.maximumPacketSize : undefined
   }
 
   get batchNegotiation(): string {
@@ -741,18 +746,28 @@ export default class ConnectionsDetail extends Vue {
     try {
       const { id, name, host, protocol, port, path, clientId, mqttVersion } = this.record
       const { curConnectClient, connectUrl } = await createClient(this.record)
-      this.client = curConnectClient
-      if (id && this.client.on) {
+      if (id) {
+        this.changeActiveConnection({ id, client: curConnectClient })
+        for (const event of ['connect', 'close', 'offline', 'reconnect'] as const) {
+          curConnectClient.on(event, () => {
+            if (this.activeConnection[id]?.client !== curConnectClient) return
+            this.changeActiveConnection({ id, client: curConnectClient, connected: event === 'connect' })
+          })
+        }
+      }
+      if (id && curConnectClient.on) {
         this.$log.info(`Assigned ID ${id} to MQTTX client`)
-        this.client.on('connect', (conBack) => this.onConnect(conBack, { id, client: curConnectClient, mqttVersion }))
-        this.client.on('error', this.onError)
-        this.client.on('reconnect', this.onReConnect)
-        this.client.on('disconnect', this.onDisconnect)
-        this.client.on('offline', this.onOffline)
-        this.onMessageArrived(this.client as MqttClient, id)
+        curConnectClient.on('connect', (conBack) =>
+          this.onConnect(conBack, { id, client: curConnectClient, mqttVersion }),
+        )
+        curConnectClient.on('error', this.onError)
+        curConnectClient.on('reconnect', this.onReConnect)
+        curConnectClient.on('disconnect', this.onDisconnect)
+        curConnectClient.on('offline', this.onOffline)
+        this.onMessageArrived(curConnectClient as MqttClient, id)
         // Debug MQTT Packet Log
-        this.client.on('packetsend', (packet) => this.onPacketSent(packet, name))
-        this.client.on('packetreceive', (packet) =>
+        curConnectClient.on('packetsend', (packet) => this.onPacketSent(packet, name))
+        curConnectClient.on('packetreceive', (packet) =>
           this.onPacketReceived(packet, { host, name, clientId, id, protocol, port, path }),
         )
       }
@@ -763,7 +778,7 @@ export default class ConnectionsDetail extends Vue {
         ws: 'MQTT/WS connection',
         wss: 'MQTT/WSS connection',
       }
-      const curOptionsProtocol: Protocol = (this.client as MqttClient).options.protocol as Protocol
+      const curOptionsProtocol: Protocol = (curConnectClient as MqttClient).options.protocol as Protocol
       let connectLog = `Client ${this.record.name} connected using ${protocolLogMap[curOptionsProtocol]} at ${connectUrl}`
       this.$log.info(connectLog)
     } catch (error) {
@@ -928,12 +943,7 @@ export default class ConnectionsDetail extends Vue {
       this.showClientInfo = $clientInfoVisible
     }
     if (currentActiveConnection) {
-      this.client = currentActiveConnection.client
       this.setClientsMessageListener()
-    } else {
-      this.client = {
-        connected: false,
-      }
     }
   }
 
@@ -1028,6 +1038,7 @@ export default class ConnectionsDetail extends Vue {
       searchParams: { ...this.searchParams },
     })
     if (version !== this.messageQueryVersion) return
+    messages.list.forEach((message) => Object.freeze(message))
     this.recordMsgs = messages
     this.moreMsgAfter = true
     this.moreMsgBefore = this.recordMsgs.total > limit
@@ -1044,7 +1055,7 @@ export default class ConnectionsDetail extends Vue {
     try {
       this.setLoadingState(mode, msgListRef, true)
       const version = this.messageQueryVersion
-      let _messages = _.cloneDeep(this.recordMsgs.list)
+      let _messages = this.recordMsgs.list.slice()
       const { curMsgId, list, moreMsg } = await this.fetchMoreMessages(mode, _messages)
       if (version !== this.messageQueryVersion) return
       this.updatePaginationFlags(mode, moreMsg)
@@ -1093,6 +1104,7 @@ export default class ConnectionsDetail extends Vue {
     mode: 'before' | 'after',
     currentMessages: MessageModel[],
   ): void {
+    newMessages.forEach((message) => Object.freeze(message))
     let updatedMessages = currentMessages
     if (mode === 'before') {
       updatedMessages.unshift(...newMessages)
@@ -1101,7 +1113,7 @@ export default class ConnectionsDetail extends Vue {
       updatedMessages.push(...newMessages)
       updatedMessages = updatedMessages.slice(-MAX_MESSAGES_COUNT)
     }
-    this.recordMsgs.list = _.cloneDeep(updatedMessages)
+    this.recordMsgs.list = updatedMessages
   }
   private async scrollToMessage(messageId: string, mode: 'before' | 'after'): Promise<void> {
     const timer = setTimeout(() => {
@@ -1643,7 +1655,7 @@ export default class ConnectionsDetail extends Vue {
 
   // Push messages to the list
   private batchUpdateMsgs(incomingMsgs: MessageModel[]) {
-    let _messages = _.cloneDeep(this.recordMsgs.list)
+    let _messages = this.recordMsgs.list.slice()
     for (const msg of incomingMsgs) {
       const isActiveTopicMessages = matchTopicMethod(this.activeTopic, msg.topic)
       const isActiveMsgType = this.isMessageTypeActive(msg)
@@ -1651,10 +1663,10 @@ export default class ConnectionsDetail extends Vue {
         if (this.searchParams.topic !== '' || this.searchParams.payload !== '') {
           const isMatch = this.searchMessage(msg)
           if (isMatch) {
-            _messages.push(msg)
+            _messages.push(Object.freeze(msg))
           }
         } else {
-          _messages.push(msg)
+          _messages.push(Object.freeze(msg))
         }
       }
     }
