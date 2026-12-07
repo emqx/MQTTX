@@ -12,11 +12,11 @@ description: Use MQTTX CLI for MQTT connections, publishing and subscriptions, M
 3. Account for `~/.mqttx-cli/config`, which can supply default host, port, protocol and credentials. Do not print its secrets or overwrite it for a one-off task. Explicit CLI arguments override defaults; `--load-options` loads command-specific JSON/YAML options, with explicitly supplied CLI arguments taking precedence. See [configuration and utility commands](references/configuration.md) for initialization, saving and loading.
 4. Set a finite observation deadline for connection/subscription tasks and retain a handle to each process started. Use the agent's process controller or an available OS timeout tool; a tool returning a session handle is not necessarily a deadline. Terminate and wait for owned processes at completion or timeout.
 
-The CLI command registration in this repository (1.13.0) does not offer general `--timeout`, `--max-messages`, `--json` or `--output jsonl` flags. Do not invent them. Recheck help for other versions. `--reconnect-period 0` disables reconnection; it is not an overall deadline. `conn` stays connected after success and `sub` keeps listening until stopped.
+The CLI command registration in this repository does not offer general `--timeout`, `--max-messages`, `--json` or `--output jsonl` flags. Do not invent them. Recheck help for other versions. `--reconnect-period 0` disables reconnection; it is not an overall deadline. `conn` stays connected after success and `sub` keeps listening until stopped.
 
 ## Choose a workflow
 
-This skill covers every command registered in the repository's CLI 1.13.0, including command-specific limitations. Read only the references relevant to the task. Coverage describes how to operate available features; it does not make unsupported combinations work or guarantee every broker implements them.
+This skill covers every command registered in the repository's CLI, including command-specific limitations. Read only the references relevant to the task. Coverage describes how to operate available features; it does not make unsupported combinations work or guarantee every broker implements them.
 
 | Task | Read |
 | --- | --- |

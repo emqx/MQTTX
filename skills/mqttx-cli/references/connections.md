@@ -56,6 +56,6 @@ The `conn` object in the file must include the intended `hostname`, `port`, `pro
 
 - `--client-id` selects identity. Ordinary commands use `-i`; benchmarks/simulation use `-I`, because `-i` there means connection interval.
 - `--keepalive` is seconds between keepalive activity, not task duration. It is exposed by `conn`, `pub`, `bench conn`, `bench pub` and `simulate`, not `sub`/`bench sub` in 1.13.0.
-- `--reconnect-period` is milliseconds; zero disables automatic reconnection. `--maximum-reconnect-times` bounds attempts on ordinary/benchmark commands. Simulation has a known spelling/implementation mismatch documented in the capability map; use a deadline regardless.
+- `--reconnect-period` is milliseconds; zero disables automatic reconnection. `--maximum-reconnect-times` bounds attempts on ordinary/benchmark commands and simulation; use a deadline regardless.
 - `--debug` enables MQTT.js diagnostics only on ordinary `conn`, `pub`, `sub`. Do not pass it to benchmarks/simulation unless installed help adds support. Capture both output streams, extract useful errors and redact sensitive material.
 - A duplicate client ID can evict another connection. Reuse IDs only for an intended session-recovery test, with the old process stopped.
