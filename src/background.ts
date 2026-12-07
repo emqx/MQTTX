@@ -34,7 +34,6 @@ declare const __static: string
 const Store = require('electron-store')
 const electronStore = new Store()
 let theme: Theme = 'light'
-let syncOsTheme = false
 let autoCheckUpdate = true
 const isDevelopment: boolean = process.env.NODE_ENV !== 'production'
 const isMac: boolean = process.platform === 'darwin'
@@ -62,6 +61,10 @@ let win: BrowserWindow | null
 let menu: Menu | null
 let dbReady: Promise<void>
 ipcMain.handle('db-ready', () => dbReady)
+ipcMain.on('get-shared-data', (event) => {
+  // @ts-ignore - global.sharedData is attached during database initialization.
+  event.returnValue = { ...global.sharedData }
+})
 
 // Scheme must be registered before the app is ready
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { secure: true, standard: true } }])
@@ -228,9 +231,8 @@ async function initializeDatabase() {
     if (setting) {
       theme = setting.currentTheme
       autoCheckUpdate = setting.autoCheck
-      syncOsTheme = setting.syncOsTheme
       //@ts-ignore - global.sharedData is attached at runtime during app init
-      global.sharedData = JSON.stringify({
+      global.sharedData = {
         currentTheme: setting.currentTheme,
         currentLang: setting.currentLang,
         autoCheck: setting.autoCheck,
@@ -248,13 +250,13 @@ async function initializeDatabase() {
         topicWhitespaceDetection: electronStore.get('settings.topicWhitespaceDetection', false),
         decompressGzip: electronStore.get('settings.decompressGzip', false),
         enableHardwareAcceleration: enableHardwareAccelerationBySetting,
-      })
+      }
     }
   } catch (error) {
     const err = error as unknown as Error
     console.error('ConnectionInit error:', err.toString())
     //@ts-ignore - global.sharedData is attached at runtime during app init
-    global.sharedData = JSON.stringify({
+    global.sharedData = {
       connectDatabaseFailMessage: err.message,
       currentTheme: 'light',
       currentLang: 'en',
@@ -262,7 +264,7 @@ async function initializeDatabase() {
       topicWhitespaceDetection: electronStore.get('settings.topicWhitespaceDetection', false),
       decompressGzip: electronStore.get('settings.decompressGzip', false),
       enableHardwareAcceleration: enableHardwareAccelerationBySetting,
-    })
+    }
   }
 }
 
@@ -328,13 +330,14 @@ async function createWindow() {
 
   // Theme change
   onSystemThemeChanged(async (theme) => {
-    if (syncOsTheme) {
+    // @ts-ignore - global.sharedData is attached during database initialization.
+    if (global.sharedData.syncOsTheme) {
       win?.webContents.send('setting', 'theme', theme)
     }
   })
   // Menu Manger
   // @ts-ignore - global.sharedData is attached at runtime during app init
-  const templateMenu = getMenuTemplate(win, JSON.parse(global.sharedData).currentLang)
+  const templateMenu = getMenuTemplate(win, global.sharedData.currentLang)
   menu = Menu.buildFromTemplate(templateMenu)
   Menu.setApplicationMenu(menu)
 
