@@ -35,5 +35,8 @@ module.exports = {
   },
   app: {
     getPath: () => '/mock/path',
+    commandLine: {
+      hasSwitch: () => false,
+    },
   },
 }
