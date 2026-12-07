@@ -1729,6 +1729,7 @@ export default class ConnectionsDetail extends Vue {
       map(([topic, payload, packet]: [string, Buffer, IPublishPacket]) => {
         return this.processReceivedMessage(topic, payload, packet, client.options?.protocolVersion)
       }),
+      filter((message): message is MessageModel => message !== undefined),
       shareReplay(1),
     )
 
