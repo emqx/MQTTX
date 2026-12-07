@@ -2,11 +2,7 @@ const fs = require('fs')
 const { execFileSync } = require('child_process')
 
 function checkMessage(text, { kind }) {
-  const message = text
-    .split(/\r?\n/)
-    .filter((line) => kind !== 'commit' || !line.startsWith('#'))
-    .join('\n')
-  const subject = message.split('\n')[0]
+  const subject = text.split(/\r?\n/)[0]
   const problems = []
   const conventionalSubject = /^(feat|fix|refactor|style|docs|perf|revert|test|ci|build|chore)(\([^)]+\))?!?: .+/
   const specialCommit = /^(Merge .+|Revert ".+"|fixup! .+|squash! .+)$/
@@ -18,7 +14,7 @@ function checkMessage(text, { kind }) {
   }
   if (
     /\b(close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved):?\s+(#\d+|[\w.-]+\/[\w.-]+#\d+|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+)\b/i.test(
-      message,
+      text,
     )
   ) {
     problems.push('Use "Refs #123" instead of issue-closing keywords such as "Fixes #123".')
@@ -40,18 +36,24 @@ if (require.main === module) {
     let messages
 
     if (option === '--commit' && value) {
-      messages = [[value, fs.readFileSync(value, 'utf8')]]
+      const text = fs
+        .readFileSync(value, 'utf8')
+        .split(/^# -+ >8 -+\r?$/m)[0]
+        .split(/\r?\n/)
+        .filter((line) => !line.startsWith('#'))
+        .join('\n')
+      messages = [[value, text]]
     } else if (option === '--pr') {
       messages = [['PR', `${process.env.PR_TITLE || ''}\n\n${process.env.PR_BODY || ''}`]]
     } else if (option === '--range' && value) {
-      const commits = execFileSync('git', ['log', '--no-merges', '--format=%H', value, '--'], { encoding: 'utf8' })
-        .trim()
-        .split('\n')
+      const log = execFileSync('git', ['log', '--no-merges', '--format=%H%x00%B%x1e', value, '--'], {
+        encoding: 'utf8',
+      })
+      messages = log
+        .split('\x1e')
+        .map((entry) => entry.trim())
         .filter(Boolean)
-      messages = commits.map((sha) => [
-        sha,
-        execFileSync('git', ['log', '-1', '--format=%B', sha], { encoding: 'utf8' }),
-      ])
+        .map((entry) => entry.split('\x00'))
     } else {
       throw new Error('Usage: node scripts/check-commit-message.js --commit <file> | --pr | --range <base>..<head>')
     }

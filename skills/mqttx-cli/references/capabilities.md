@@ -1,6 +1,6 @@
 # CLI capability map
 
-Coverage baseline: repository `cli/src/index.ts` and handlers, version **1.13.0**. All registered executable commands are routed below. The flag table was checked against command registration; consult installed `--help` for argument arity, aliases and changes. This table records availability, not a promise that every combination is valid or bug-free.
+Coverage baseline: repository `cli/src/index.ts` and handlers. All registered executable commands are routed below. The flag table was checked against command registration; consult installed `--help` for argument arity, aliases and changes. This table records availability, not a promise that every combination is valid or bug-free.
 
 ## Commands
 

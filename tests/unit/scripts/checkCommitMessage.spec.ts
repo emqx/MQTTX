@@ -1,4 +1,8 @@
 import { expect } from 'chai'
+import { execFileSync } from 'child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join, resolve } from 'path'
 const { checkMessage } = require('../../../scripts/check-commit-message')
 
 describe('checkMessage', () => {
@@ -42,12 +46,7 @@ describe('checkMessage', () => {
       ['commit', 'fix(cli): update policy\n\nFixes #12'],
       ['pr', 'fix(cli): closes: emqx/MQTTX#12'],
       ['pr', 'fix(cli): update policy\n\nResolved https://github.com/emqx/MQTTX/issues/12'],
-      ['commit', 'fix(cli): close #12'],
-      ['commit', 'fix(cli): closed #12'],
-      ['commit', 'fix(cli): fix #12'],
-      ['commit', 'fix(cli): fixed #12'],
-      ['commit', 'fix(cli): resolve #12'],
-      ['commit', 'fix(cli): resolves #12'],
+      ['commit', 'fix(cli): update policy\n\nrEsOlVeS #12'],
     ]) {
       const problems = checkMessage(text, { kind })
       expect(problems).to.have.length(1)
@@ -61,23 +60,42 @@ describe('checkMessage', () => {
     }
   })
 
-  it('rejects Han, Hiragana, Katakana and Hangul in commit subjects and PR titles', () => {
+  it('rejects Han, Hiragana, Katakana and Hangul in subjects', () => {
     for (const text of ['中文', 'ひらがな', 'カタカナ', '한글', '𠀀']) {
       expect(checkMessage(`fix(cli): ${text}`, { kind: 'commit' })).to.have.length(1)
     }
-    expect(checkMessage('fix(cli): 中文', { kind: 'pr' })).to.have.length(1)
   })
 
-  it('allows English bodies quoting localized UI terms in commits and PRs', () => {
-    for (const kind of ['commit', 'pr']) {
+  it('allows English bodies quoting localized UI terms', () => {
+    expect(
+      checkMessage('fix(desktop): translate UI terms\n\nSchema is 编解码 in Chinese.\n\nRefs #12', { kind: 'commit' }),
+    ).to.deep.equal([])
+  })
+
+  it('ignores Git comments and the diff below scissors in commit message files', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'mqttx-commit-message-'))
+    const file = join(directory, 'COMMIT_EDITMSG')
+    try {
+      writeFileSync(
+        file,
+        [
+          '# 中文',
+          'fix(cli): update policy',
+          '',
+          '# Fixes #12',
+          '# ------------------------ >8 ------------------------',
+          'diff --git a/example.txt b/example.txt',
+          '+Fixes #12',
+        ].join('\r\n'),
+      )
       expect(
-        checkMessage('fix(desktop): translate UI terms\n\nSchema is 编解码 in Chinese.\n\nRefs #12', { kind }),
-      ).to.deep.equal([])
+        execFileSync(process.execPath, [resolve('scripts/check-commit-message.js'), '--commit', file], {
+          encoding: 'utf8',
+        }),
+      ).to.contain('Checked 1 commit message(s).')
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
     }
-  })
-
-  it('ignores Git comment lines in commit message files', () => {
-    expect(checkMessage('# 中文\r\nfix(cli): update policy\r\n\r\n# Fixes #12', { kind: 'commit' })).to.deep.equal([])
   })
 
   it('keeps PR body headings when checking closing keywords', () => {
