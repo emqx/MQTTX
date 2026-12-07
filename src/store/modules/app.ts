@@ -63,7 +63,8 @@ const getEnableHardwareAcceleration = (): boolean => {
   return getEnableHardwareAccelerationSetting(electronStore)
 }
 
-const settingData = getGlobal('sharedData')
+// A serialized snapshot avoids remote property getters (one synchronous IPC in total).
+const settingData = JSON.parse(getGlobal('sharedData') || '{}')
 
 const app = {
   state: {

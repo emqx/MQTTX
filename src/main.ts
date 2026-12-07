@@ -9,12 +9,9 @@ import VueRx from 'vue-rx'
 import 'element-ui/lib/theme-chalk/index.css'
 import ElementLocale from 'element-ui/lib/locale'
 
-import App from './App.vue'
-import router from './router/index'
-import store from './store/index'
+import { ipcRenderer } from 'electron'
 import Lang from './lang'
 import element from './utils/element'
-import VueLog4js from './plugins/logPlugin/index'
 import { getOrCreateLogDir } from './utils/logger'
 import logConfig from './plugins/logPlugin/logConfig.json'
 import useConnection, { initOptionModel } from './database/useConnection'
@@ -22,7 +19,13 @@ import VueMarkdown from 'vue-markdown'
 
 const { ConnectionInit } = useConnection()
 // Init typeORM connection before Vue APP start, after this DI services are available.
-ConnectionInit({ doMigrations: false, undoMigrations: false } as initOptionModel).then(async () => {
+ipcRenderer.invoke('db-ready').then(async () => {
+  await ConnectionInit({ doMigrations: false, undoMigrations: false } as initOptionModel)
+  // Store and route imports read settings, so load them only after main is ready.
+  const store = require('./store').default
+  const router = require('./router').default
+  const App = require('./App.vue').default
+  const VueLog4js = require('./plugins/logPlugin').default
   // One-off: model ids that used the retired `-thinking` suffix become a reasoning level, and both
   // values are written back before the UI reads them (see src/utils/ai/reasoning.ts)
   try {

@@ -10,6 +10,7 @@ import version from '@/version'
 import { exec } from 'child_process'
 import { compareVersions } from 'compare-versions'
 import { getCurrentLang } from './updateChecker'
+import { pathReady } from './pathReady'
 
 const STORE_PATH = getUnifiedAppDataPath('MQTTX')
 const MQTTX_VERSION = `v${version}`
@@ -26,6 +27,7 @@ async function checkInstalledMqttxCLI(win: BrowserWindow, isWindows: boolean): P
     return Promise.resolve(false)
   }
 
+  await pathReady
   return new Promise((resolve) => {
     exec('mqttx --version', (error, stdout, stderr) => {
       if (error) {
