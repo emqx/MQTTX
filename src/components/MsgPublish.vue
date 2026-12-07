@@ -281,6 +281,7 @@
       <div class="editor-container">
         <div class="publish-footer">
           <Editor
+            v-if="connectionId"
             ref="payloadEditor"
             id="payload"
             :lang="payloadLang"
@@ -321,7 +322,7 @@ import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import { ipcRenderer, IpcRendererEvent } from 'electron'
 import { Getter } from 'vuex-class'
 import ClickOutside from 'vue-click-outside'
-import Editor from '@/components/Editor.vue'
+import type Editor from '@/components/Editor.vue'
 import KeyValueEditor from '@/components/KeyValueEditor.vue'
 import convertPayload from '@/utils/convertPayload'
 import { batchPayloadTypeOptions, payloadTypeOptions, payloadTypeToEditorLang } from '@/utils/payloadEncoder'
@@ -352,7 +353,7 @@ const getMsgPayload = ({ payload, payloadType }: HistoryMessagePayloadModel) => 
 
 @Component({
   components: {
-    Editor,
+    Editor: () => import(/* webpackChunkName: "editor" */ '@/components/Editor.vue'),
     KeyValueEditor,
   },
   directives: {
@@ -616,13 +617,13 @@ export default class MsgPublish extends Vue {
     this.saveMsgRecord()
     this.connectionId = to && to !== '0' ? to : ''
     this.loadData()
-    const editorRef = this.$refs.payloadEditor as Editor
+    const editorRef = this.$refs.payloadEditor as Editor | undefined
     if (to && from === '0' && to !== '0') {
       // Initialize the editor when the route jumps from the creation page
-      editorRef.initEditor()
+      editorRef?.initEditor()
     } else if (from && from !== '0' && to === '0') {
       // Destroy the editor when the route jumps to the creation page
-      editorRef.destroyEditor()
+      editorRef?.destroyEditor()
     }
     this.loadProperties()
   }
@@ -657,13 +658,13 @@ export default class MsgPublish extends Vue {
    * Note: This function destroys the editor instance.
    */
   public editorDestory() {
-    const editorRef = this.$refs.payloadEditor as Editor
-    editorRef.destroyEditor()
+    const editorRef = this.$refs.payloadEditor as Editor | undefined
+    editorRef?.destroyEditor()
   }
 
   public editorInit() {
-    const editorRef = this.$refs.payloadEditor as Editor
-    editorRef.initEditor()
+    const editorRef = this.$refs.payloadEditor as Editor | undefined
+    editorRef?.initEditor()
   }
 
   private async updatePushProp() {
@@ -748,8 +749,8 @@ export default class MsgPublish extends Vue {
   }
 
   private handleLayout() {
-    const editorRef = this.$refs.payloadEditor as Editor
-    editorRef.editorLayout()
+    const editorRef = this.$refs.payloadEditor as Editor | undefined
+    editorRef?.editorLayout()
   }
 
   /**

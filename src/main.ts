@@ -6,7 +6,6 @@ import path from 'path'
 import log4js from 'log4js'
 import VueRx from 'vue-rx'
 
-import 'element-ui/lib/theme-chalk/index.css'
 import ElementLocale from 'element-ui/lib/locale'
 
 import { ipcRenderer } from 'electron'
@@ -15,7 +14,6 @@ import element from './utils/element'
 import { getOrCreateLogDir } from './utils/logger'
 import logConfig from './plugins/logPlugin/logConfig.json'
 import useConnection, { initOptionModel } from './database/useConnection'
-import VueMarkdown from 'vue-markdown'
 
 const { ConnectionInit } = useConnection()
 // Init typeORM connection before Vue APP start, after this DI services are available.
@@ -48,7 +46,6 @@ ipcRenderer.invoke('db-ready').then(async () => {
   Vue.use(VueClipboard)
   Vue.use(VueLog4js, config)
   Vue.use(VueRx)
-  Vue.use(VueMarkdown, { prism: require('prismjs/components/prism-core') })
 
   const locale: Language = store.state.app.currentLang
   const vueI18n: VueI18n = new VueI18n({
