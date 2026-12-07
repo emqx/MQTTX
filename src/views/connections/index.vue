@@ -68,7 +68,7 @@ export default class Connections extends Vue {
   }) => void
 
   private isEmpty = false
-  private isLoadingData = false
+  private isLoadingData = true
   private isQuickConnecting = false
   public currentConnection: ConnectionModel = { ...getDefaultRecord() }
 
@@ -129,14 +129,23 @@ export default class Connections extends Vue {
         this.isLoadingData = true
       }
       const { connectionService } = useServices()
-      const connections: ConnectionModel[] | [] = (await connectionService.getAll()) ?? []
-      this.refreshConnectionList()
+      const tree = await this.refreshConnectionList(firstLoad)
+      const pending = [...tree]
+      let hasConnections = false
+      while (pending.length) {
+        const node = pending.pop()!
+        if (node.isCollection) pending.push(...(node.children || []))
+        else {
+          hasConnections = true
+          break
+        }
+      }
       this.isLoadingData = false
-      if (connections.length && shouldLoadLatest) {
+      if (hasConnections && shouldLoadLatest) {
         const latestId = await connectionService.getLeatestId()
         this.$router.push({ path: `/recent_connections/${latestId}` })
       }
-      if (connections.length && this.connectionId !== 'create') {
+      if (hasConnections && this.connectionId !== 'create') {
         this.isEmpty = false
         await this.loadDetail(this.connectionId)
       } else {
@@ -205,10 +214,15 @@ export default class Connections extends Vue {
 
   private refreshConnectionList(firstLoad = false) {
     const connectionListRef = this.$refs.connectionList as ConnectionsList
-    connectionListRef.loadData(firstLoad)
+    if (firstLoad && connectionListRef.initialLoad) {
+      const initialLoad = connectionListRef.initialLoad
+      connectionListRef.initialLoad = null
+      return initialLoad
+    }
+    return connectionListRef.loadData(firstLoad)
   }
 
-  private created() {
+  private mounted() {
     this.loadData(false, true)
   }
 }

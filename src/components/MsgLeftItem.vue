@@ -107,7 +107,7 @@
 <script lang="ts">
 import { formatBytes } from '@/utils/formatter'
 import { StoredBatchItem } from '@/utils/batchPayload'
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
+import { Component, Vue, Prop } from 'vue-property-decorator'
 import FullMsgDialog from './FullMsgDialog.vue'
 import BatchItems from './BatchItems.vue'
 import Prism from 'prismjs'
@@ -170,13 +170,6 @@ export default class MsgLeftItem extends Vue {
     return this.batch?.carrier === 'topic' ? this.batch.logicalTopic || this.topic : this.topic
   }
 
-  @Watch('searchParams', { deep: true })
-  private onSearchParamsChanged() {
-    this.$nextTick(() => {
-      this.applyHighlighting()
-    })
-  }
-
   get highlightedTopic(): string {
     if (this.searchParams.topic) {
       return highlightSearchTerm(this.displayedTopic, this.searchParams.topic, 'search-highlight')
@@ -215,34 +208,34 @@ export default class MsgLeftItem extends Vue {
   }
 
   get functionName() {
-    return this.meta ? JSON.parse(this.meta).functionName : null
+    return this.meta ? this.parsedMeta.functionName : null
   }
 
   get schemaName() {
-    return this.meta ? JSON.parse(this.meta).schemaName : null
+    return this.meta ? this.parsedMeta.schemaName : null
   }
 
   get msgType() {
-    return this.meta ? JSON.parse(this.meta).msgType : null
+    return this.meta ? this.parsedMeta.msgType : null
   }
 
   get msgError() {
-    return this.meta ? JSON.parse(this.meta).msgError : null
+    return this.meta ? this.parsedMeta.msgError : null
   }
 
   get gzipDecompressed() {
-    return this.meta ? JSON.parse(this.meta).gzipDecompressed : false
+    return this.meta ? this.parsedMeta.gzipDecompressed : false
   }
 
   get isLargeMsg() {
-    return this.meta ? JSON.parse(this.meta).isLargeData : false
+    return this.meta ? this.parsedMeta.isLargeData : false
   }
 
   get showMaxLen() {
     return SHOW_MAX_LENGTH
   }
 
-  private applyHighlighting() {
+  public applyHighlighting() {
     if (this.highlight && this.searchParams.payload) {
       const codeElement = this.$refs.highlightedCode as HTMLElement
       if (codeElement) {
