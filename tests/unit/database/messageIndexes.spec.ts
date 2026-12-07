@@ -85,6 +85,27 @@ describe('Message indexes (SQLite)', () => {
     ).not.to.include.members(indexNames)
   })
 
+  it('upgrades an existing database without changing messages and runs the index migration only once', async () => {
+    await database.undoLastMigration()
+    const before = await repository.find({ order: { id: 'ASC' } })
+    expect(before).to.have.length(12)
+    expect(
+      (await database.query(`PRAGMA index_list('MessageEntity')`)).map((index: any) => index.name),
+    ).not.to.include.members(indexNames)
+
+    const applied = await database.runMigrations()
+    expect(applied.map((migration) => migration.name)).to.deep.equal(['messageIndexes1796515200000'])
+    expect(await repository.find({ order: { id: 'ASC' } })).to.deep.equal(before)
+    expect(
+      (await database.query(`PRAGMA index_list('MessageEntity')`)).map((index: any) => index.name),
+    ).to.include.members(indexNames)
+
+    statements.length = 0
+    expect(await database.runMigrations()).to.deep.equal([])
+    expect(statements.filter(({ sql }) => /CREATE INDEX|DROP INDEX/.test(sql))).to.deep.equal([])
+    expect(await repository.find({ order: { id: 'ASC' } })).to.deep.equal(before)
+  })
+
   it('uses the indexes for the actual service SQL', async () => {
     await service.get('conn')
     await service.loadMore('conn', '2026-01-01 00:00:05')

@@ -60,23 +60,8 @@ describe('Desktop message ingest', () => {
     }
   })
 
-  it('does no message or packet serialization when debug is disabled', () => {
+  it('does no packet serialization when debug is disabled', () => {
     const context = contextFor()
-    const message = Object.defineProperties(
-      {},
-      {
-        payload: {
-          get: () => {
-            throw new Error('Serialized a payload')
-          },
-        },
-        meta: {
-          get: () => {
-            throw new Error('Parsed metadata')
-          },
-        },
-      },
-    )
     const stringify = JSON.stringify
     let calls = 0
     JSON.stringify = ((...args: any[]) => {
@@ -84,7 +69,6 @@ describe('Desktop message ingest', () => {
       return (stringify as any)(...args)
     }) as typeof JSON.stringify
     try {
-      methods.printMessageLog.call(context, 'conn', message)
       methods.onPacketSent.call(context, { payload: Buffer.from('packet') }, 'broker')
       methods.onPacketReceived.call(context, { payload: Buffer.from('packet') }, { name: 'broker', id: 'conn' })
       expect(calls).to.equal(0)
@@ -93,52 +77,91 @@ describe('Desktop message ingest', () => {
     }
   })
 
-  it('keeps the detailed received log at debug', () => {
-    const debug: string[] = []
+  it('keeps the active and unread per-message info text identical to main', () => {
     const info: string[] = []
-    methods.printMessageLog.call(
-      {
-        ...contextFor(),
-        curConnectionId: 'conn',
-        activeTopic: '',
-        msgType: 'received',
-        record: { name: 'broker', host: 'localhost' },
-        $log: {
-          isDebugEnabled: () => true,
-          debug: (line: string) => debug.push(line),
-          info: (line: string) => info.push(line),
+    const context = {
+      ...contextFor(),
+      curConnectionId: 'conn',
+      activeTopic: '',
+      msgType: 'received',
+      record: { name: 'broker', host: 'localhost' },
+      $log: {
+        info: (line: string) => info.push(line),
+        debug: () => {
+          throw new Error('Logged at debug')
         },
       },
-      'conn',
-      { topic: 'test/topic', id: 'message', payload: 'reading' },
-    )
-    expect(info).to.deep.equal([])
-    expect(debug).to.have.length(1)
-    expect(debug[0]).to.include('test/topic').and.include('reading')
+    }
+    const message = { topic: 'test/topic', id: 'message', payload: 'reading' }
+    methods.printMessageLog.call(context, 'conn', message)
+    methods.printMessageLog.call(context, 'other', message)
+    expect(info).to.deep.equal([
+      'Message arrived for broker@localhost with topic: "test/topic". Message ID: "message", payload: "reading". MQTT.js onMessageArrived trigger',
+      'Connection with ID: other has received a new, unread message',
+    ])
   })
 
-  it('logs one summary per connection per window with wire bytes and unique topics', async () => {
+  it('keeps per-message info below the threshold, summaries in buffer mode, and restores info on exit', async function () {
+    this.timeout(6000)
     const info: string[] = []
     const context: any = {
       ...contextFor(),
-      $log: { info: (line: string) => info.push(line) },
+      curConnectionId: 'conn0',
+      activeTopic: '',
+      msgType: 'received',
+      record: { name: 'broker', host: 'localhost' },
+      $log: {
+        info: (line: string) => info.push(line),
+        debug: () => {
+          throw new Error('Logged at debug')
+        },
+      },
+      printMessageLog: methods.printMessageLog,
       saveMessage: () => {},
-      processReceivedMessage: (topic: string, payload: Buffer) => ({ topic, payload: payload.toString(), qos: 1 }),
+      processReceivedMessage: (topic: string, payload: Buffer) => ({
+        id: 'message',
+        topic,
+        payload: payload.toString(),
+        qos: 1,
+      }),
     }
     const clients: any[] = [new EventEmitter(), new EventEmitter()]
+    const activeLine =
+      'Message arrived for broker@localhost with topic: "a". Message ID: "message", payload: "hello". MQTT.js onMessageArrived trigger'
+    const unreadLine = 'Connection with ID: conn1 has received a new, unread message'
     try {
       clients.forEach((client, i) => methods.onMessageArrived.call(context, client, `conn${i}`))
-      for (const client of clients) {
-        client.emit('message', 'a', Buffer.from('hello'), {})
-        client.emit('message', 'b', Buffer.from('你'), {})
-        client.emit('message', 'a', Buffer.from('!'), {})
+      for (let i = 0; i < 31; i++) clients[0].emit('message', 'a', Buffer.from('hello'), {})
+      clients[1].emit('message', 'a', Buffer.from('hello'), {})
+      expect(info).to.deep.equal([...Array(31).fill(activeLine), unreadLine])
+      await new Promise((resolve) => setTimeout(resolve, 1050))
+      expect(info).to.deep.equal([...Array(31).fill(activeLine), unreadLine, 'Message buffer mode enabled (> 30/s)'])
+      info.length = 0
+
+      for (let i = 0; i < 31; i++) {
+        const [topic, payload] = [
+          ['a', 'hello'],
+          ['b', '你'],
+          ['a', '!'],
+        ][i % 3]
+        clients[0].emit('message', topic, Buffer.from(payload), {})
       }
+      clients[1].emit('message', 'a', Buffer.from('hello'), {})
+      expect(info).to.deep.equal([unreadLine])
+      await new Promise((resolve) => setTimeout(resolve, 1050))
+      expect(info).to.deep.equal([
+        unreadLine,
+        'Connection with ID: conn0 received messages: count=31, topics=2, bytes=95',
+      ])
+      info.length = 0
+
+      clients[0].emit('message', 'a', Buffer.from('hello'), {})
       expect(info).to.deep.equal([])
       await new Promise((resolve) => setTimeout(resolve, 1050))
-      expect(info).to.have.length(2)
-      for (let i = 0; i < 2; i++) {
-        expect(info[i]).to.include(`conn${i}`).and.include('count=3').and.include('topics=2').and.include('bytes=9')
-      }
+      expect(info).to.deep.equal(['Connection with ID: conn0 received messages: count=1, topics=1, bytes=5'])
+      info.length = 0
+      clients[0].emit('message', 'a', Buffer.from('hello'), {})
+      expect(info).to.deep.equal([activeLine])
     } finally {
       clients.forEach(tearDownMessagePipeline)
     }
