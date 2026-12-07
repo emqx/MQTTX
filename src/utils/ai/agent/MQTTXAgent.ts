@@ -34,7 +34,7 @@ import { buildAppContext, renderAppContext } from '@/utils/ai/agent/tools/appCon
 const normalizeHost = (url?: string): string => (url ? url.toLowerCase().replace(/\/+$/, '') : '')
 
 /** Known non-Azure hosts, matched by a fragment of the option value, normalized once */
-const PROVIDER_HOSTS: Array<[string, typeof AImodelsOptions[number]['value']]> = (
+const PROVIDER_HOSTS: Array<[string, (typeof AImodelsOptions)[number]['value']]> = (
   [
     ['google', 'Google'],
     ['anthropic', 'Anthropic'],
@@ -194,7 +194,7 @@ export class MQTTXAgent {
     model: AIModel,
     host: string,
     isAzure?: boolean,
-  ): typeof AImodelsOptions[number]['value'] {
+  ): (typeof AImodelsOptions)[number]['value'] {
     // **Priority 1: Check for Azure host pattern**
     if (isAzure) {
       return 'Azure OpenAI'

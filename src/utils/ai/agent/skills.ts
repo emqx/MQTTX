@@ -28,7 +28,7 @@ export const AGENT_SKILL_NAMES = [
   'mqttx_cli',
   'zero_emqx',
 ] as const
-export type AgentSkillName = typeof AGENT_SKILL_NAMES[number]
+export type AgentSkillName = (typeof AGENT_SKILL_NAMES)[number]
 
 /**
  * The Skill glyphs shared by the `/` menu, the welcome cards and the message chips, so one Skill always
@@ -57,7 +57,7 @@ export const CLI_REFERENCE_NAMES = [
   'capabilities',
   'troubleshooting',
 ] as const
-export type CliReferenceName = typeof CLI_REFERENCE_NAMES[number]
+export type CliReferenceName = (typeof CLI_REFERENCE_NAMES)[number]
 
 export interface AgentSkill {
   name: AgentSkillName

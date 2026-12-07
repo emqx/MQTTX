@@ -8,7 +8,7 @@ import { emitAgentDataChanged } from '../agentEvents'
 import { provisionZeroEmqx } from '../zeroEmqx'
 
 const PROTOCOLS = ['mqtt', 'mqtts', 'ws', 'wss'] as const
-const DEFAULT_PORTS: Record<typeof PROTOCOLS[number], number> = { mqtt: 1883, mqtts: 8883, ws: 8083, wss: 8084 }
+const DEFAULT_PORTS: Record<(typeof PROTOCOLS)[number], number> = { mqtt: 1883, mqtts: 8883, ws: 8083, wss: 8084 }
 
 const connectionFields = {
   name: z.string().describe('Display name of the connection'),
@@ -63,7 +63,7 @@ const hasTlsValue = (value: unknown): boolean =>
 
 const providedTlsFields = (fields: TlsFields): string[] => TLS_FIELDS.filter((key) => hasTlsValue(fields[key]))
 
-type TlsFieldKey = typeof TLS_FIELDS[number]
+type TlsFieldKey = (typeof TLS_FIELDS)[number]
 
 /** Everything except the TLS fields, so the normalized values are the only ones written */
 const omitTlsFields = <T extends Record<string, unknown>>(fields: T): Omit<T, TlsFieldKey> => {

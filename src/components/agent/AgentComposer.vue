@@ -276,7 +276,13 @@
 import { Component, Vue, Prop, Watch, Emit } from 'vue-property-decorator'
 import { Getter } from 'vuex-class'
 import type { PermissionMode } from '@/utils/ai/agent/approval'
-import { findModelEntry, getModelLabel, getReasoningEfforts, supportsImages, supportsReasoning } from '@/utils/ai/models'
+import {
+  findModelEntry,
+  getModelLabel,
+  getReasoningEfforts,
+  supportsImages,
+  supportsReasoning,
+} from '@/utils/ai/models'
 import {
   DEFAULT_AGENT_REASONING,
   effectiveReasoning,
