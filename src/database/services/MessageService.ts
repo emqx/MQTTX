@@ -512,9 +512,12 @@ export default class MessageService {
       .getMany()
       .then((msgs) => msgs.map((msg) => MessageService.entityToModel(msg)))
 
+    const latestByTopic = new Map<string, MessageModel>()
+    for (const message of latestMessagesModels) {
+      if (!latestByTopic.has(message.topic)) latestByTopic.set(message.topic, message)
+    }
     topicStats.forEach((topicStat) => {
-      const latestMessage = latestMessagesModels.find((msg) => msg.topic === topicStat.msgTopic)
-      topicStat.latestMessage = latestMessage
+      topicStat.latestMessage = latestByTopic.get(topicStat.msgTopic)
     })
 
     return {
