@@ -20,6 +20,7 @@
         <MsgRightItem
           v-else
           :key="item.id"
+          :color="topicColor(item.topic)"
           :searchParams="searchParams"
           v-bind="item"
           @showmenu="handleShowContextMenu(arguments, item)"

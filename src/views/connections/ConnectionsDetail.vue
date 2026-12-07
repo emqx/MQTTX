@@ -1038,8 +1038,7 @@ export default class ConnectionsDetail extends Vue {
       searchParams: { ...this.searchParams },
     })
     if (version !== this.messageQueryVersion) return
-    messages.list.forEach((message) => Object.freeze(message))
-    this.recordMsgs = messages
+    this.recordMsgs = { ...messages, list: messages.list.map((message) => Object.freeze({ ...message })) }
     this.moreMsgAfter = true
     this.moreMsgBefore = this.recordMsgs.total > limit
   }
@@ -1104,13 +1103,13 @@ export default class ConnectionsDetail extends Vue {
     mode: 'before' | 'after',
     currentMessages: MessageModel[],
   ): void {
-    newMessages.forEach((message) => Object.freeze(message))
+    const displayMessages = newMessages.map((message) => Object.freeze({ ...message }))
     let updatedMessages = currentMessages
     if (mode === 'before') {
-      updatedMessages.unshift(...newMessages)
+      updatedMessages.unshift(...displayMessages)
       updatedMessages = updatedMessages.slice(0, MAX_MESSAGES_COUNT)
     } else {
-      updatedMessages.push(...newMessages)
+      updatedMessages.push(...displayMessages)
       updatedMessages = updatedMessages.slice(-MAX_MESSAGES_COUNT)
     }
     this.recordMsgs.list = updatedMessages
@@ -1663,10 +1662,10 @@ export default class ConnectionsDetail extends Vue {
         if (this.searchParams.topic !== '' || this.searchParams.payload !== '') {
           const isMatch = this.searchMessage(msg)
           if (isMatch) {
-            _messages.push(Object.freeze(msg))
+            _messages.push(Object.freeze({ ...msg }))
           }
         } else {
-          _messages.push(Object.freeze(msg))
+          _messages.push(Object.freeze({ ...msg }))
         }
       }
     }
