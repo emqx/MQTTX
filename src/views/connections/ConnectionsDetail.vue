@@ -377,6 +377,7 @@ import { ipcRenderer } from 'electron'
 import { MqttClient, IConnackPacket, IPublishPacket, IClientPublishOptions, IDisconnectPacket, Packet } from 'mqtt'
 import _ from 'lodash'
 import { Subject, Subscription, fromEvent } from 'rxjs'
+import { Logger } from 'log4js'
 import { bufferTime, map, filter, takeUntil, shareReplay, distinctUntilChanged } from 'rxjs/operators'
 
 import time from '@/utils/time'
@@ -501,6 +502,7 @@ export default class ConnectionsDetail extends Vue {
   @Getter('batchStorageMode') private batchStorageMode!: BatchStorageMode
 
   private batchPublishing = false
+  private messageErrorToastAt = new Map<string, number>()
 
   get batchProcessingActive(): boolean {
     return Boolean(
@@ -1363,7 +1365,9 @@ export default class ConnectionsDetail extends Vue {
    * @param {string} name - The name of the connection.
    */
   private onPacketSent(packet: Packet, name: string) {
-    this.$log.debug(`[${name}] Sent packet: ${JSON.stringify(packet)}`)
+    if ((this.$log as Logger).isDebugEnabled()) {
+      this.$log.debug(`[${name}] Sent packet: ${JSON.stringify(packet)}`)
+    }
   }
 
   /**
@@ -1401,7 +1405,9 @@ export default class ConnectionsDetail extends Vue {
       port,
       path,
     })
-    this.$log.debug(`[${name}] Received packet: ${JSON.stringify(packet)}`)
+    if ((this.$log as Logger).isDebugEnabled()) {
+      this.$log.debug(`[${name}] Received packet: ${JSON.stringify(packet)}`)
+    }
   }
 
   private forceCloseTheConnection() {
@@ -1461,7 +1467,13 @@ export default class ConnectionsDetail extends Vue {
    * Handles the processing of received MQTT messages
    * according to the specified schema, type, and user-defined function
    */
-  private processReceivedMessage(topic: string, payload: Buffer, packet: IPublishPacket, mqttVersion?: number) {
+  private processReceivedMessage(
+    topic: string,
+    payload: Buffer,
+    packet: IPublishPacket,
+    mqttVersion?: number,
+    connectionId = this.record?.id,
+  ) {
     const { qos, retain, properties } = packet
     const batch = decodeBatch(
       { topic, payload, qos, retain, properties },
@@ -1523,7 +1535,7 @@ export default class ConnectionsDetail extends Vue {
       (this.scriptOption?.function && ['all', 'received'].includes(this.scriptOption.apply)) ||
       this.receivedMsgType !== 'Plaintext'
     ) {
-      const schemaPayload = this.convertPayloadBySchema(payload, 'received', this.receivedMsgType)
+      const schemaPayload = this.convertPayloadBySchema(payload, 'received', this.receivedMsgType, connectionId)
       if (!schemaPayload) {
         return
       }
@@ -1536,12 +1548,12 @@ export default class ConnectionsDetail extends Vue {
       if (!convertedPayload) {
         convertedPayload = schemaPayload
       }
-      receivedPayload = this.convertPayloadByFunction(convertedPayload.toString(), 'received')
+      receivedPayload = this.convertPayloadByFunction(convertedPayload.toString(), 'received', undefined, connectionId)
       if (this.scriptOption?.schema && this.receivedMsgType === 'Plaintext') {
         receivedPayload = this.scriptOption?.config?.name + ' ' + printObjectAsString(JSON.parse(receivedPayload))
       }
     } else {
-      receivedPayload = this.convertPayloadBySchema(payload, 'received')
+      receivedPayload = this.convertPayloadBySchema(payload, 'received', undefined, connectionId)
       if (!receivedPayload) {
         return
       }
@@ -1588,11 +1600,12 @@ export default class ConnectionsDetail extends Vue {
 
   // Print message log
   private printMessageLog(id: string, message: MessageModel) {
+    if (!(this.$log as Logger).isDebugEnabled()) return
     try {
       const { topic, retain } = message
       const meta = message.meta && JSON.parse(message.meta)
       if (meta?.batch) {
-        this.$log.info(
+        this.$log.debug(
           `Batch received: count=${meta.batch.count ?? 0}, bytes=${meta.payloadBytes}, error=${meta.batch.error || ''}`,
         )
         return
@@ -1607,10 +1620,10 @@ export default class ConnectionsDetail extends Vue {
           } with topic: "${topic}". Message ID: "${message.id}", payload: ${jsonStringify(
             message.payload,
           )}. MQTT.js onMessageArrived trigger`
-          this.$log.info(receivedLog)
+          this.$log.debug(receivedLog)
         }
       } else {
-        this.$log.info(`Connection with ID: ${id} has received a new, unread message`)
+        this.$log.debug(`Connection with ID: ${id} has received a new, unread message`)
       }
     } catch (error) {
       this.$log.error((error as Error).toString())
@@ -1713,6 +1726,9 @@ export default class ConnectionsDetail extends Vue {
     const messageBuffer$ = new Subject<MessageModel>()
     const subscriptions = new Subscription()
     let isBufferEnabled = false
+    let receivedCount = 0
+    let receivedBytes = 0
+    const receivedTopics = new Set<string>()
 
     // Add close event handler; it is part of `subscriptions`, so a rebind removes only our own listener
     subscriptions.add(
@@ -1727,7 +1743,10 @@ export default class ConnectionsDetail extends Vue {
     const messageSubject$ = fromEvent(client, 'message').pipe(
       takeUntil(unsubscribe$),
       map(([topic, payload, packet]: [string, Buffer, IPublishPacket]) => {
-        return this.processReceivedMessage(topic, payload, packet, client.options?.protocolVersion)
+        receivedCount++
+        receivedBytes += payload.length
+        receivedTopics.add(topic)
+        return this.processReceivedMessage(topic, payload, packet, client.options?.protocolVersion, id)
       }),
       filter((message): message is MessageModel => message !== undefined),
       shareReplay(1),
@@ -1750,7 +1769,17 @@ export default class ConnectionsDetail extends Vue {
     // Rate monitoring stream
     const rateCheck$ = messageSubject$.pipe(
       bufferTime(MESSAGES_BUFFER_TIME),
-      map((messages) => messages.length),
+      map((messages) => {
+        if (receivedCount) {
+          this.$log.info(
+            `Connection with ID: ${id} received messages: count=${receivedCount}, topics=${receivedTopics.size}, bytes=${receivedBytes}`,
+          )
+          receivedCount = 0
+          receivedBytes = 0
+          receivedTopics.clear()
+        }
+        return messages.length
+      }),
       map((rate) => rate > MESSAGE_RATE_THRESHOLD),
       distinctUntilChanged(),
     )
@@ -1892,7 +1921,7 @@ export default class ConnectionsDetail extends Vue {
 
     let props = properties ? setPublishMQTT5Properties(properties) : undefined
 
-    const connectionId = this.record.id
+    const connectionId = this.record?.id
     await this.insertHistory(
       { payload, payloadType: type, connectionId } as HistoryMessagePayloadModel,
       { qos, topic, retain, batch: Boolean(message.batch), connectionId } as HistoryMessageHeaderModel,
@@ -2085,7 +2114,12 @@ export default class ConnectionsDetail extends Vue {
   }
 
   // Use function to apply to payload
-  private convertPayloadByFunction(payload: string, msgType: MessageType, type?: PayloadType): string {
+  private convertPayloadByFunction(
+    payload: string,
+    msgType: MessageType,
+    type?: PayloadType,
+    connectionId = this.record?.id,
+  ): string {
     let convertedPayload = payload
     if (this.scriptOption?.function && ['all', msgType].includes(this.scriptOption.apply)) {
       if (this.sendFrequency || this.sendTimeId !== null) {
@@ -2104,7 +2138,9 @@ export default class ConnectionsDetail extends Vue {
           count,
         )
       } catch (error) {
-        this.$message.error(`Function Error: ${(error as Error).toString()}`)
+        const message = `Function Error: ${(error as Error).toString()}`
+        if (msgType === 'received') this.reportReceivedMessageError('function', message, connectionId)
+        else this.$message.error(message)
       }
     }
     return convertedPayload
@@ -2140,11 +2176,12 @@ export default class ConnectionsDetail extends Vue {
     schemaType: SchemaType,
     protobufMessageName?: string,
     format?: PayloadType,
+    connectionId = this.record?.id,
   ): string | Buffer {
     switch (schemaType) {
       case 'protobuf':
         if (!protobufMessageName) {
-          this.$message.error(this.$t('viewer.noProtobufMessageName') as string)
+          this.reportReceivedMessageError('schema', this.$t('viewer.noProtobufMessageName') as string, connectionId)
           return payload
         }
 
@@ -2154,7 +2191,11 @@ export default class ConnectionsDetail extends Vue {
         return deserializeBufferToAvro(payload, rawSchema, format)
 
       default:
-        this.$message.error(`Deserialization: Schema type is not defined or is not supported.`)
+        this.reportReceivedMessageError(
+          'schema',
+          `Deserialization: Schema type is not defined or is not supported.`,
+          connectionId,
+        )
         return payload
     }
   }
@@ -2164,6 +2205,7 @@ export default class ConnectionsDetail extends Vue {
     payload: Buffer | string,
     msgType: MessageType,
     to?: PayloadType,
+    connectionId = this.record?.id,
   ): string | Buffer | undefined {
     // Do nothing if no schema is defined or script type does not apply to this message type
     if (!this.scriptOption?.schema || !['all', msgType].includes(this.scriptOption.apply)) {
@@ -2193,6 +2235,7 @@ export default class ConnectionsDetail extends Vue {
             this.scriptOption.schema.type as SchemaType,
             this.scriptOption.config?.name,
             to,
+            connectionId,
           )
         }
 
@@ -2200,8 +2243,21 @@ export default class ConnectionsDetail extends Vue {
           return payload
       }
     } catch (error) {
-      this.$message.error((error as Error).toString())
+      const message = (error as Error).toString()
+      if (msgType === 'received') this.reportReceivedMessageError('schema', message, connectionId)
+      else this.$message.error(message)
       return undefined
+    }
+  }
+
+  private reportReceivedMessageError(kind: 'schema' | 'function', message: string, connectionId = this.record?.id) {
+    this.$log.error(message)
+    const key = `${connectionId}:${kind}`
+    const now = Date.now()
+    const previous = this.messageErrorToastAt.get(key)
+    if (previous === undefined || now - previous >= 5000) {
+      this.messageErrorToastAt.set(key, now)
+      this.$message.error(message)
     }
   }
 
