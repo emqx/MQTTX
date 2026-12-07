@@ -44,7 +44,6 @@ import { Action, Getter } from 'vuex-class'
 import EmptyPage from '@/components/EmptyPage.vue'
 import ConnectionsList from './ConnectionsList.vue'
 import ConnectionsDetail from './ConnectionsDetail.vue'
-import ConnectionForm from './ConnectionForm.vue'
 import useServices from '@/database/useServices'
 import { getDefaultRecord } from '@/utils/mqttUtils'
 import time from '@/utils/time'
@@ -53,7 +52,7 @@ import time from '@/utils/time'
   components: {
     ConnectionsList,
     ConnectionsDetail,
-    ConnectionForm,
+    ConnectionForm: () => import(/* webpackChunkName: "connection-form" */ './ConnectionForm.vue'),
     EmptyPage,
   },
 })

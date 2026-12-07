@@ -86,7 +86,6 @@ import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import type { Table } from 'element-ui'
 import useServices from '@/database/useServices'
 import MyDialog from './MyDialog.vue'
-import Editor from './Editor.vue'
 import { ipcRenderer } from 'electron'
 import { formatBytes } from '@/utils/formatter'
 import { BATCH_PAGE_SIZE, StoredBatchItem, getBatchItemDisplay } from '@/utils/batchPayload'
@@ -95,7 +94,7 @@ import { calculateTextSize } from '@/utils/data'
 @Component({
   components: {
     MyDialog,
-    Editor,
+    Editor: () => import(/* webpackChunkName: "editor" */ '@/components/Editor.vue'),
   },
 })
 export default class FullMsgDialog extends Vue {
