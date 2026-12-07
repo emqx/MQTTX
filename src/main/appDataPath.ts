@@ -67,12 +67,12 @@ export const checkMigrationNeeded = (
   legacyDbPath?: string
   newDbPath?: string
 } => {
-  const newPath = getUnifiedAppDataPath('MQTTX')
-  const legacyPath = getLegacyDataPath('MQTTX')
-
   if (app?.commandLine.hasSwitch('user-data-dir')) {
     return { needed: false }
   }
+
+  const newPath = getUnifiedAppDataPath('MQTTX')
+  const legacyPath = getLegacyDataPath('MQTTX')
 
   // If paths are the same, no migration needed
   if (newPath === legacyPath) {

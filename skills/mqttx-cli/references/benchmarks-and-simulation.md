@@ -87,6 +87,6 @@ mqttx simulate --file ./probe.js -h 127.0.0.1 -p 1883 -l mqtt -V 5.0 \
   --client-id probe-custom -t 'mqttx-test/sim/%sc' -q 1 --reconnect-period 0
 ```
 
-In 1.13.0, simulation advertises the misspelled `--maximun-reconnect-times`, but runtime code reads `maximumReconnectTimes`. Do not rely on that flag for a finite run; use `--reconnect-period 0` for one-shot tests and enforce a wall-clock deadline. Keep reconnection only when the requested scenario needs it.
+Before v1.13.3, `simulate` did not accept `--maximum-reconnect-times`; check `mqttx simulate --help`. Do not rely on reconnect limits for a finite run; use `--reconnect-period 0` for one-shot tests and enforce a wall-clock deadline. Keep reconnection only when the requested scenario needs it.
 
 Report requested and achieved client/message counts, QoS, payload size, timing, observed rates/errors, and cleanup. Subscriber delivery totals can exceed published totals when multiple subscriptions receive each publication; this is not automatically duplication by the publisher.
