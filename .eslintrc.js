@@ -6,14 +6,13 @@ module.exports = {
     es6: true,
   },
   parser: 'vue-eslint-parser',
-  // prettier configs must come last so they win over stylistic rules from recommended sets
-  extends: ['plugin:@typescript-eslint/recommended', '@vue/prettier', 'prettier/@typescript-eslint'],
+  // Disable stylistic rules covered by the formatter.
+  extends: ['plugin:@typescript-eslint/recommended', 'prettier', 'prettier/vue', 'prettier/@typescript-eslint'],
   plugins: ['@typescript-eslint'],
   parserOptions: {
     parser: '@typescript-eslint/parser',
   },
   rules: {
-    'prettier/prettier': 'error',
     'no-console': process.env.NODE_ENV === 'production' ? 'error' : 'off',
     'no-debugger': process.env.NODE_ENV === 'production' ? 'error' : 'off',
     'array-bracket-spacing': 2,
