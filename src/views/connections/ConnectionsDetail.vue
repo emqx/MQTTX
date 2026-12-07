@@ -551,8 +551,14 @@ export default class ConnectionsDetail extends Vue {
   private receivedMsgType: PayloadType = this.getReceivedMsgType()
   private msgType: MessageType = 'all'
 
+  private clientReference = Object.freeze({ client: { connected: false, options: {} } as Partial<MqttClient> })
+
   get client(): Partial<MqttClient> {
-    return this.activeConnection[this.curConnectionId]?.client || { connected: false, options: {} }
+    return this.clientReference.client
+  }
+
+  set client(client: Partial<MqttClient>) {
+    this.clientReference = Object.freeze({ client })
   }
 
   get clientConnected(): boolean {
@@ -746,8 +752,8 @@ export default class ConnectionsDetail extends Vue {
     try {
       const { id, name, host, protocol, port, path, clientId, mqttVersion } = this.record
       const { curConnectClient, connectUrl } = await createClient(this.record)
+      this.client = curConnectClient
       if (id) {
-        this.changeActiveConnection({ id, client: curConnectClient })
         for (const event of ['connect', 'close', 'offline', 'reconnect'] as const) {
           curConnectClient.on(event, () => {
             if (this.activeConnection[id]?.client !== curConnectClient) return
@@ -943,7 +949,10 @@ export default class ConnectionsDetail extends Vue {
       this.showClientInfo = $clientInfoVisible
     }
     if (currentActiveConnection) {
+      this.client = currentActiveConnection.client
       this.setClientsMessageListener()
+    } else {
+      this.client = { connected: false, options: {} }
     }
   }
 

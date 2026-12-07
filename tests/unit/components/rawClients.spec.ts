@@ -6,56 +6,16 @@ import app from '@/store/modules/app'
 import mqtt from 'mqtt'
 import ConnectionsDetail from '@/views/connections/ConnectionsDetail.vue'
 import { getDefaultRecord } from '@/utils/mqttUtils'
+import { Container } from 'typedi'
+import ConnectionSelect from '@/components/ConnectionSelect.vue'
+import ConnectionsList from '@/views/connections/ConnectionsList.vue'
+import { tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
+import { createConnectionTools } from '@/utils/ai/agent/tools/connections'
 import { isConnectionConnected } from '@/utils/ai/agent/mentions'
 
 const client = () => Object.assign(new EventEmitter(), { connected: false, socket: { bytes: 0 } })
 
 describe('raw active MQTT clients', () => {
-  it('updates the reactive status on connect, close, offline and reconnect without a mounted view', async () => {
-    const state = Vue.observable({ ...app.state, activeConnection: {} } as App)
-    const fake = Object.assign(client(), { options: { protocol: 'mqtt' } })
-    const originalConnect = mqtt.connect
-    mqtt.connect = (() => fake) as unknown as typeof mqtt.connect
-    const noop = () => {}
-    const context = {
-      client: { connected: false },
-      connectLoading: false,
-      record: { ...getDefaultRecord(), id: 'a' },
-      activeConnection: state.activeConnection,
-      changeActiveConnection: (payload: Client) => app.mutations.CHANGE_ACTIVE_CONNECTION(state, payload),
-      onConnect: noop,
-      onError: noop,
-      onReConnect: noop,
-      onDisconnect: noop,
-      onOffline: noop,
-      onMessageArrived: noop,
-      onPacketSent: noop,
-      onPacketReceived: noop,
-      $log: { info: noop },
-      notifyMsgWithAgent: (error: string) => {
-        throw new Error(error)
-      },
-    }
-    try {
-      await (ConnectionsDetail as any).options.methods.connect.call(context)
-      expect(fake).not.to.have.property('__ob__')
-      expect(state.activeConnection.a.connected).to.equal(false)
-      for (const event of ['connect', 'close', 'connect', 'offline', 'connect', 'reconnect']) {
-        fake.connected = event === 'connect'
-        fake.emit(event, {})
-        expect(state.activeConnection.a.connected).to.equal(event === 'connect')
-      }
-      const replacement = client()
-      context.changeActiveConnection({ id: 'a', client: replacement as any })
-      fake.emit('connect', {})
-      expect(state.activeConnection.a.client).to.equal(replacement)
-      expect(state.activeConnection.a.connected).to.equal(false)
-    } finally {
-      mqtt.connect = originalConnect
-      fake.removeAllListeners()
-    }
-  })
-
   it('keeps the live client mutable and unobserved while its handle and status stay reactive', async () => {
     const state = Vue.observable({ ...app.state, activeConnection: {} } as App)
     const first = client()
@@ -93,5 +53,195 @@ describe('raw active MQTT clients', () => {
     } finally {
       vm.$destroy()
     }
+  })
+})
+
+describe('pending and established client lifecycle', () => {
+  const options = (ConnectionsDetail as any).options
+  const originalGet = Container.get
+  const originalConnect = mqtt.connect
+  let state: App
+  let fake: any
+  let context: any
+  let routes: unknown[]
+  let errors: string[]
+  let deleted: string[]
+  let topicsDeleted: string[]
+  let tools: ReturnType<typeof createConnectionTools>
+
+  beforeEach(() => {
+    state = Vue.observable({ ...app.state, activeConnection: {} } as App)
+    routes = []
+    errors = []
+    deleted = []
+    topicsDeleted = []
+    fake = Object.assign(client(), {
+      options: { protocol: 'mqtt' },
+      reconnecting: false,
+      end(this: any, _force: boolean, callback: () => void) {
+        this.connected = false
+        this.disconnecting = true
+        this.emit('close')
+        callback?.()
+      },
+    })
+    mqtt.connect = (() => fake) as typeof mqtt.connect
+    const record = { ...getDefaultRecord(), id: 'a', host: 'unreachable.invalid' }
+    const connectionService = {
+      getAll: async () => [record],
+      delete: async (id: string) => {
+        deleted.push(id)
+        return record
+      },
+    }
+    const topicNodeService = { deleteTopicNodesForConnection: async (id: string) => topicsDeleted.push(id) }
+    ;(Container as any).get = (type: any) =>
+      type.name === 'ConnectionService' ? connectionService : type.name === 'TopicNodeService' ? topicNodeService : {}
+    context = new Vue({
+      data: () => ({
+        clientReference: Object.freeze({ client: { connected: false, options: {} } }),
+        activeConnection: state.activeConnection,
+        curConnectionId: 'a',
+        record,
+        connectLoading: false,
+        disconnectLoding: false,
+        reTryConnectTimes: 0,
+        maxReconnectTimes: 10,
+        showClientInfo: false,
+      }),
+      computed: { client: options.computed.client, clientConnected: options.computed.clientConnected },
+      methods: {
+        ...Object.fromEntries(
+          [
+            'connect',
+            'onConnect',
+            'onError',
+            'onReConnect',
+            'onDisconnect',
+            'onOffline',
+            'onClose',
+            'onMessageArrived',
+            'forceCloseTheConnection',
+            'cancel',
+            'disconnect',
+            'deleteConnection',
+            'handleEdit',
+          ].map((name) => [name, options.methods[name]]),
+        ),
+        changeActiveConnection: (payload: Client) => app.mutations.CHANGE_ACTIVE_CONNECTION(state, payload),
+        removeActiveConnection: ({ id }: { id: string }) => app.mutations.REMOVE_ACTIVE_CONNECTION(state, id),
+        stopTimedSend() {},
+        setShowClientInfo() {},
+        onPacketSent() {},
+        onPacketReceived() {},
+        notifyMsgWithAgent: (message: string) => errors.push(message),
+      },
+    })
+    context.$log = { info() {}, warn() {}, error() {} }
+    context.$tc = (key: string) => key
+    context.$notify = () => {}
+    context.$message = { success() {}, warning() {} }
+    const router = {
+      currentRoute: { query: {}, params: { id: 'a' }, path: '/recent_connections/a' },
+      push: async (route: unknown) => {
+        routes.push(route)
+      },
+    }
+    Object.defineProperty(context, '$router', { value: router })
+    const view = options.methods.createConnectionView.call(context)
+    tools = createConnectionTools({
+      bridge: { open: async () => view, current: () => view },
+      services: { connectionService, topicNodeService, collectionService: { getAll: async () => [] } },
+      store: { getters: { activeConnection: state.activeConnection }, dispatch: async () => {} },
+      router,
+    } as any)
+  })
+
+  afterEach(() => {
+    tearDownMessagePipeline(fake)
+    fake.removeAllListeners()
+    context.$destroy()
+    mqtt.connect = originalConnect
+    Container.get = originalGet
+  })
+
+  const establish = async () => {
+    await context.connect()
+    expect(state.activeConnection).not.to.have.property('a')
+    fake.connected = true
+    fake.emit('connect', { properties: {} })
+    expect(state.activeConnection.a.client).to.equal(fake)
+    expect(context.clientConnected).to.equal(true)
+  }
+
+  it('keeps a pending client available to cancel and the Agent bridge without creating an active entry', async () => {
+    await context.connect()
+    expect(state.activeConnection).not.to.have.property('a')
+    expect(context.client).to.equal(fake)
+    expect(options.methods.createConnectionView.call(context).getClient()).to.equal(fake)
+    expect(fake).not.to.have.property('__ob__')
+    context.cancel()
+    expect(fake.disconnecting).to.equal(true)
+    expect(context.connectLoading).to.equal(false)
+    expect(context.clientConnected).to.equal(false)
+    expect(state.activeConnection).not.to.have.property('a')
+  })
+
+  it('shows a failed connection as disconnected, allows editing/deletion, and reports it disconnected to Agent tools', async () => {
+    await context.connect()
+    fake.emit('error', new Error('connect ECONNREFUSED unreachable.invalid'))
+    expect(context.connectLoading).to.equal(false)
+    expect(context.clientConnected).to.equal(false)
+    expect(state.activeConnection).not.to.have.property('a')
+    expect(errors[0]).to.include('ECONNREFUSED')
+    expect(
+      (ConnectionSelect as any).options.methods.getConnectionStatus.call(
+        { activeConnection: state.activeConnection },
+        'a',
+      ),
+    ).to.equal(false)
+    expect(
+      (ConnectionsList as any).options.methods.getDisabledStatus.call({
+        activeConnection: state.activeConnection,
+        selectedConnection: context.record,
+      }),
+    ).to.equal(false)
+    const result: any = await tools.list_connections.execute!({} as any, {} as any)
+    expect(result.connections[0].connected).to.equal(false)
+    context.handleEdit('a')
+    expect(routes).to.deep.equal([{ path: '/recent_connections/a', query: { oper: 'edit' } }])
+    await context.deleteConnection(context.record)
+    expect(deleted).to.deep.equal(['a'])
+    expect(topicsDeleted).to.deep.equal(['a'])
+  })
+
+  it('updates only established entries on close/offline/reconnect and keeps disconnected entries as before', async () => {
+    await establish()
+    const entry = state.activeConnection.a
+    for (const event of ['close', 'connect', 'offline', 'connect', 'reconnect']) {
+      fake.connected = event === 'connect'
+      fake.emit(event, { properties: {} })
+      expect(context.clientConnected).to.equal(event === 'connect')
+      expect(state.activeConnection.a).to.equal(entry)
+    }
+    fake.connected = true
+    fake.emit('connect', { properties: {} })
+    context.disconnect()
+    expect(fake.connected).to.equal(false)
+    expect(context.clientConnected).to.equal(false)
+    expect(state.activeConnection.a).to.equal(entry)
+  })
+
+  it('disconnects and deletes an established connection through the real Agent/view path', async () => {
+    await establish()
+    const result: any = await tools.delete_connection.execute!({ connectionId: 'a' } as any, {} as any)
+    expect(result.deleted).to.equal(true)
+    expect(fake.disconnecting).to.equal(true)
+    expect(fake.connected).to.equal(false)
+    expect(state.activeConnection).not.to.have.property('a')
+    expect(deleted).to.deep.equal(['a'])
+    expect(topicsDeleted).to.deep.equal(['a'])
+    expect(fake.listenerCount('message')).to.equal(0)
+    expect(routes).to.deep.equal(['/recent_connections'])
   })
 })
