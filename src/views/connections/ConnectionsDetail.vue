@@ -1600,12 +1600,11 @@ export default class ConnectionsDetail extends Vue {
 
   // Print message log
   private printMessageLog(id: string, message: MessageModel) {
-    if (!(this.$log as Logger).isDebugEnabled()) return
     try {
       const { topic, retain } = message
       const meta = message.meta && JSON.parse(message.meta)
       if (meta?.batch) {
-        this.$log.debug(
+        this.$log.info(
           `Batch received: count=${meta.batch.count ?? 0}, bytes=${meta.payloadBytes}, error=${meta.batch.error || ''}`,
         )
         return
@@ -1620,10 +1619,10 @@ export default class ConnectionsDetail extends Vue {
           } with topic: "${topic}". Message ID: "${message.id}", payload: ${jsonStringify(
             message.payload,
           )}. MQTT.js onMessageArrived trigger`
-          this.$log.debug(receivedLog)
+          this.$log.info(receivedLog)
         }
       } else {
-        this.$log.debug(`Connection with ID: ${id} has received a new, unread message`)
+        this.$log.info(`Connection with ID: ${id} has received a new, unread message`)
       }
     } catch (error) {
       this.$log.error((error as Error).toString())
@@ -1743,9 +1742,11 @@ export default class ConnectionsDetail extends Vue {
     const messageSubject$ = fromEvent(client, 'message').pipe(
       takeUntil(unsubscribe$),
       map(([topic, payload, packet]: [string, Buffer, IPublishPacket]) => {
-        receivedCount++
-        receivedBytes += payload.length
-        receivedTopics.add(topic)
+        if (isBufferEnabled) {
+          receivedCount++
+          receivedBytes += payload.length
+          receivedTopics.add(topic)
+        }
         return this.processReceivedMessage(topic, payload, packet, client.options?.protocolVersion, id)
       }),
       filter((message): message is MessageModel => message !== undefined),
@@ -1798,10 +1799,10 @@ export default class ConnectionsDetail extends Vue {
     subscriptions.add(
       messageSubject$.subscribe((message) => {
         if (!message) return
-        this.printMessageLog(id, message)
         if (isBufferEnabled) {
           messageBuffer$.next(message)
         } else {
+          this.printMessageLog(id, message)
           this.renderMessage(id, message)
         }
       }),
