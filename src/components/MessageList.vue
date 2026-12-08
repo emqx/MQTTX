@@ -64,6 +64,7 @@ export default class MessageList extends Vue {
   }
   private isScrolling = false
   private timeout: undefined | number = undefined
+  private throttledGetScrollOffset = _.throttle(this.getScrollOffset, 200)
 
   @Watch('searchParams', { deep: true })
   private async handleSearchParamsChanged() {
@@ -128,12 +129,13 @@ export default class MessageList extends Vue {
   private mounted() {
     this.$nextTick(() => {
       const scrollRef = this.getScrollBox()
-      scrollRef.addEventListener('scroll', _.throttle(this.getScrollOffset, 200))
+      scrollRef.addEventListener('scroll', this.throttledGetScrollOffset)
     })
   }
 
   private beforeDestroy() {
-    this.getScrollBox().removeEventListener('scroll', this.getScrollOffset)
+    this.getScrollBox()?.removeEventListener('scroll', this.throttledGetScrollOffset)
+    this.throttledGetScrollOffset.cancel()
     window.clearTimeout(this.timeout)
   }
 }
