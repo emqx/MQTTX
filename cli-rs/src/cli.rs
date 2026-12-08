@@ -5,7 +5,7 @@ use clap::{ArgAction, Args, Parser, Subcommand};
 #[derive(Parser, Debug)]
 #[command(
     name = "mqttx",
-    about = "MQTTX Command Line Tools (native edition)",
+    about = "MQTTX Command Line Tools (Rust edition)",
     disable_help_flag = true,
     disable_version_flag = true,
     disable_help_subcommand = true

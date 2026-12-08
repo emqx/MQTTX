@@ -602,7 +602,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "mqttx-native"
+name = "mqttx-cli-rs"
 version = "0.1.0"
 dependencies = [
  "base64",

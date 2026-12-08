@@ -1,6 +1,6 @@
-# MQTTX CLI native edition — Rust PoC (2026-12-08)
+# MQTTX CLI Rust edition — Rust PoC (2026-12-08)
 
-Proof of concept for an optional native edition of `cli/`; it is not released or wired into CI. Rust 1.98.1, rumqttc 0.25.1, tokio 1.54, clap 4.6, rustls 0.23 (aws-lc). About 1,600 lines of Rust (`src/`). Release binary: **3.9 MB** (darwin-arm64, stripped, LTO).
+Proof of concept for an optional Rust edition of `cli/`; it is not released or wired into CI. Rust 1.98.1, rumqttc 0.25.1, tokio 1.54, clap 4.6, rustls 0.23 (aws-lc). About 1,600 lines of Rust (`src/`). Release binary: **3.9 MB** (darwin-arm64, stripped, LTO).
 
 ## Scope
 
@@ -24,8 +24,8 @@ Run it with: npx mqttx-cli pub ...  (or install with: npm install -g mqttx-cli)
 2. `build.rs` turns that file into:
    - the table that rewrites Node's multi-letter short flags (`-Wt`, `-se`, `-Cup`, …) to long flags, because clap only supports one-letter shorts;
    - the list of Node-only flags used for the hint above.
-3. `cargo test` (`src/spec.rs`) checks every native flag against `node-spec.json`: long name, short name, value name, help text and default. Result: **0 mismatches**. While the PoC was written it caught 46 drifts (for example a missing `pub -m` default).
-4. `scripts/compare-output.sh` runs Node and native `sub` on the same messages and diffs stdout, normalizing times, colors and JSON key order. Result: **9/9 cases PASS**: text, user properties, retain + QoS 1, hex, base64, json (incl. bigint), clean (v5 and v3.1.1, including `length`), and a 20 KB payload.
+3. `cargo test` (`src/spec.rs`) checks every Rust flag against `node-spec.json`: long name, short name, value name, help text and default. Result: **0 mismatches**. While the PoC was written it caught 46 drifts (for example a missing `pub -m` default).
+4. `scripts/compare-output.sh` runs Node edition and Rust edition `sub` on the same messages and diffs stdout, normalizing times, colors and JSON key order. Result: **9/9 cases PASS**: text, user properties, retain + QoS 1, hex, base64, json (incl. bigint), clean (v5 and v3.1.1, including `length`), and a 20 KB payload.
 
 Verified by hand against EMQX 6.3.3: mqtts with `--ca`, `--insecure` and mTLS; ws with headers; wss; stdin multiline + json; will and v5 properties; ECONNREFUSED exits 1.
 
@@ -43,7 +43,7 @@ Verified by hand against EMQX 6.3.3: mqtts with `--ca`, `--insecure` and mTLS; w
 
 Apple Silicon. Node 18.17.1 running the same CLI compiled from main. EMQX 6.3.3 in Docker (OrbStack, port-forwarded). Startup numbers are the median of 11 runs.
 
-| Case | Node edition | Native PoC |
+| Case | Node edition | Rust edition |
 |---|---|---|
 | `--help` | 150.8 ms, 81.8 MiB | **6.5 ms**, 7.3 MiB |
 | `pub --help` | 151.1 ms | **3.7 ms** |
@@ -56,21 +56,21 @@ Apple Silicon. Node 18.17.1 running the same CLI compiled from main. EMQX 6.3.3 
 
 How to read these numbers:
 - Startup and one-shot commands are **25–40× faster**, and memory is about 10× lower.
-- `bench pub` at QoS 0 reaches the requested rate: 195k msg/s against a 200k target, while Node stops at 76k. Native also uses half the memory.
+- `bench pub` at QoS 0 reaches the requested rate: 195k msg/s against a 200k target, while Node stops at 76k. The Rust edition also uses half the memory.
 - QoS 1 is bounded by broker acknowledgements, so both editions are close there.
 - `bench conn` uses **4–5× less CPU**. Idle memory per connection is not lower than mqtt.js: rumqttc keeps about 30 KB per client (a 100-slot event queue and a 64K-bit packet-id set). Beating Node on memory per connection would need a leaner client.
-- `sys` time is high on native: rumqttc issues one write per packet, and Node batches writes. Batching writes is the next optimization.
+- `sys` time is high on the Rust edition: rumqttc issues one write per packet, and Node batches writes. Batching writes is the next optimization.
 
 Caveats:
 - These are single runs, apart from the startup medians, on a laptop through OrbStack port forwarding.
-- One 10k-connection repeat ran out of ephemeral ports (EADDRNOTAVAIL, caused by TIME_WAIT from earlier runs). Native retried and still connected all 10,000.
+- One 10k-connection repeat ran out of ephemeral ports (EADDRNOTAVAIL, caused by TIME_WAIT from earlier runs). The Rust edition retried and still connected all 10,000.
 - In the Node QoS 1 log, `Published total: 500000` is the last line; the final "All … sent" line is missing.
 - `compare-output.sh` uses fixed sleeps. Once, right after a bench run, a Node subscriber started too late and the case reported "no message received"; the rerun passed 9/9.
 
 Known output differences that remain:
 - The error text comes from rumqttc (`I/O: Connection refused (os error 61)` vs Node's `connect ECONNREFUSED 127.0.0.1:1`).
 - `--help` uses clap's layout.
-- In non-TTY output, Node colors `userProperties` with ANSI codes (`util.inspect`); native does not.
+- In non-TTY output, Node colors `userProperties` with ANSI codes (`util.inspect`); the Rust edition does not.
 - The SUBACK failure reason is shown as a name rather than a number.
 
 ## Files

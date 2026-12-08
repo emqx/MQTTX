@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# bench pub: native vs Node, 200 connections x 1 msg/ms each (target 200k msg/s).
+# bench pub: Rust edition vs Node edition, 200 connections x 1 msg/ms each (target 200k msg/s).
 # usage: scripts/bench-pub-compare.sh [port]   (EMQX on 127.0.0.1:<port>; needs cli/dist and target/release)
 cd "$(dirname "$0")/.."
 PORT=${1:-1883}
@@ -13,4 +13,4 @@ runp(){ ed=$1; q=$2; L=$3; shift 3
   echo "$ed qos$q L=$L: median $rates msg/s | $(grep -E ' real' results/bp-$ed-$q.time | awk '{print "wall "$1"s user "$3"s sys "$5"s"}') | $(grep -E 'maximum resident' results/bp-$ed-$q.time | awk '{printf "RSS %.0f MiB", $1/1048576}')"
   sleep 20  # let TIME_WAIT sockets expire between runs
 }
-runp native 0 1000000 $M; runp node 0 1000000 $NODE $NJ; runp native 1 500000 $M; runp node 1 500000 $NODE $NJ
+runp rust 0 1000000 $M; runp node 0 1000000 $NODE $NJ; runp rust 1 500000 $M; runp node 1 500000 $NODE $NJ

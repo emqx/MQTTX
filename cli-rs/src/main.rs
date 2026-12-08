@@ -88,7 +88,7 @@ async fn main() {
         Cmd::Bench(cli::BenchCmd::Pub(c)) => bench::publish(c).await,
         Cmd::Bench(cli::BenchCmd::Sub(c)) => bench::subscribe(c).await,
         Cmd::Spec => {
-            println!("{}", serde_json::to_string_pretty(&spec::native()).unwrap());
+            println!("{}", serde_json::to_string_pretty(&spec::rust()).unwrap());
             0
         }
     };

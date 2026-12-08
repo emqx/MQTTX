@@ -1,10 +1,10 @@
-// The native edition's option spec in node-spec.json's shape, plus the parity test against it.
+// The Rust edition's option spec in node-spec.json's shape, plus the parity test against it.
 use crate::cli::Cli;
 use clap::CommandFactory;
 use serde_json::{json, Map, Value};
 
 #[cfg(test)]
-/// Native flags whose default comes from ~/.mqttx-cli/config or is random in both editions.
+/// Rust flags whose default comes from ~/.mqttx-cli/config or is random in both editions.
 const RUNTIME_DEFAULTS: [&str; 6] = ["--hostname", "--port", "--protocol", "--maximum-reconnect-times", "--client-id", "--username"];
 
 fn multi_short(path: &str, long: &str) -> Option<&'static str> {
@@ -39,7 +39,7 @@ fn walk(cmd: &clap::Command, path: &str, out: &mut Map<String, Value>) {
     }
 }
 
-pub fn native() -> Value {
+pub fn rust() -> Value {
     let mut out = Map::new();
     walk(&Cli::command(), "", &mut out);
     Value::Object(out)
@@ -50,8 +50,8 @@ pub fn native() -> Value {
 pub fn parity(node: &Value) -> (Vec<String>, Vec<String>) {
     let mut errors = vec![];
     let mut node_only = vec![];
-    let native = native();
-    for (path, opts) in native.as_object().unwrap() {
+    let rust = rust();
+    for (path, opts) in rust.as_object().unwrap() {
         let Some(node_opts) = node[path].as_array() else {
             errors.push(format!("{path}: command does not exist in the Node edition"));
             continue;
@@ -67,7 +67,7 @@ pub fn parity(node: &Value) -> (Vec<String>, Vec<String>) {
                 errors.push(format!("{path} {long}: short flag {} vs Node {}", o["short"], n["short"]));
             }
             if o["description"] != n["description"] {
-                errors.push(format!("{path} {long}: help text differs:\n  native: {}\n  node:   {}", o["description"], n["description"]));
+                errors.push(format!("{path} {long}: help text differs:\n  Rust: {}\n  node:   {}", o["description"], n["description"]));
             }
             let node_flags = n["flags"].as_str().unwrap_or_default();
             if let Some(v) = o["value_name"].as_str() {
@@ -80,10 +80,10 @@ pub fn parity(node: &Value) -> (Vec<String>, Vec<String>) {
                 Value::String(s) => Some(s.clone()),
                 v => Some(v.to_string()),
             };
-            let native_default = o["default"].as_str().map(str::to_string);
+            let rust_default = o["default"].as_str().map(str::to_string);
             let bool_flag = node_default.as_deref() == Some("false") || node_default.as_deref() == Some("true");
-            if !RUNTIME_DEFAULTS.contains(&long) && !bool_flag && native_default != node_default {
-                errors.push(format!("{path} {long}: default {native_default:?} vs Node {node_default:?}"));
+            if !RUNTIME_DEFAULTS.contains(&long) && !bool_flag && rust_default != node_default {
+                errors.push(format!("{path} {long}: default {rust_default:?} vs Node {node_default:?}"));
             }
         }
         for n in node_opts {
