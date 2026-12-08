@@ -1,10 +1,11 @@
-import protobuf from 'protobufjs'
+import type * as Protobuf from 'protobufjs'
 import logWrapper from './logWrapper'
 import { transformPBJSError } from './protobufErrors'
 
-const schemaCache = new Map<string, { root: protobuf.Root; types: Map<string, protobuf.Type> }>()
+let protobuf: typeof Protobuf
+const schemaCache = new Map<string, { root: Protobuf.Root; types: Map<string, Protobuf.Type> }>()
 
-function getMessageType(path: string, name: string): protobuf.Type {
+function getMessageType(path: string, name: string): Protobuf.Type {
   let schema = schemaCache.get(path)
   if (!schema) {
     schema = { root: protobuf.loadSync(path), types: new Map() }
@@ -23,6 +24,7 @@ export const serializeProtobufToBuffer = (
   protobufPath: string,
   protobufMessageName: string,
 ): Buffer => {
+  protobuf ??= require('protobufjs')
   let rawData = raw.toString('utf-8')
   let bufferMessage = Buffer.from(rawData)
   try {
@@ -48,6 +50,7 @@ export const deserializeBufferToProtobuf = (
   protobufMessageName: string,
   needFormat: FormatType | undefined,
 ): string | Buffer => {
+  protobuf ??= require('protobufjs')
   try {
     const Message = getMessageType(protobufPath, protobufMessageName)
     const MessageData = Message.decode(payload)
