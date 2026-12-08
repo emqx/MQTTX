@@ -39,7 +39,7 @@ const backends = {
   },
 }
 
-// Keep the existing CommonJS named exports lazy for direct benchmark callers.
+// These getters let conn, sub, and pub import logger names without loading signale or ora until first use.
 export declare const Signale: typeof backends.Signale
 export declare const signale: typeof backends.signale
 export declare const spinner: typeof backends.spinner
