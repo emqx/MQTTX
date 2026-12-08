@@ -93,13 +93,31 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ github.ref_name }}
     steps:
+      - name: Wait for CLI release assets
+        run: |
+          expected=(mqttx-cli-{linux,macos,alpine}-{x64,arm64} mqttx-cli-win-{x64,arm64}.exe
+                    mqttx-cli-macos-{x64,arm64}.tar.gz mqttx-cli.tar.gz)
+          for attempt in {1..120}; do
+            if gh api "repos/$GH_REPO/releases/tags/$TAG" > release.json; then
+              # Ignore assets attached to a draft before the CLI workflow replaced them.
+              jq -r '.published_at as $published | .assets[] | select(.state == "uploaded" and .digest and .created_at >= $published) | .name' release.json > cli-assets
+              missing=()
+              for asset in "${expected[@]}"; do
+                grep -Fxq "$asset" cli-assets || missing+=("$asset")
+              done
+              if (( ${#missing[@]} == 0 )); then exit 0; fi
+              echo "Waiting for ${missing[*]} (attempt $attempt of 120)"
+            fi
+            sleep 30
+          done
+          echo "::error::CLI release assets are missing. Check the build cli workflow, then re-run this job."
+          exit 1
       - name: Generate SHA256SUMS from release asset digests
         env:
           PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
-          gh api "repos/$GH_REPO/releases/tags/$TAG" --jq '.assets | map(select(.name != "SHA256SUMS")) | sort_by(.name) | .[] | if .digest then "\(.digest | ltrimstr("sha256:"))  \(.name)" else error("no digest for \(.name)") end' > SHA256SUMS
-          # Stable releases require the manually uploaded CLI binaries; mqttx update and Desktop refuse unlisted binaries.
-          # If this check fails, upload them and re-run this job.
+          jq -r '.assets | map(select(.name != "SHA256SUMS")) | sort_by(.name) | .[] | if .digest then "\(.digest | ltrimstr("sha256:"))  \(.name)" else error("no digest for \(.name)") end' release.json > SHA256SUMS
+          # mqttx update and Desktop require every stable CLI binary to have a checksum.
           if [ "$PRERELEASE" != true ]; then
             for asset in mqttx-cli-{linux,macos,alpine}-{x64,arm64} mqttx-cli-win-{x64,arm64}.exe; do
               grep -q "  $asset\$" SHA256SUMS || { echo "::error::$asset is missing from the release"; exit 1; }
