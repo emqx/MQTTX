@@ -1,4 +1,4 @@
-// Dumps the Node edition's Commander tree as JSON: the source of truth for native flag names.
+// Dumps the Node edition's Commander tree as JSON: the source of truth for Rust flag names.
 // usage: HOME=$(mktemp -d) node scripts/dump-node-spec.js > node-spec.json   (after: cd cli && yarn build)
 // An empty HOME keeps ~/.mqttx-cli/config out of the defaults.
 const path = require('path')

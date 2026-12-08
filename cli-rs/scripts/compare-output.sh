@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Golden-output check: Node and native `sub` print the same thing for the same messages.
+# Golden-output check: Node and Rust edition `sub` print the same thing for the same messages.
 # usage: scripts/compare-output.sh [port]   (EMQX on 127.0.0.1:<port>; needs cli/dist and target/release)
 set -u
 cd "$(dirname "$0")/.."
 PORT=${1:-1883}
 # An empty HOME keeps ~/.mqttx-cli/config out of both editions.
 export HOME=$(mktemp -d)
-NODE="node scripts/node-mqttx.js"; NATIVE=./target/release/mqttx
+NODE="node scripts/node-mqttx.js"; RUST=./target/release/mqttx
 OUT=$(mktemp -d); fail=0
 # Strip colors and times; clean output is JSON, so compare it with sorted keys
-# (Node keeps the broker's property order on the wire, native uses a fixed order).
+# (Node keeps the broker's property order on the wire, rust uses a fixed order).
 normalize() {
   local text; text=$(sed -E 's/\x1b\[[0-9;]*m//g; s/received_at: [0-9TZ:.-]+/received_at: <time>/')
   if [ "${text:0:1}" = "{" ]; then printf '%s\n' "$text" | jq -S .; else printf '%s\n' "$text"; fi
@@ -18,19 +18,19 @@ run_case() { # name, sub args..., -- , pub args...
   local name=$1; shift; local sub=() pub=()
   while [ "$1" != "--" ]; do sub+=("$1"); shift; done; shift; pub=("$@")
   # Clear retained messages left by earlier runs.
-  for ed in nodejs native; do $NATIVE pub -h 127.0.0.1 -p "$PORT" -t "cmp/$name/$ed" -m "" -r >/dev/null 2>&1; done
-  for ed in nodejs native; do
-    local bin=$NATIVE; [ $ed = nodejs ] && bin=$NODE
+  for ed in nodejs rust; do $RUST pub -h 127.0.0.1 -p "$PORT" -t "cmp/$name/$ed" -m "" -r >/dev/null 2>&1; done
+  for ed in nodejs rust; do
+    local bin=$RUST; [ $ed = nodejs ] && bin=$NODE
     ( timeout 3 $bin sub -h 127.0.0.1 -p "$PORT" -t "cmp/$name/$ed" ${sub[@]+"${sub[@]}"} > "$OUT/$name.$ed" 2>&1 & )
   done
   sleep 1.2
-  for ed in nodejs native; do $NATIVE pub -h 127.0.0.1 -p "$PORT" -t "cmp/$name/$ed" "${pub[@]}" >/dev/null 2>&1; done
+  for ed in nodejs rust; do $RUST pub -h 127.0.0.1 -p "$PORT" -t "cmp/$name/$ed" "${pub[@]}" >/dev/null 2>&1; done
   sleep 2.2
-  sed -i.bak "s#cmp/$name/nodejs#cmp/$name/X#g" "$OUT/$name.nodejs"; sed -i.bak "s#cmp/$name/native#cmp/$name/X#g" "$OUT/$name.native"
-  if ! grep -q "cmp/$name/X" "$OUT/$name.nodejs" || ! grep -q "cmp/$name/X" "$OUT/$name.native"; then
+  sed -i.bak "s#cmp/$name/nodejs#cmp/$name/X#g" "$OUT/$name.nodejs"; sed -i.bak "s#cmp/$name/rust#cmp/$name/X#g" "$OUT/$name.rust"
+  if ! grep -q "cmp/$name/X" "$OUT/$name.nodejs" || ! grep -q "cmp/$name/X" "$OUT/$name.rust"; then
     echo "FAIL  $name (no message received)"; fail=1; return
   fi
-  if diff <(normalize < "$OUT/$name.nodejs") <(normalize < "$OUT/$name.native") > "$OUT/$name.diff"; then
+  if diff <(normalize < "$OUT/$name.nodejs") <(normalize < "$OUT/$name.rust") > "$OUT/$name.diff"; then
     echo "PASS  $name"
   else
     echo "DIFF  $name"; sed 's/^/      /' "$OUT/$name.diff"; fail=1

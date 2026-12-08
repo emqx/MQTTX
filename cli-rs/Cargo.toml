@@ -1,8 +1,8 @@
 [package]
-name = "mqttx-native"
+name = "mqttx-cli-rs"
 version = "0.1.0"
 edition = "2021"
-description = "MQTTX CLI native edition (proof of concept)"
+description = "MQTTX CLI Rust edition (proof of concept)"
 build = "build.rs"
 
 [[bin]]
