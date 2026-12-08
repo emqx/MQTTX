@@ -1,0 +1,295 @@
+// Command-line definition. Flag names, short flags, value names, help text and defaults follow the
+// Node edition (node-spec.json); `cargo test` checks that (see parity.rs).
+use clap::{ArgAction, Args, Parser, Subcommand};
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "mqttx",
+    about = "MQTTX Command Line Tools (native edition)",
+    disable_help_flag = true,
+    disable_version_flag = true,
+    disable_help_subcommand = true
+)]
+pub struct Cli {
+    #[arg(short = 'v', long = "version", action = ArgAction::Version, help = "output the version number")]
+    pub version: Option<bool>,
+    #[arg(long, action = ArgAction::Help, global = true, help = "display help for command")]
+    pub help: Option<bool>,
+    #[command(subcommand)]
+    pub cmd: Cmd,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum Cmd {
+    /// Create a connection and connect to MQTT Broker.
+    Conn(ConnCmd),
+    /// Publish a message to a topic.
+    Pub(PubCmd),
+    /// Subscribes to one or more topics.
+    Sub(SubCmd),
+    /// MQTT Benchmark in performance testing.
+    #[command(subcommand)]
+    Bench(BenchCmd),
+    /// Print the option spec of this edition as JSON (used by parity tests).
+    #[command(name = "__spec", hide = true)]
+    Spec,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum BenchCmd {
+    /// Create a custom number of connections.
+    Conn(BenchConnCmd),
+    /// Create a custom number of connections to publish messages.
+    Pub(BenchPubCmd),
+    /// Create a custom number of connections to subscribe topics.
+    Sub(BenchSubCmd),
+}
+
+/// Connection options shared by every command.
+#[derive(Args, Debug, Clone)]
+pub struct Common {
+    #[arg(short = 'V', long, value_name = "5.0/3.1.1/3.1", default_value = "5", value_parser = ["5", "5.0", "3.1.1", "3.1"], help = "the MQTT version")]
+    pub mqtt_version: String,
+    /// Default comes from ~/.mqttx-cli/config, like the Node edition.
+    #[arg(short = 'h', long, value_name = "HOST", help = "the broker host")]
+    pub hostname: Option<String>,
+    #[arg(short = 'p', long, value_name = "PORT", help = "the broker port")]
+    pub port: Option<u16>,
+    #[arg(long = "no-clean", action = ArgAction::SetFalse, help = "set the clean session flag to false")]
+    pub clean: bool,
+    #[arg(short = 'u', long, value_name = "USER", help = "the username")]
+    pub username: Option<String>,
+    #[arg(short = 'P', long, value_name = "PASS", help = "the password")]
+    pub password: Option<String>,
+    #[arg(short = 'l', long, value_name = "PROTO", value_parser = ["mqtt", "mqtts", "ws", "wss"], help = "the protocol to use, mqtt, mqtts, ws, or wss")]
+    pub protocol: Option<String>,
+    #[arg(long = "ws-headers", value_name = "WSHEADERS", num_args = 1.., action = ArgAction::Append, help = "headers for WebSocket options (only works with MQTT over WebSocket connections, e.g. -wh \"Authorization: Bearer token\")")]
+    pub ws_headers: Vec<String>,
+    #[arg(long, value_name = "PATH", default_value = "/mqtt", help = "the path of websocket")]
+    pub path: String,
+    #[arg(long, value_name = "PATH", help = "path to the key file")]
+    pub key: Option<String>,
+    #[arg(long, value_name = "PATH", help = "path to the cert file")]
+    pub cert: Option<String>,
+    #[arg(long, value_name = "PATH", help = "path to the ca certificate")]
+    pub ca: Option<String>,
+    #[arg(long, help = "do not verify the server certificate")]
+    pub insecure: bool,
+    #[arg(long, value_name = "PROTO", num_args = 1.., action = ArgAction::Append, help = "set one or multiple ALPN (Application Layer Protocol Negotiation) protocols")]
+    pub alpn: Vec<String>,
+    #[arg(long = "reconnect-period", value_name = "MILLISECONDS", default_value_t = 1000, help = "interval between two reconnections, disable auto reconnect by setting to 0")]
+    pub reconnect_period: u64,
+    #[arg(long = "maximum-reconnect-times", value_name = "NUMBER", help = "the maximum reconnect times")]
+    pub maximum_reconnect_times: Option<u32>,
+    #[arg(long = "session-expiry-interval", value_name = "SECONDS", help = "the session expiry interval in seconds")]
+    pub session_expiry_interval: Option<u32>,
+    #[arg(long = "receive-maximum", visible_alias = "rcv-max", value_name = "NUMBER", help = "the receive maximum value")]
+    pub receive_maximum: Option<u16>,
+    #[arg(long = "maximum-packet-size", value_name = "NUMBER", help = "the maximum packet size the client is willing to accept")]
+    pub maximum_packet_size: Option<u32>,
+    #[arg(long = "topic-alias-maximum", value_name = "NUMBER", help = "the topic alias maximum value")]
+    pub topic_alias_maximum: Option<u16>,
+    #[arg(long = "no-req-problem-info", action = ArgAction::SetFalse, help = "the client requests problem information from the server")]
+    pub req_problem_info: bool,
+    #[arg(long = "will-topic", value_name = "TOPIC", help = "the will topic")]
+    pub will_topic: Option<String>,
+    #[arg(long = "will-message", value_name = "BODY", help = "the will message")]
+    pub will_message: Option<String>,
+    #[arg(long = "will-qos", value_name = "0/1/2", value_parser = clap::value_parser!(u8).range(0..=2), help = "the will qos")]
+    pub will_qos: Option<u8>,
+    #[arg(long = "will-retain", help = "send a will retained message")]
+    pub will_retain: bool,
+    #[arg(long = "will-delay-interval", value_name = "SECONDS", help = "the will delay interval in seconds")]
+    pub will_delay_interval: Option<u32>,
+    #[arg(long = "will-payload-format-indicator", help = "will message is UTF-8 encoded character data or not")]
+    pub will_payload_format_indicator: bool,
+    #[arg(long = "will-message-expiry-interval", value_name = "SECONDS", help = "lifetime of the will message in seconds")]
+    pub will_message_expiry_interval: Option<u32>,
+    #[arg(long = "will-content-type", value_name = "CONTENTTYPE", help = "description of the will message’s content")]
+    pub will_content_type: Option<String>,
+    #[arg(long = "will-response-topic", value_name = "TOPIC", help = "topic name for a response message")]
+    pub will_response_topic: Option<String>,
+    #[arg(long = "will-correlation-data", value_name = "DATA", help = "correlation data for the response message")]
+    pub will_correlation_data: Option<String>,
+    #[arg(long = "will-user-properties", value_name = "USERPROPERTIES", num_args = 1.., action = ArgAction::Append, help = "the user properties of will message")]
+    pub will_user_properties: Vec<String>,
+}
+
+/// Options set per command, because their meaning or help text differs between commands.
+#[derive(Debug, Clone, Default)]
+pub struct Session {
+    pub keepalive: u16,
+    pub connect_user_properties: Vec<String>,
+    pub req_response_info: bool,
+    /// Outgoing in-flight QoS 1/2 window; rumqttc preallocates one slot per in-flight message.
+    pub inflight: u16,
+}
+
+#[derive(Args, Debug)]
+pub struct ConnCmd {
+    #[arg(short = 'i', long = "client-id", value_name = "ID", help = "the client id")]
+    pub client_id: Option<String>,
+    #[arg(short = 'k', long, value_name = "SEC", default_value_t = 30, help = "send a ping every SEC seconds")]
+    pub keepalive: u16,
+    #[arg(long = "user-properties", value_name = "USERPROPERTIES", num_args = 1.., action = ArgAction::Append, help = "the user properties of MQTT 5.0 (e.g. -up \"name: mqttx cli\")")]
+    pub user_properties: Vec<String>,
+    #[arg(long = "req-response-info", help = "request and display response information (MQTT 5.0)")]
+    pub req_response_info: bool,
+    #[command(flatten)]
+    pub common: Common,
+}
+
+/// Publish message options shared by `pub` and `bench pub`.
+#[derive(Args, Debug, Clone)]
+pub struct PublishProps {
+    #[arg(short = 'q', long, value_name = "0/1/2", default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=2), help = "the QoS of the message")]
+    pub qos: u8,
+    #[arg(short = 'r', long, help = "send a retained message")]
+    pub retain: bool,
+    #[arg(long = "payload-format-indicator", help = "the payload format indicator of the publish message")]
+    pub payload_format_indicator: bool,
+    #[arg(short = 'e', long = "message-expiry-interval", value_name = "NUMBER", help = "the lifetime of the publish message in seconds")]
+    pub message_expiry_interval: Option<u32>,
+    #[arg(long = "response-topic", value_name = "TOPIC", help = "string which is used as the topic name for a response message")]
+    pub response_topic: Option<String>,
+    #[arg(long = "correlation-data", value_name = "DATA", help = "used by the sender of the request message to identify which request the response message is for when it is received")]
+    pub correlation_data: Option<String>,
+    #[arg(long = "content-type", value_name = "TYPE", help = "a description of the content of the publish message")]
+    pub content_type: Option<String>,
+    #[arg(long = "user-properties", value_name = "USERPROPERTIES", num_args = 1.., action = ArgAction::Append, help = "the user properties of MQTT 5.0 (e.g. -up \"name: mqttx cli\")")]
+    pub user_properties: Vec<String>,
+    #[arg(short = 'S', long = "payload-size", value_name = "SIZE", help = "generate a random payload of specified size (e.g., 1KB, 512B, 2MB); ignored if -m, -s, -M, or --file-read is present")]
+    pub payload_size: Option<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct PubCmd {
+    #[arg(short = 't', long, value_name = "TOPIC", required = true, help = "the message topic")]
+    pub topic: String,
+    #[arg(short = 'm', long, value_name = "BODY", default_value = "Hello From MQTTX CLI", help = "the message body (repeat -m with -b for each item)")]
+    pub message: String,
+    #[arg(short = 's', long, help = "read the message body from stdin")]
+    pub stdin: bool,
+    #[arg(short = 'M', long, help = "read lines from stdin as multiple messages")]
+    pub multiline: bool,
+    #[arg(short = 'f', long, value_name = "TYPE", value_parser = crate::payload::FORMATS, help = "the format type of the input message, support base64, json, hex, binary, cbor and msgpack")]
+    pub format: Option<String>,
+    #[arg(short = 'i', long = "client-id", value_name = "ID", help = "the client id")]
+    pub client_id: Option<String>,
+    #[arg(short = 'k', long, value_name = "SEC", default_value_t = 30, help = "send a ping every SEC seconds")]
+    pub keepalive: u16,
+    #[arg(long = "conn-user-properties", value_name = "USERPROPERTIES", num_args = 1.., action = ArgAction::Append, help = "the connect user properties of MQTT 5.0 (e.g. -Cup \"name: mqttx cli\")")]
+    pub conn_user_properties: Vec<String>,
+    #[arg(long = "req-response-info", help = "request and display response information (MQTT 5.0)")]
+    pub req_response_info: bool,
+    #[command(flatten)]
+    pub props: PublishProps,
+    #[command(flatten)]
+    pub common: Common,
+}
+
+/// Subscribe options shared by `sub` and `bench sub`.
+#[derive(Args, Debug, Clone)]
+pub struct SubscribeOpts {
+    #[arg(short = 'q', long, value_name = "0/1/2", num_args = 1.., action = ArgAction::Append, value_parser = clap::value_parser!(u8).range(0..=2), help = "the QoS of the message")]
+    pub qos: Vec<u8>,
+    #[arg(long = "no_local", value_name = "FLAG", num_args = 0.., action = ArgAction::Append, help = "the no local MQTT 5.0 flag")]
+    pub no_local: Option<Vec<String>>,
+    #[arg(long = "retain-as-published", value_name = "FLAG", num_args = 0.., action = ArgAction::Append, help = "the retain as published MQTT 5.0 flag")]
+    pub retain_as_published: Option<Vec<String>>,
+    #[arg(long = "retain-handling", value_name = "0/1/2", num_args = 1.., action = ArgAction::Append, value_parser = clap::value_parser!(u8).range(0..=2), help = "the retain handling MQTT 5.0")]
+    pub retain_handling: Vec<u8>,
+    #[arg(long = "subscription-identifier", value_name = "NUMBER", num_args = 1.., action = ArgAction::Append, help = "the identifier of the subscription")]
+    pub subscription_identifier: Vec<usize>,
+    #[arg(long = "user-properties", value_name = "USERPROPERTIES", num_args = 1.., action = ArgAction::Append, help = "the user properties of MQTT 5.0 (e.g. -up \"name: mqttx cli\")")]
+    pub user_properties: Vec<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct SubCmd {
+    #[arg(short = 't', long, value_name = "TOPIC", num_args = 1.., action = ArgAction::Append, required = true, help = "the message topic")]
+    pub topic: Vec<String>,
+    #[arg(short = 'f', long, value_name = "TYPE", value_parser = crate::payload::FORMATS, help = "format the message body, support base64, json, hex, binary, cbor and msgpack")]
+    pub format: Option<String>,
+    #[arg(long = "output-mode", value_name = "default/clean", default_value = "default", value_parser = ["default", "clean"], help = "choose between the default and clean mode, which outputs the complete MQTT packet data, allowing users to pipe the output as they wish")]
+    pub output_mode: String,
+    #[arg(short = 'v', long, help = "turn on verbose mode to display incoming MQTT packets")]
+    pub verbose: bool,
+    #[arg(short = 'i', long = "client-id", value_name = "ID", help = "the client id")]
+    pub client_id: Option<String>,
+    #[arg(long = "conn-user-properties", value_name = "USERPROPERTIES", num_args = 1.., action = ArgAction::Append, help = "the connect user properties of MQTT 5.0 (e.g. -Cup \"name: mqttx cli\")")]
+    pub conn_user_properties: Vec<String>,
+    #[arg(long = "req-response-info", help = "request and display response information (MQTT 5.0)")]
+    pub req_response_info: bool,
+    #[command(flatten)]
+    pub sub: SubscribeOpts,
+    #[command(flatten)]
+    pub common: Common,
+}
+
+/// Options shared by every bench command.
+#[derive(Args, Debug, Clone)]
+pub struct BenchOpts {
+    #[arg(short = 'c', long, value_name = "NUMBER", default_value_t = 1000, help = "the number of connections")]
+    pub count: u32,
+    #[arg(short = 'i', long, value_name = "MILLISECONDS", default_value_t = 10, help = "interval of connecting to the broker")]
+    pub interval: u64,
+    #[arg(short = 'I', long = "client-id", value_name = "ID", help = "the client id, support %i (index) variable")]
+    pub client_id: Option<String>,
+    #[arg(long = "req-response-info", help = "the client requests response information from the server")]
+    pub req_response_info: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct BenchConnCmd {
+    #[command(flatten)]
+    pub bench: BenchOpts,
+    #[arg(short = 'k', long, value_name = "SEC", default_value_t = 30, help = "send a ping every SEC seconds")]
+    pub keepalive: u16,
+    #[arg(long = "user-properties", value_name = "USERPROPERTIES", num_args = 1.., action = ArgAction::Append, help = "the user properties of MQTT 5.0 (e.g. -up \"name: mqttx cli\")")]
+    pub user_properties: Vec<String>,
+    #[command(flatten)]
+    pub common: Common,
+}
+
+#[derive(Args, Debug)]
+pub struct BenchPubCmd {
+    #[command(flatten)]
+    pub bench: BenchOpts,
+    #[arg(long = "message-interval", value_name = "MILLISECONDS", default_value_t = 1000, help = "interval of publishing messages")]
+    pub message_interval: u64,
+    #[arg(short = 'L', long, value_name = "NUMBER", default_value_t = 0, help = "the maximum number of messages to publish. a value of 0 means no limit on the number of messages")]
+    pub limit: u64,
+    #[arg(long = "max-inflight", value_name = "NUMBER", default_value_t = 1000, value_parser = clap::value_parser!(u32).range(1..=65535), help = "the maximum number of unacknowledged messages per connection (1-65535)")]
+    pub max_inflight: u32,
+    #[arg(short = 't', long, value_name = "TOPIC", required = true, help = "the message topic, support %u (username), %c (client id), %i (index) variables")]
+    pub topic: String,
+    #[arg(short = 'm', long, value_name = "BODY", default_value = "Hello From MQTTX CLI", help = "the message body")]
+    pub message: String,
+    #[arg(short = 'v', long, help = "print history published total and message rate")]
+    pub verbose: bool,
+    #[arg(short = 'k', long, value_name = "SEC", default_value_t = 30, help = "send a ping every SEC seconds")]
+    pub keepalive: u16,
+    #[arg(long = "conn-user-properties", value_name = "USERPROPERTIES", num_args = 1.., action = ArgAction::Append, help = "the connect user properties of MQTT 5.0 (e.g. -up \"name: mqttx cli\")")]
+    pub conn_user_properties: Vec<String>,
+    #[command(flatten)]
+    pub props: PublishProps,
+    #[command(flatten)]
+    pub common: Common,
+}
+
+#[derive(Args, Debug)]
+pub struct BenchSubCmd {
+    #[command(flatten)]
+    pub bench: BenchOpts,
+    #[arg(short = 't', long, value_name = "TOPIC", num_args = 1.., action = ArgAction::Append, required = true, help = "the message topic, support %u (username), %c (client id), %i (index) variables")]
+    pub topic: Vec<String>,
+    #[arg(short = 'v', long, help = "print history received messages and rate")]
+    pub verbose: bool,
+    #[arg(long = "conn-user-properties", value_name = "USERPROPERTIES", num_args = 1.., action = ArgAction::Append, help = "the connect user properties of MQTT 5.0 (e.g. -up \"name: mqttx cli\")")]
+    pub conn_user_properties: Vec<String>,
+    #[command(flatten)]
+    pub sub: SubscribeOpts,
+    #[command(flatten)]
+    pub common: Common,
+}
