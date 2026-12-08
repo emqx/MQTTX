@@ -9,7 +9,7 @@ jest.mock('../../utils/logWrapper', () => ({
   fail: jest.fn(),
 }))
 
-const mockExit = jest.spyOn(process, 'exit').mockImplementation((code?: string | number | null) => {
+const mockExit = jest.spyOn(process, 'exit').mockImplementation((code?: Parameters<typeof process.exit>[0]) => {
   throw new Error(`Process exited with code ${code}`)
 })
 
