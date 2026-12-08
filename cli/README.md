@@ -123,7 +123,7 @@ MQTTX is designed to connect to test MQTT Brokers such as EMQX, The one-click co
 
 Recommended version for Node environment:
 
-- v18.\*.\*
+- Node.js 24 LTS
 
 ``` shell
 # Clone

@@ -16,6 +16,7 @@
   "scripts": {
     "dev": "tsc -w",
     "build": "tsc",
+    "package": "pkg package.json",
     "typecheck": "node node_modules/@typescript/native/bin/tsc --noEmit -p tsconfig.json",
     "format": "prettier --write --cache --cache-location node_modules/.cache/prettier/format-cache \"src/**/*.{ts,js}\" \"bin/**/*.{ts,js}\"",
     "format:check": "prettier --check --cache --cache-location node_modules/.cache/prettier/format-cache \"src/**/*.{ts,js}\" \"bin/**/*.{ts,js}\"",
@@ -28,12 +29,12 @@
   },
   "license": "Apache-2.0",
   "engines": {
-    "node": "22"
+    "node": ">=24"
   },
   "dependencies": {
     "@faker-js/faker": "^8.1.0",
     "@inquirer/prompts": "^5.0.3",
-    "avsc": "^5.7.7",
+    "avsc": "^5.7.9",
     "cbor": "^9.0.1",
     "chalk": "~4.1.2",
     "cli-table3": "^0.6.3",
@@ -61,7 +62,7 @@
     "@types/jest": "^29.5.12",
     "@types/js-yaml": "^4.0.5",
     "@types/json-bigint": "^1.0.4",
-    "@types/node": "^22.0.0",
+    "@types/node": "^24.0.0",
     "@types/pbkdf2": "^3.1.2",
     "@types/pump": "^1.1.1",
     "@types/readable-stream": "^2.3.13",
@@ -69,6 +70,7 @@
     "@types/split2": "^3.2.1",
     "@types/ws": "^8.5.3",
     "@typescript/native": "npm:typescript@7.0.2",
+    "@yao-pkg/pkg": "6.26.3",
     "jest": "^29.7.0",
     "prettier": "2.8.8",
     "ts-jest": "^29.2.5",
@@ -76,14 +78,14 @@
   },
   "pkg": {
     "targets": [
-      "node22-linux-x64",
-      "node22-macos-x64",
-      "node22-win-x64",
-      "node22-alpine-x64",
-      "node22-linux-arm64",
-      "node22-macos-arm64",
-      "node22-win-arm64",
-      "node22-alpine-arm64"
+      "node24-linux-x64",
+      "node24-macos-x64",
+      "node24-win-x64",
+      "node24-alpine-x64",
+      "node24-linux-arm64",
+      "node24-macos-arm64",
+      "node24-win-arm64",
+      "node24-alpine-arm64"
     ],
     "outputPath": "release",
     "scripts": [
