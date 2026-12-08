@@ -1,4 +1,3 @@
-import 'core-js'
 import { Command, Option } from 'commander'
 import { getClientId } from './utils/generator'
 import { checkUpdate } from './utils/checkUpdate'
