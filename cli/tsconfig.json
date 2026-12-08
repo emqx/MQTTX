@@ -2,6 +2,7 @@
   "compilerOptions": {
     "incremental": true,
     "target": "ES2022",
+    "useDefineForClassFields": false,
     "module": "commonjs",
     "outDir": "./dist",
     "lib": ["ES2022"],
