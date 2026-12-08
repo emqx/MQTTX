@@ -487,7 +487,7 @@ MQTTX 为连接测试 EMQX 等 MQTT 消息服务器而生，一键式的连接�
 
 Node 环境的推荐版本:
 
-- v18.\*.\*
+- Node.js 24 LTS
 
 ```shell
 # 克隆项目
