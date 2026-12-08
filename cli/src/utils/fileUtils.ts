@@ -1,6 +1,6 @@
 import fs from 'fs'
 import path from 'path'
-import YAML from 'js-yaml'
+import type * as YAML from 'js-yaml'
 import logWrapper from './logWrapper'
 
 const processPath = (savePath: boolean | string, defaultPath?: string) => {
@@ -25,12 +25,14 @@ const isYaml = (filePath: string): boolean => {
   return fileExtension === '.yaml' || fileExtension === '.yml'
 }
 
+const getYaml = (): typeof YAML => require('js-yaml')
+
 const parseYamlOrJson = (data: string, isYaml: boolean): Options => {
-  return isYaml ? YAML.load(data) : JSON.parse(data)
+  return isYaml ? getYaml().load(data) : JSON.parse(data)
 }
 
 const stringifyToYamlOrJson = (data: Options, isYaml: boolean): string => {
-  return isYaml ? YAML.dump(data) : JSON.stringify(data, null, 2)
+  return isYaml ? getYaml().dump(data) : JSON.stringify(data, null, 2)
 }
 
 const readFile = (filePath: string): Buffer => {

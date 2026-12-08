@@ -3,8 +3,8 @@ import logWrapper from './logWrapper'
 import { getSpecialTypesOption } from '../utils/generator'
 import { processPath } from '../utils/fileUtils'
 
-import { IClientOptions, IClientPublishOptions, IClientSubscribeOptions } from 'mqtt'
-import { getLocalScenarioList, getScenarioFilePath } from './simulate'
+import type { IClientOptions, IClientPublishOptions, IClientSubscribeOptions } from 'mqtt'
+import type * as simulate from './simulate'
 import {
   MAX_INFLIGHT_LIMIT,
   MQTT_SINGLE_MESSAGE_BYTE_LIMIT,
@@ -321,6 +321,7 @@ const checkScenarioExists = (name?: string, file?: string) => {
     )
     process.exit(1)
   }
+  const { getLocalScenarioList, getScenarioFilePath }: typeof simulate = require('./simulate')
   if (name) {
     const scenarioList = getLocalScenarioList()
     if (scenarioList.length === 0) {
