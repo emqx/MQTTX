@@ -720,16 +720,19 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
               process.exit(stats.failed > 0 ? 1 : 0)
             }
             if (readyAt === undefined) return
-            const nowNs = Number(process.hrtime.bigint() - readyAt)
-            const elapsedNs = nowNs - previousTickNs
-            previousTickNs = nowNs
-            // Preserve ordinary whole-ms ticks, including the timer's sub-ms jitter.
-            const onTime = nativeCadence && elapsedNs < intervalNs + 1e6
-            const availableNs = (onTime ? intervalNs : elapsedNs) + remainderNs
-            // Discard unused time if a guard stops this tick partway through.
-            remainderNs = 0
-
-            let due = intervalNs > 0 ? Math.floor(availableNs / intervalNs) : 1
+            let due = 1
+            let availableNs = 0
+            if (intervalNs > 0) {
+              const nowNs = Number(process.hrtime.bigint() - readyAt)
+              const elapsedNs = nowNs - previousTickNs
+              previousTickNs = nowNs
+              // Preserve ordinary whole-ms ticks, including the timer's sub-ms jitter.
+              const onTime = nativeCadence && elapsedNs < intervalNs + 1e6
+              availableNs = (onTime ? intervalNs : elapsedNs) + remainderNs
+              due = Math.floor(availableNs / intervalNs)
+              // Discard unused time if a guard stops this tick partway through.
+              remainderNs = 0
+            }
             do {
               const scheduled = stats.total + stats.failed + inFlightMessageCount
               if (
