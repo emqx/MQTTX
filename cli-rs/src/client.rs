@@ -1,4 +1,10 @@
-// One client type over rumqttc's MQTT 3.1.1 (v4) and MQTT 5.0 (v5) modules.
+// MQTT clients share a command and event interface across protocols and transports.
+#[cfg(feature = "flowsdk")]
+mod flow;
+#[cfg(feature = "flowsdk")]
+mod flow_config;
+#[cfg(feature = "flowsdk")]
+mod flow_packet;
 use crate::cli::{Common, Session};
 use crate::connection_error::PollError;
 use bytes::Bytes;
@@ -21,11 +27,15 @@ pub struct Conn {
 }
 
 pub enum Client {
+    #[cfg(feature = "flowsdk")]
+    Flow(flow::Client),
     V4(rumqttc::AsyncClient),
     V5(rumqttc::v5::AsyncClient),
 }
 
 pub enum EventLoop {
+    #[cfg(feature = "flowsdk")]
+    Flow(flow::EventLoop),
     V4(rumqttc::EventLoop, bool),
     V5 {
         inner: rumqttc::v5::EventLoop,
@@ -43,6 +53,8 @@ pub struct Message {
     pub pkid: u16,
     pub payload: Bytes,
     pub properties: Option<p5::PublishProperties>,
+    /// First occurrence of each property on the wire, when the decoder retains it.
+    pub property_order: Vec<&'static str>,
 }
 
 #[derive(Debug)]
@@ -122,7 +134,7 @@ fn read(path: &str) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|e| format!("{path}: {e}"))
 }
 
-fn tls(common: &Common) -> Result<TlsConfiguration, String> {
+fn tls_config(common: &Common) -> Result<Arc<rustls::ClientConfig>, String> {
     use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
     let mut roots = rustls::RootCertStore::empty();
     if let Some(ca) = &common.ca {
@@ -159,21 +171,26 @@ fn tls(common: &Common) -> Result<TlsConfiguration, String> {
         _ => builder.with_no_client_auth(),
     };
     config.alpn_protocols = common.alpn.iter().map(|p| p.as_bytes().to_vec()).collect();
-    Ok(TlsConfiguration::Rustls(Arc::new(config)))
+    Ok(Arc::new(config))
 }
 
 pub fn transport(common: &Common, conn: &Conn) -> Result<(Transport, String), String> {
     let ws_url = |scheme: &str| format!("{scheme}://{}:{}{}", conn.host, conn.port, common.path);
     Ok(match conn.protocol.as_str() {
-        "mqtts" => (Transport::Tls(tls(common)?), conn.host.clone()),
+        "mqtts" => (Transport::Tls(TlsConfiguration::Rustls(tls_config(common)?)), conn.host.clone()),
         "ws" => (Transport::Ws, ws_url("ws")),
-        "wss" => (Transport::Wss(tls(common)?), ws_url("wss")),
+        "wss" => (Transport::Wss(TlsConfiguration::Rustls(tls_config(common)?)), ws_url("wss")),
         _ => (Transport::Tcp, conn.host.clone()),
     })
 }
 
 /// Creates the client. Nothing is sent until the event loop is polled.
 pub fn create(common: &Common, session: &Session, conn: &Conn) -> Result<(Client, EventLoop), String> {
+    #[cfg(feature = "flowsdk")]
+    if matches!(conn.protocol.as_str(), "mqtt" | "mqtts") {
+        let (client, events) = flow::create(common, session, conn)?;
+        return Ok((Client::Flow(client), EventLoop::Flow(events)));
+    }
     let (transport, addr) = transport(common, conn)?;
     // MQTT.js only adds its extra TLS error listener for mqtts with verification enabled.
     let tls_reports_errors = conn.protocol == "mqtts" && !common.insecure;
@@ -277,6 +294,8 @@ pub fn create(common: &Common, session: &Session, conn: &Conn) -> Result<(Client
 impl Client {
     pub async fn publish(&self, topic: &str, payload: Bytes, o: &PublishOptions) -> Result<(), String> {
         match self {
+            #[cfg(feature = "flowsdk")]
+            Client::Flow(c) => c.publish(topic, payload, o).await,
             Client::V4(c) => c
                 .publish_bytes(topic, qos4(o.qos), o.retain, payload)
                 .await
@@ -298,6 +317,8 @@ impl Client {
         props: Option<p5::SubscribeProperties>,
     ) -> Result<(), String> {
         match self {
+            #[cfg(feature = "flowsdk")]
+            Client::Flow(c) => c.subscribe(subs, props).await,
             Client::V4(c) => c
                 .subscribe_many(
                     subs.iter()
@@ -331,6 +352,8 @@ impl Client {
 
     pub async fn disconnect(&self) {
         match self {
+            #[cfg(feature = "flowsdk")]
+            Client::Flow(c) => c.disconnect().await,
             Client::V4(c) => drop(c.disconnect().await),
             Client::V5(c) => drop(c.disconnect().await),
         }
@@ -376,6 +399,8 @@ impl EventLoop {
     /// Next event. An error means the connection is down; polling again reconnects.
     pub async fn poll(&mut self) -> Result<Event, PollError> {
         match self {
+            #[cfg(feature = "flowsdk")]
+            EventLoop::Flow(e) => e.poll().await,
             EventLoop::V4(e, tls_reports_errors) => {
                 use rumqttc::{Event as E, Packet as P};
                 Ok(
@@ -397,6 +422,7 @@ impl EventLoop {
                             pkid: p.pkid,
                             payload: p.payload,
                             properties: None,
+                            property_order: Vec::new(),
                         }),
                         E::Incoming(P::PubAck(_)) | E::Incoming(P::PubComp(_)) => Event::Acked { reason: None },
                         E::Incoming(P::SubAck(s)) => Event::SubAck(
@@ -453,6 +479,7 @@ impl EventLoop {
                         pkid: p.pkid,
                         payload: p.payload,
                         properties: p.properties,
+                        property_order: Vec::new(),
                     }),
                     E::Incoming(P::PubAck(a)) => Event::Acked {
                         reason: publish_error!(PubAckReason, a.reason),

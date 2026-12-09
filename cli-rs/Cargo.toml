@@ -9,7 +9,12 @@ build = "build.rs"
 name = "mqttx"
 path = "src/main.rs"
 
+[features]
+default = ["flowsdk"]
+flowsdk = ["dep:flowsdk"]
+
 [dependencies]
+flowsdk = { version = "=0.8.4", default-features = false, features = ["std", "async-client", "rustls-tls", "strict-protocol-compliance"], optional = true }
 rumqttc = { version = "=0.25.1", features = ["websocket"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "signal", "io-util", "io-std", "sync"] }
 tokio-rustls = "0.26"
