@@ -2,14 +2,17 @@ import protobuf from 'protobufjs'
 import { convertObject } from './schemaUtils'
 import { transformPBJSError } from './protobufErrors'
 
-const messageTypes = new Map<string, protobuf.Type>()
+const messageTypes = new Map<string, Map<string, protobuf.Type>>()
 
 const getMessageType = (schema: string, name: string): protobuf.Type => {
-  const key = JSON.stringify([schema, name])
-  let type = messageTypes.get(key)
-  if (!type) type = protobuf.parse(schema, { keepCase: true }).root.lookupType(name)
-  messageTypes.delete(key)
-  messageTypes.set(key, type)
+  const typesByName = messageTypes.get(schema) ?? new Map<string, protobuf.Type>()
+  let type = typesByName.get(name)
+  if (!type) {
+    type = protobuf.parse(schema, { keepCase: true }).root.lookupType(name)
+    typesByName.set(name, type)
+  }
+  messageTypes.delete(schema)
+  messageTypes.set(schema, typesByName)
   if (messageTypes.size > 20) messageTypes.delete(messageTypes.keys().next().value!)
   return type
 }

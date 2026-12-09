@@ -68,56 +68,119 @@ describe('Payload encoding compatibility and caches', () => {
     })
   }
 
-  it('uses native JSON parsing and stringifying for ordinary payloads', () => {
-    const parse = JSON.parse
-    const stringify = JSON.stringify
-    let parses = 0
-    let stringifies = 0
-    JSON.parse = ((...args: any[]) => {
-      parses++
-      return (parse as any)(...args)
-    }) as typeof JSON.parse
-    JSON.stringify = ((...args: any[]) => {
-      stringifies++
-      return (stringify as any)(...args)
-    }) as typeof JSON.stringify
-    let output: string | undefined
-    try {
-      output = validFormatJson('{"value":1.25,"text":"你好"}')
-    } finally {
-      JSON.parse = parse
-      JSON.stringify = stringify
-    }
-    expect(output).to.equal('{\n  "value": 1.25,\n  "text": "你好"\n}')
-    expect(parses).to.equal(1)
-    expect(stringifies).to.equal(1)
+  for (const fixture of [
+    {
+      description: 'uses native JSON parsing and stringifying for ordinary payloads',
+      input: '{"value":1.25,"text":"你好"}',
+      output: '{\n  "value": 1.25,\n  "text": "你好"\n}',
+      nativeCalls: 1,
+    },
+    {
+      description: 'skips native JSON formatting for raw emoji',
+      input: '{"text":"😀"}',
+      output: '{\n  "text": "😀"\n}',
+      nativeCalls: 0,
+    },
+    {
+      description: 'preserves a written Unicode escape after native JSON formatting',
+      input: '{"text":"\\u200c"}',
+      output: '{\n  "text": "\\u200c"\n}',
+      nativeCalls: 1,
+    },
+  ]) {
+    it(fixture.description, () => {
+      const parse = JSON.parse
+      const stringify = JSON.stringify
+      let parses = 0
+      let stringifies = 0
+      JSON.parse = ((...args: any[]) => {
+        parses++
+        return (parse as any)(...args)
+      }) as typeof JSON.parse
+      JSON.stringify = ((...args: any[]) => {
+        stringifies++
+        return (stringify as any)(...args)
+      }) as typeof JSON.stringify
+      let output: string | undefined
+      try {
+        output = validFormatJson(fixture.input)
+      } finally {
+        JSON.parse = parse
+        JSON.stringify = stringify
+      }
+      expect(output).to.equal(fixture.output)
+      expect(parses).to.equal(fixture.nativeCalls)
+      expect(stringifies).to.equal(fixture.nativeCalls)
+    })
+  }
+
+  it('formats a deeply nested value after a duplicate key discards the emoji', () => {
+    const input = '{"x":"😀","x":' + '{"a":'.repeat(2000) + '0' + '}'.repeat(2001)
+    expect(validFormatJson(input)).to.equal(JSON.stringify(JSON.parse(input), null, 2))
   })
 
-  it('parses a Protobuf schema once per schema/name pair and bounds the cache to 20 entries', () => {
+  describe('Protobuf message type cache', () => {
+    const schema = 'syntax="proto3"; message Reading { int32 value=1; } message Counter { int32 count=1; } //'
+    const buffer = Buffer.from([8, 42])
+    const decode = (source: string, name = 'Reading') =>
+      protobufUtils.deserializeBufferToProtobuf(buffer, source, name, 'JSON').toString()
+    const loadOtherSchemas = (source: string, count: number) => {
+      for (let i = 0; i < count; i++) decode(`${source} ${i}`)
+    }
     const parse = protobuf.parse
-    let calls = 0
-    ;(protobuf as any).parse = (...args: any[]) => {
-      calls++
-      return (parse as any)(...args)
-    }
-    const schema = 'syntax="proto3"; message CacheReading { int32 value = 1; } // cache fixture'
-    try {
-      const buffer = protobufUtils.serializeProtobufToBuffer('{"value":42}', schema, 'CacheReading')
-      protobufUtils.deserializeBufferToProtobuf(buffer, schema, 'CacheReading')
-      expect(calls).to.equal(1)
-      for (let i = 0; i < 21; i++) {
-        protobufUtils.deserializeBufferToProtobuf(buffer, `${schema} ${i}`, 'CacheReading')
+    let calls: number
+    beforeEach(() => {
+      calls = 0
+      ;(protobuf as any).parse = (...args: any[]) => {
+        calls++
+        return (parse as any)(...args)
       }
-      protobufUtils.deserializeBufferToProtobuf(buffer, schema, 'CacheReading')
-      expect(calls).to.equal(23)
-      const names = 'syntax="proto3"; message CacheOne { int32 value=1; } message CacheTwo { int32 value=1; }'
-      for (const name of ['CacheOne', 'CacheTwo', 'CacheOne']) {
-        protobufUtils.deserializeBufferToProtobuf(buffer, names, name)
-      }
-      expect(calls).to.equal(25)
-    } finally {
+    })
+    afterEach(() => {
       ;(protobuf as any).parse = parse
-    }
+    })
+
+    it('reuses each message type by name when encoding and decoding', () => {
+      expect(protobufUtils.serializeProtobufToBuffer('{"value":42}', schema, 'Reading')).to.deep.equal(buffer)
+      expect(decode(schema, 'Counter')).to.equal('{"count":42}')
+      expect(decode(schema)).to.equal('{"value":42}')
+      expect(decode(schema, 'Counter')).to.equal('{"count":42}')
+      expect(calls).to.equal(2)
+    })
+
+    it('keeps 20 schemas even when a schema has multiple message types', () => {
+      const source = schema + ' capacity'
+      decode(source)
+      decode(source, 'Counter')
+      loadOtherSchemas(source, 19)
+      const before = calls
+      decode(source)
+      decode(source, 'Counter')
+      expect(calls).to.equal(before)
+    })
+
+    it('refreshes all types in a schema when one type is used', () => {
+      const source = schema + ' refresh'
+      decode(source)
+      decode(source, 'Counter')
+      loadOtherSchemas(source, 19)
+      decode(source)
+      decode(source + ' newest')
+      const before = calls
+      decode(source, 'Counter')
+      expect(calls).to.equal(before)
+    })
+
+    it('evicts every type in the least recently used schema', () => {
+      const source = schema + ' eviction'
+      decode(source)
+      decode(source, 'Counter')
+      loadOtherSchemas(source, 20)
+      const before = calls
+      decode(source)
+      decode(source, 'Counter')
+      expect(calls).to.equal(before + 2)
+    })
   })
 
   it('compiles an Avro schema once and bounds the cache to 20 entries', () => {
