@@ -1,6 +1,6 @@
-# MQTTX CLI Rust edition — Rust PoC (2026-12-08)
+# MQTTX CLI Rust edition
 
-Proof of concept for an optional Rust edition of `cli/`; it is not released or wired into CI. Rust 1.98.1, rumqttc 0.25.1, tokio 1.54, clap 4.6, rustls 0.23 (aws-lc). About 1,600 lines of Rust (`src/`). Release binary: **3.9 MB** (darwin-arm64, stripped, LTO).
+`cli-rs/` contains the `mqttx-cli-rs` proof of concept. It builds a standalone `mqttx` binary. The Node edition lives in `cli/`. Both editions report the release version from `cli/package.json`. The stripped Apple Silicon release binary is about 4.1 MB.
 
 ## Scope
 
@@ -10,7 +10,7 @@ Proof of concept for an optional Rust edition of `cli/`; it is not released or w
 | `pub` | `-t -m -q -r -s -M -f -S`; v5 publish properties (`-pf -e -rt -cd -ct -up`), `-Cup` |
 | `sub` | multiple `-t`/`-q`, `-nl -rap -rh -si -up`, `-f` (base64, hex, json, binary, cbor, msgpack), `--output-mode clean`, `-v` |
 | `bench conn/pub/sub` | `-c -i -I -im -L --max-inflight`, `%i/%c/%u` topics, rate lines, limit, Ctrl+C summary |
-| **Node-only** (exit 2 with a hint) | `simulate`, `init`, `ls`, `check`, `update`; MQTT 3.1; `-so/-lo`, `-am` (SCRAM), Protobuf/Avro, batch, `--file-*`, `-d`, `-ta`, `--debug`, `-lm`, `--split`, `--delimiter` — 52 flags in total, listed by `cargo test -- --nocapture` |
+| **Node-only** (exit 2 with a hint) | `simulate`, `init`, `ls`, `check`, `update`; MQTT 3.1; `-so/-lo`, `-am` (SCRAM), Protobuf/Avro, batch, `--file-*`, `-d`, `-ta`, `--debug`, `-lm`, `--split`, `--delimiter` (the full per-command list is printed by `cargo test -- --nocapture`) |
 
 ```text
 $ mqttx pub -t x --protobuf-path a.proto
@@ -20,14 +20,18 @@ Run it with: npx mqttx-cli pub ...  (or install with: npm install -g mqttx-cli)
 
 ## How the editions stay aligned
 
-1. `scripts/dump-node-spec.js` dumps the Node Commander tree to `node-spec.json` (commands, flags, short flags, help text, defaults). Dump it with an empty `HOME`, otherwise the user's `~/.mqttx-cli/config` leaks into the defaults.
-2. `build.rs` turns that file into:
-   - the table that rewrites Node's multi-letter short flags (`-Wt`, `-se`, `-Cup`, …) to long flags, because clap only supports one-letter shorts;
-   - the list of Node-only flags used for the hint above.
-3. `cargo test` (`src/spec.rs`) checks every Rust flag against `node-spec.json`: long name, short name, value name, help text and default. Result: **0 mismatches**. While the PoC was written it caught 46 drifts (for example a missing `pub -m` default).
-4. `scripts/compare-output.sh` runs Node edition and Rust edition `sub` on the same messages and diffs stdout, normalizing times, colors and JSON key order. Result: **9/9 cases PASS**: text, user properties, retain + QoS 1, hex, base64, json (incl. bigint), clean (v5 and v3.1.1, including `length`), and a 20 KB payload.
+- `scripts/dump-node-spec.js` reads the built Node edition's Commander tree. It records terms, descriptions, defaults, parser names, subcommands, and custom help text in `node-spec.json`. The build embeds that metadata. Clap defines which commands and options the Rust edition supports. The parity test checks every supported flag against the Node specification.
+- `--help` uses Commander's original term widths, section order, defaults, and word wrapping. It omits Node-only rows and their continuations. Piped output uses 80 columns. Terminals use their current width.
+- `sub -v` prints the mqtt-packet fields and colored `userProperties` with the Node 18 inspect layout. The formatter measures line length without color codes, uses a break length of 80 and compact depth of 3, and previews the first 50 payload bytes. [Node inspect](https://github.com/nodejs/node/blob/v18.17.1/lib/internal/util/inspect.js) · [Buffer inspection](https://github.com/nodejs/node/blob/v18.17.1/lib/buffer.js) · [Commander help](https://github.com/tj/commander.js/blob/v9.3.0/lib/help.js)
+- The comparison script checks stdout, stderr, and process status separately against the Node CLI built from this checkout. It normalizes receive timestamps and generated client IDs. It keeps ANSI sequences, spacing, JSON field order, and packet identifiers in the diff.
 
-Verified by hand against EMQX 6.3.3: mqtts with `--ca`, `--insecure` and mTLS; ws with headers; wss; stdin multiline + json; will and v5 properties; ECONNREFUSED exits 1.
+## Output verification
+
+On macOS arm64, the release build passed all 20 Rust tests, including flag parity. All 131 comparison cases passed against the branch CLI built for Node 18.17.1, using EMQX 6.3.3 and the loopback fixtures described below.
+
+The suite runs each help page through a pipe and a terminal. It exercises argument validation, reconnects, SIGINT, piped publishing, all three QoS levels, retained messages, MQTT 5 properties, and Buffer previews up to 20 KB. On the branch build, invalid publish QoS prints `✖ 3 is not a valid QoS.` and exits 1. A refused `pub` also exits 1. The equivalent `conn` reports the close and exits 0.
+
+Successful connections and message traffic use EMQX. Temporary loopback peers return controlled CONNACK, SUBACK, socket-close, and TLS outcomes. A real silent peer exercises the 30-second CONNACK timeout. A separate mapping check compares the operating system's ETIMEDOUT error text from Node with the Rust I/O error. A loopback listener cannot reliably induce a TCP connect timeout.
 
 ## rumqttc pitfalls (all handled in `src/client.rs`)
 
@@ -39,9 +43,9 @@ Verified by hand against EMQX 6.3.3: mqtts with `--ca`, `--insecure` and mTLS; w
 | ring and aws-lc both in the tree | `ClientConfig::builder()` can panic | Use `builder_with_provider(aws_lc_rs)` |
 | OS trust store load | About 70 ms per TLS start on macOS | Skip it when `--ca` or `--insecure` is given |
 
-## Measurements
+## Original PoC measurements
 
-Apple Silicon. Node 18.17.1 running the same CLI compiled from main. EMQX 6.3.3 in Docker (OrbStack, port-forwarded). Startup numbers are the median of 11 runs.
+The table records the original PoC before output alignment. It used Apple Silicon, Node 18.17.1 and EMQX 6.3.3 through OrbStack port forwarding. Startup numbers are medians of 11 runs.
 
 | Case | Node edition | Rust edition |
 |---|---|---|
@@ -65,36 +69,39 @@ Caveats:
 - These are single runs, apart from the startup medians, on a laptop through OrbStack port forwarding.
 - One 10k-connection repeat ran out of ephemeral ports (EADDRNOTAVAIL, caused by TIME_WAIT from earlier runs). The Rust edition retried and still connected all 10,000.
 - In the Node QoS 1 log, `Published total: 500000` is the last line; the final "All … sent" line is missing.
-- `compare-output.sh` uses fixed sleeps. Once, right after a bench run, a Node subscriber started too late and the case reported "no message received"; the rerun passed 9/9.
 
-Known output differences that remain:
-- The error text comes from rumqttc (`I/O: Connection refused (os error 61)` vs Node's `connect ECONNREFUSED 127.0.0.1:1`).
-- `--help` uses clap's layout.
-- In non-TTY output, Node colors `userProperties` with ANSI codes (`util.inspect`); the Rust edition does not.
-- The SUBACK failure reason is shown as a name rather than a number.
+## Known output differences
 
-## Files
-
-`src/cli.rs` flags · `src/client.rs` rumqttc v4/v5 wrapper and TLS · `src/commands.rs` conn/pub/sub · `src/bench.rs` · `src/spec.rs` parity · `scripts/` spec dump, output diff, bench comparison.
+- A negative, fractional, or greater-than-65535 port makes Node throw `ERR_SOCKET_BAD_PORT`. Missing files passed to `--key`, `--cert`, or `--ca` make Node throw `ENOENT`. Rust names the option and value in a one-line Commander-style error and exits 1.
+- Some numbers pass Node's CLI parser but exceed an MQTT field's range. Examples include `-k -1` and `-e 4294967296`. Node can wait indefinitely in its packet writer. Rust rejects the value before connecting. This applies to keepalive, maximum packet size, session/message/will expiry, will delay, receive maximum, topic alias maximum, and subscription identifiers.
+- mqtt-packet preserves the broker's property order. rumqttc 0.25.1 decodes MQTT 5 PUBLISH properties into named fields and discards their original ordering. The Rust edition uses EMQX 6.3.3's order. A different order on the wire can change the order of fields in verbose output and clean JSON.
+- Arrays of seven or more values can use padded columns. The Rust formatter uses Node's portable character-width rules. The Node 18 reference uses ICU, so a repeated user property containing some emoji can have different column padding.
+- Payload conversion uses Rust codecs. For example, Node's `json-bigint` accepts nonstandard JSON such as `01` and a literal newline in a quoted string. The Rust JSON decoder follows standard JSON. Codec-specific diagnostics can also differ for malformed CBOR and MessagePack.
+- Live terminal spinners and benchmark rates depend on the runtime and scheduling. The Rust edition uses plain status lines. Redirected basic-command output and TTY help are covered by the comparisons.
+- An empty subscription filter (`sub -t ''`) is rejected locally by rumqttc. MQTT.js sends it, so Node prints the broker’s response. Both editions report malformed wildcard filters locally.
+- MQTT 5 keepalive settings below five seconds use five seconds on the wire. rumqttc 0.25.1 enforces this minimum in its public setter.
 
 ## Run
 
-```bash
-cargo build --release && cargo test --release
-```
-
-The comparison scripts need EMQX on `127.0.0.1:<port>` (default 1883) and the Node edition built with `cd ../cli && yarn build`:
+From the repository root, build the Rust edition and run its tests. The output comparison also requires a built Node edition in `cli/dist`, Node 18 on the path (or supplied as `NODE`), Python 3 on Unix, OpenSSL, and a running MQTT broker.
 
 ```bash
-scripts/compare-output.sh 1883
+cd cli-rs
+cargo build --release
+cargo test --release
+./target/release/mqttx --version
+./target/release/mqttx sub -h 127.0.0.1 -p 11883 -t demo/json -v
 ```
+
+The comparison defaults to `127.0.0.1:11883`, uses a temporary home directory, and exits nonzero on a failed case.
 
 ```bash
-scripts/bench-pub-compare.sh 1883
+NODE="$(command -v node)" scripts/compare-output.sh 11883
 ```
 
-After Node flags change, refresh the spec and rerun `cargo test`:
+Run the throughput benchmark separately with `scripts/bench-pub-compare.sh 11883`. After a Node CLI option change, refresh the metadata from its freshly built CLI and rerun the parity test.
 
 ```bash
 HOME=$(mktemp -d) node scripts/dump-node-spec.js > node-spec.json
+cargo test --release
 ```

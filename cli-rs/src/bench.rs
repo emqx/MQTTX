@@ -2,10 +2,11 @@
 use crate::cli::{BenchConnCmd, BenchOpts, BenchPubCmd, BenchSubCmd, Common, Session};
 use crate::client::{self, Event};
 use crate::commands::{exit_err, publish_options, resolve, subscribe_properties, subscriptions};
+use crate::connection_error::PollError;
 use crate::{log, payload};
 use bytes::Bytes;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::time::{interval, sleep, MissedTickBehavior};
 
@@ -13,6 +14,7 @@ use tokio::time::{interval, sleep, MissedTickBehavior};
 struct Stats {
     connected: AtomicU64,
     subscribed: AtomicU64,
+    exhausted: AtomicU64,
     total: AtomicU64,
     failed: AtomicU64,
     inflight: AtomicU64,
@@ -52,7 +54,13 @@ struct Plan {
 
 fn plan(mut common: Common, bench: BenchOpts, session: Session) -> Result<Plan, String> {
     let conn = resolve(&mut common, bench.client_id.clone())?;
-    Ok(Plan { base_id: conn.client_id.clone(), common, session, conn, opts: bench })
+    Ok(Plan {
+        base_id: conn.client_id.clone(),
+        common,
+        session,
+        conn,
+        opts: bench,
+    })
 }
 
 /// Connects clients one by one at --interval. `run` drives each client after creation.
@@ -69,10 +77,17 @@ where
             pace.tick().await;
         }
         let id = bench_client_id(&p.base_id, i, p.opts.count);
-        let conn = client::Conn { client_id: id.clone(), ..clone_conn(&p.conn) };
+        let conn = client::Conn {
+            client_id: id.clone(),
+            ..clone_conn(&p.conn)
+        };
         match client::create(&p.common, &p.session, &conn) {
             Ok((c, el)) => {
-                log::interactive(&format!("…  [{}/{}] - Connecting...", stats.connected.load(Relaxed), p.opts.count));
+                log::interactive(&format!(
+                    "…  [{}/{}] - Connecting...",
+                    stats.connected.load(Relaxed),
+                    p.opts.count
+                ));
                 tokio::spawn(run(i, id, c, el));
             }
             Err(e) => {
@@ -101,36 +116,61 @@ async fn all_connected(stats: &Stats, count: u32, start: Instant) {
     if log::tty() {
         println!();
     }
-    log::s_success(&format!("Created {count} connections in {}s", start.elapsed().as_millis() as f64 / 1000.0));
+    log::s_success(&format!(
+        "Created {count} connections in {}s",
+        start.elapsed().as_millis() as f64 / 1000.0
+    ));
 }
 
-/// Shared per-connection event handling: connection count, reconnects and errors.
-fn on_connack(stats: &Stats, connected_once: &mut bool, count: u32, id: &str) {
-    if !*connected_once {
-        *connected_once = true;
+#[derive(Default)]
+struct ConnectionState {
+    seen_connack: bool,
+    online: bool,
+    retries: u64,
+}
+
+impl ConnectionState {
+    fn connected(&mut self, stats: &Stats, count: u32, id: &str) {
+        self.online = true;
+        self.retries = 0;
         let n = stats.connected.fetch_add(1, Relaxed) + 1;
-        log::interactive(&format!("✔  [{n}/{count}] - Connected"));
-    } else {
-        log::s_success(&format!("[{}/{count}] - Client ID: {id}, Reconnected", stats.connected.load(Relaxed)));
-    }
-}
-
-async fn on_error(common: &Common, stats: &Stats, retries: &mut u32, count: u32, id: &str, e: &str) -> bool {
-    log::s_fail(&format!("[{}/{count}] - Client ID: {id}, Error: {e}", stats.connected.load(Relaxed)));
-    let max = common.maximum_reconnect_times.unwrap_or(10);
-    if common.reconnect_period == 0 || *retries >= max {
-        if *retries >= max {
-            log::s_fail(&format!(
-                "[{}/{count}] - Client ID: {id}, Exceed the maximum reconnect times limit, stop retry",
-                stats.connected.load(Relaxed)
-            ));
+        if self.seen_connack {
+            log::success(&format!("[{n}/{count}] - Client ID: {id}, Reconnected"));
+        } else {
+            log::interactive(&format!("✔  [{n}/{count}] - Connected"));
+            self.seen_connack = true;
         }
-        return false;
     }
-    *retries += 1;
-    sleep(Duration::from_millis(common.reconnect_period)).await;
-    log::s_await(&format!("[{}/{count}] - Client ID: {id}, Reconnecting...", stats.connected.load(Relaxed)));
-    true
+
+    async fn reconnect(&mut self, common: &Common, stats: &Stats, count: u32, id: &str, error: PollError) -> bool {
+        let prefix = || format!("[{}/{count}] - Client ID: {id}", stats.connected.load(Relaxed));
+        for _ in 0..error.reports() {
+            log::fail(&format!("{}, {error}", prefix()));
+        }
+        if self.online {
+            stats.connected.fetch_sub(1, Relaxed);
+            self.online = false;
+        }
+        log::fail(&format!("{}, Connection closed", prefix()));
+        if common.reconnect_period == 0 || !error.should_retry() {
+            std::process::exit(1);
+        }
+        if self.retries as f64 + 1.0 > common.maximum_reconnect_times.unwrap_or(10.0) {
+            log::fail(&format!(
+                "{}, Exceed the maximum reconnect times limit, stop retry",
+                prefix()
+            ));
+            let exhausted = stats.exhausted.fetch_add(1, Relaxed) + 1;
+            if !stats.started.load(Relaxed) || exhausted == u64::from(count) {
+                std::process::exit(1);
+            }
+            return false;
+        }
+        self.retries += 1;
+        sleep(Duration::from_millis(common.reconnect_period)).await;
+        log::wait(&format!("{}, Reconnecting...", prefix()));
+        true
+    }
 }
 
 pub async fn conn(c: BenchConnCmd) -> i32 {
@@ -145,23 +185,26 @@ pub async fn conn(c: BenchConnCmd) -> i32 {
         Err(e) => return exit_err(&e),
     };
     let count = p.opts.count;
-    log::running(&format!("Starting connect benchmark, connections: {count}, req interval: {}ms", p.opts.interval));
+    log::running(&format!(
+        "Starting connect benchmark, connections: {count}, req interval: {}ms",
+        p.opts.interval
+    ));
     let stats = Arc::new(Stats::default());
     let common = Arc::new(p.common.clone());
     let start = spawn_all(&p, &stats, |_, id, client, mut el| {
         let (stats, common) = (stats.clone(), common.clone());
         async move {
             let _client = client;
-            let (mut once, mut retries) = (false, 0);
+            let mut state = ConnectionState::default();
             loop {
                 match el.poll().await {
-                    Ok(Event::ConnAck { .. }) => {
-                        retries = 0;
-                        on_connack(&stats, &mut once, count, &id)
-                    }
+                    Ok(Event::ConnAck { .. }) => state.connected(&stats, count, &id),
+                    Ok(Event::Disconnect { code, reason }) => log::warn(&format!(
+                        "Client ID: {id}, The Broker has actively disconnected, Reason: {reason} (Code: {code})"
+                    )),
                     Ok(_) => {}
                     Err(e) => {
-                        if !on_error(&common, &stats, &mut retries, count, &id, &e).await {
+                        if !state.reconnect(&common, &stats, count, &id, e).await {
                             return;
                         }
                     }
@@ -171,9 +214,16 @@ pub async fn conn(c: BenchConnCmd) -> i32 {
     })
     .await;
     all_connected(&stats, count, start).await;
-    log::wait("Press Ctrl+C to disconnect and exit");
-    let _ = tokio::signal::ctrl_c().await;
-    0
+    stats.started.store(true, Relaxed);
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = sleep(Duration::from_secs(1)) => {
+            println!("- Press Ctrl+C to disconnect and exit");
+            let _ = tokio::signal::ctrl_c().await;
+        }
+    }
+    println!("Connected total: {}/{count}", stats.connected.load(Relaxed));
+    130
 }
 
 pub async fn publish(c: BenchPubCmd) -> i32 {
@@ -192,8 +242,8 @@ pub async fn publish(c: BenchPubCmd) -> i32 {
         Err(e) => return exit_err(&e),
     };
     let body = match &c.props.payload_size {
-        Some(s) if c.message == "Hello From MQTTX CLI" => match payload::parse_size(s) {
-            Ok(n) => payload::random_payload(n),
+        Some(s) if !s.is_empty() && c.message == "Hello From MQTTX CLI" => match payload::generate(s) {
+            Ok(bytes) => bytes,
             Err(e) => return exit_err(&e),
         },
         _ => c.message.clone().into_bytes(),
@@ -245,13 +295,12 @@ pub async fn publish(c: BenchPubCmd) -> i32 {
                 });
             }
             let qos = opts.qos;
-            let (mut once, mut retries) = (false, 0);
+            let mut state = ConnectionState::default();
             loop {
                 match el.poll().await {
                     Ok(Event::ConnAck { .. }) => {
-                        retries = 0;
                         ready.store(true, Relaxed);
-                        on_connack(&stats, &mut once, count, &id)
+                        state.connected(&stats, count, &id)
                     }
                     Ok(Event::SentQos0) if qos == 0 => {
                         mine.fetch_sub(1, Relaxed);
@@ -263,9 +312,15 @@ pub async fn publish(c: BenchPubCmd) -> i32 {
                         stats.inflight.fetch_sub(1, Relaxed);
                         match reason {
                             None => stats.total.fetch_add(1, Relaxed),
-                            Some(_) => stats.failed.fetch_add(1, Relaxed),
+                            Some(reason) => {
+                                log::fail(&format!("Error: {reason}"));
+                                stats.failed.fetch_add(1, Relaxed)
+                            }
                         };
                     }
+                    Ok(Event::Disconnect { code, reason }) => log::warn(&format!(
+                        "Client ID: {id}, The Broker has actively disconnected, Reason: {reason} (Code: {code})"
+                    )),
                     Ok(_) => {}
                     Err(e) => {
                         ready.store(false, Relaxed);
@@ -273,7 +328,7 @@ pub async fn publish(c: BenchPubCmd) -> i32 {
                         let lost = mine.swap(0, Relaxed);
                         stats.inflight.fetch_sub(lost, Relaxed);
                         stats.failed.fetch_add(lost, Relaxed);
-                        if !on_error(&common, &stats, &mut retries, count, &id, &e).await {
+                        if !state.reconnect(&common, &stats, count, &id, e).await {
                             return;
                         }
                     }
@@ -288,7 +343,10 @@ pub async fn publish(c: BenchPubCmd) -> i32 {
     let stats2 = stats.clone();
     let summary = move || {
         let (t, f) = (stats2.total.load(Relaxed), stats2.failed.load(Relaxed));
-        format!("Published total: {t}{}", if f > 0 { format!(", failed: {f}") } else { String::new() })
+        format!(
+            "Published total: {t}{}",
+            if f > 0 { format!(", failed: {f}") } else { String::new() }
+        )
     };
     let mut tick = interval(Duration::from_secs(1));
     tick.tick().await;
@@ -341,36 +399,44 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
     log::running(&format!(
         "Starting subscribe benchmark, connections: {count}, req interval: {}ms, topic: {}",
         p.opts.interval,
-        c.topic.join(",")
+        c.topic.join(", ")
     ));
     let stats = Arc::new(Stats::default());
     let common = Arc::new(p.common.clone());
     let username = p.common.username.clone();
+    let denials = Arc::new(Mutex::new(Vec::new()));
+    let filter_count = u64::from(count) * c.topic.len() as u64;
     let start = spawn_all(&p, &stats, |i, id, client, mut el| {
         let (stats, common, props) = (stats.clone(), common.clone(), props.clone());
-        let topics: Vec<String> = c.topic.iter().map(|t| topic_for(t, i, &id, username.as_deref())).collect();
+        let denials = denials.clone();
+        let topics: Vec<String> = c
+            .topic
+            .iter()
+            .map(|t| topic_for(t, i, &id, username.as_deref()))
+            .collect();
         let subs = subscriptions(&topics, &c.sub);
         async move {
-            let (mut once, mut retries, mut subscribed) = (false, 0, false);
+            let mut state = ConnectionState::default();
+            let mut subscribed = false;
             loop {
                 match el.poll().await {
                     Ok(Event::ConnAck { .. }) => {
-                        retries = 0;
-                        on_connack(&stats, &mut once, count, &id);
+                        state.connected(&stats, count, &id);
                         if client.subscribe(&subs, props.clone()).await.is_err() {
                             return;
                         }
                     }
                     Ok(Event::SubAck(codes)) => {
-                        for (s, code) in subs.iter().zip(&codes) {
-                            if let Err(r) = code {
-                                log::s_fail(&format!(
-                                    "Client ID: {id}, Subscription negated to \"{}\" with code {r}",
-                                    s.topic
-                                ));
-                            }
-                        }
                         if !subscribed {
+                            let mut failures = denials.lock().unwrap();
+                            for (sub, code) in subs.iter().zip(&codes) {
+                                if let Err(reason) = code {
+                                    failures.push(format!(
+                                        "Client ID: {id}, Subscription negated to \"{}\" with code {reason}",
+                                        sub.topic
+                                    ));
+                                }
+                            }
                             subscribed = true;
                             stats.subscribed.fetch_add(1, Relaxed);
                         }
@@ -378,9 +444,12 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
                     Ok(Event::Publish(_)) => {
                         stats.total.fetch_add(1, Relaxed);
                     }
+                    Ok(Event::Disconnect { code, reason }) => log::warn(&format!(
+                        "Client ID: {id}, The Broker has actively disconnected, Reason: {reason} (Code: {code})"
+                    )),
                     Ok(_) => {}
                     Err(e) => {
-                        if !on_error(&common, &stats, &mut retries, count, &id, &e).await {
+                        if !state.reconnect(&common, &stats, count, &id, e).await {
                             return;
                         }
                     }
@@ -393,7 +462,23 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
     while stats.subscribed.load(Relaxed) < count as u64 {
         sleep(Duration::from_millis(5)).await;
     }
-    log::s_success("All connections subscribed");
+    {
+        let failures = denials.lock().unwrap();
+        let granted = filter_count - failures.len() as u64;
+        if failures.is_empty() {
+            log::success("All connections subscribed");
+        } else if granted > 0 {
+            log::warn(&format!("Subscribed {granted} of {filter_count} subscriptions"));
+        }
+        for message in failures.iter() {
+            log::fail(message);
+        }
+        if granted == 0 {
+            return 1;
+        }
+    }
+    stats.started.store(true, Relaxed);
+    let ready_at = Instant::now();
     let mut tick = interval(Duration::from_secs(1));
     tick.tick().await;
     let mut last = 0u64;
@@ -401,7 +486,7 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
         tokio::select! {
             _ = tokio::signal::ctrl_c() => {
                 if log::tty() { println!(); }
-                println!("Received total: {}", stats.total.load(Relaxed));
+                println!("Received total: {}, elapsed: {:.2}s", stats.total.load(Relaxed), ready_at.elapsed().as_secs_f64());
                 return 130;
             }
             _ = tick.tick() => {

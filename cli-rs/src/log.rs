@@ -8,19 +8,19 @@ pub fn tty() -> bool {
 
 // ora (single-command status lines)
 pub fn wait(msg: &str) {
-    println!("- {msg}");
+    eprintln!("- {msg}");
 }
 pub fn success(msg: &str) {
-    println!("✔ {msg}");
+    eprintln!("✔ {msg}");
 }
 pub fn fail(msg: &str) {
-    println!("✖ {msg}");
+    eprintln!("✖ {msg}");
 }
 pub fn warn(msg: &str) {
-    println!("⚠ {msg}");
+    eprintln!("⚠ {msg}");
 }
 pub fn info(msg: &str) {
-    println!("ℹ {msg}");
+    eprintln!("ℹ {msg}");
 }
 
 // signale (bench lines)
@@ -29,9 +29,6 @@ pub fn running(msg: &str) {
 }
 pub fn s_success(msg: &str) {
     println!("✔  {msg}");
-}
-pub fn s_await(msg: &str) {
-    println!("…  {msg}");
 }
 pub fn s_fail(msg: &str) {
     println!("✖  {msg}");

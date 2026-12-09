@@ -7,8 +7,17 @@ use serde_json::{json, Map, Value};
 /// Rust flags whose default comes from ~/.mqttx-cli/config or is random in both editions.
 const RUNTIME_DEFAULTS: [&str; 6] = ["--hostname", "--port", "--protocol", "--maximum-reconnect-times", "--client-id", "--username"];
 
+pub fn node() -> &'static Value {
+    static NODE: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    NODE.get_or_init(|| serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/node-spec.json"))).unwrap())
+}
+
+pub fn options(path: &str) -> &'static [Value] {
+    node()[path].as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
 fn multi_short(path: &str, long: &str) -> Option<&'static str> {
-    crate::node_spec::MULTI_SHORT.iter().find(|(c, _, l)| *c == path && *l == long).map(|(_, s, _)| *s)
+    options(path).iter().find(|opt| opt["long"] == long)?.get("short")?.as_str().filter(|s| s.len() > 2)
 }
 
 fn walk(cmd: &clap::Command, path: &str, out: &mut Map<String, Value>) {
