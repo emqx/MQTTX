@@ -1,21 +1,22 @@
-// MQTT clients share a command and event interface across protocols and transports.
-#[cfg(feature = "flowsdk")]
-mod flow;
-#[cfg(feature = "flowsdk")]
+// FlowSDK drives the MQTT protocol. The CLI drives its Tokio stream and retry schedule.
 mod flow_config;
-#[cfg(feature = "flowsdk")]
 mod flow_packet;
+mod tls;
+
 use crate::cli::{Common, Session};
 use crate::connection_error::PollError;
 use bytes::Bytes;
-use rumqttc::v5::mqttbytes::v5 as p5;
-use rumqttc::v5::mqttbytes::QoS as QoS5;
-use rumqttc::{mqttbytes::v4 as p4, Outgoing, QoS as QoS4, TlsConfiguration, Transport};
-use std::sync::Arc;
-use std::time::Duration;
-use tokio_rustls::rustls;
+use flow_config::{Endpoint, Stream};
+use flow_packet::WireInput;
+use flowsdk::mqtt_client::{MqttClientError, MqttEngine, MqttEvent, MqttMessage, PublishCommand, SubscribeCommand};
+use flowsdk::mqtt_serde::mqttv5::{subscribe::TopicSubscription, Property};
+use std::collections::{HashSet, VecDeque};
+use std::time::{Duration, Instant};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::mpsc;
+use tokio::time::{sleep_until, timeout_at};
 
-/// Largest MQTT packet. rumqttc's default is only 10 KB in both directions.
+const QUEUE: usize = 64;
 const MAX_PACKET: u32 = 268_435_455;
 
 pub struct Conn {
@@ -26,44 +27,13 @@ pub struct Conn {
     pub client_id: String,
 }
 
-pub enum Client {
-    #[cfg(feature = "flowsdk")]
-    Flow(flow::Client),
-    V4(rumqttc::AsyncClient),
-    V5(rumqttc::v5::AsyncClient),
-}
-
-pub enum EventLoop {
-    #[cfg(feature = "flowsdk")]
-    Flow(flow::EventLoop),
-    V4(rumqttc::EventLoop, bool),
-    V5 {
-        inner: rumqttc::v5::EventLoop,
-        tls_reports_errors: bool,
-        broker_closed: bool,
-    },
-}
-
-#[derive(Debug)]
-pub struct Message {
-    pub topic: String,
-    pub qos: u8,
-    pub retain: bool,
-    pub dup: bool,
-    pub pkid: u16,
-    pub payload: Bytes,
-    pub properties: Option<p5::PublishProperties>,
-    /// First occurrence of each property on the wire, when the decoder retains it.
-    pub property_order: Vec<&'static str>,
-}
-
 #[derive(Debug)]
 pub enum Event {
     ConnAck {
         session_present: bool,
         response_information: Option<String>,
     },
-    Publish(Message),
+    Publish(MqttMessage),
     PubRel(u16),
     /// The broker acknowledged a QoS 1 or QoS 2 publish (PUBACK or PUBCOMP).
     Acked {
@@ -78,38 +48,13 @@ pub enum Event {
     },
     /// Our DISCONNECT was sent.
     Closed,
-    Other,
-}
-
-#[derive(Default, Clone)]
-pub struct PublishOptions {
-    pub qos: u8,
-    pub retain: bool,
-    pub properties: Option<p5::PublishProperties>,
 }
 
 #[derive(Clone)]
-pub struct SubscribeOptions {
-    pub topic: String,
+pub struct PublishOptions {
     pub qos: u8,
-    pub no_local: bool,
-    pub retain_as_published: bool,
-    pub retain_handling: u8,
-}
-
-fn qos4(q: u8) -> QoS4 {
-    match q {
-        1 => QoS4::AtLeastOnce,
-        2 => QoS4::ExactlyOnce,
-        _ => QoS4::AtMostOnce,
-    }
-}
-fn qos5(q: u8) -> QoS5 {
-    match q {
-        1 => QoS5::AtLeastOnce,
-        2 => QoS5::ExactlyOnce,
-        _ => QoS5::AtMostOnce,
-    }
+    pub retain: bool,
+    pub properties: Vec<Property>,
 }
 
 /// Parses "key: value" user properties like the Node edition.
@@ -123,504 +68,333 @@ pub fn key_value(s: &str) -> Result<(&str, &str), String> {
     }
 }
 
-pub fn parse_key_values(items: &[String]) -> Result<Vec<(String, String)>, String> {
+pub fn user_properties(items: &[String]) -> Result<Vec<Property>, String> {
     items
         .iter()
-        .map(|s| key_value(s).map(|(k, v)| (k.into(), v.into())))
+        .map(|item| {
+            let (key, value) = key_value(item)?;
+            Ok(Property::UserProperty(key.into(), value.into()))
+        })
         .collect()
 }
 
-fn read(path: &str) -> Result<Vec<u8>, String> {
-    std::fs::read(path).map_err(|e| format!("{path}: {e}"))
+enum Command {
+    Publish(PublishCommand),
+    Subscribe(SubscribeCommand),
+    Disconnect,
 }
 
-fn tls_config(common: &Common) -> Result<Arc<rustls::ClientConfig>, String> {
-    use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
-    let mut roots = rustls::RootCertStore::empty();
-    if let Some(ca) = &common.ca {
-        for cert in CertificateDer::pem_slice_iter(&read(ca)?) {
-            roots
-                .add(cert.map_err(|e| format!("{ca}: {e}"))?)
-                .map_err(|e| e.to_string())?;
-        }
-    } else if !common.insecure {
-        // Reading the OS trust store costs ~70 ms on macOS; skip it when nothing is verified.
-        for cert in rustls_native_certs::load_native_certs().certs {
-            let _ = roots.add(cert);
-        }
-    }
-    // Pick the provider explicitly: both aws-lc-rs and ring end up in the dependency tree.
-    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let builder = rustls::ClientConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()
-        .map_err(|e| e.to_string())?;
-    let builder = if roots.is_empty() && !common.insecure {
-        builder.with_root_certificates(roots)
-    } else {
-        let verifier = certificate::Verifier::new(common.insecure, roots, provider)?;
-        builder.dangerous().with_custom_certificate_verifier(Arc::new(verifier))
-    };
-    let mut config = match (&common.cert, &common.key) {
-        (Some(cert), Some(key)) => {
-            let certs = CertificateDer::pem_slice_iter(&read(cert)?)
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|e| format!("{cert}: {e}"))?;
-            let key = PrivateKeyDer::from_pem_slice(&read(key)?).map_err(|e| format!("{key}: {e}"))?;
-            builder.with_client_auth_cert(certs, key).map_err(|e| e.to_string())?
-        }
-        _ => builder.with_no_client_auth(),
-    };
-    config.alpn_protocols = common.alpn.iter().map(|p| p.as_bytes().to_vec()).collect();
-    Ok(Arc::new(config))
-}
-
-pub fn transport(common: &Common, conn: &Conn) -> Result<(Transport, String), String> {
-    let ws_url = |scheme: &str| format!("{scheme}://{}:{}{}", conn.host, conn.port, common.path);
-    Ok(match conn.protocol.as_str() {
-        "mqtts" => (Transport::Tls(TlsConfiguration::Rustls(tls_config(common)?)), conn.host.clone()),
-        "ws" => (Transport::Ws, ws_url("ws")),
-        "wss" => (Transport::Wss(TlsConfiguration::Rustls(tls_config(common)?)), ws_url("wss")),
-        _ => (Transport::Tcp, conn.host.clone()),
-    })
-}
-
-/// Creates the client. Nothing is sent until the event loop is polled.
-pub fn create(common: &Common, session: &Session, conn: &Conn) -> Result<(Client, EventLoop), String> {
-    #[cfg(feature = "flowsdk")]
-    if matches!(conn.protocol.as_str(), "mqtt" | "mqtts") {
-        let (client, events) = flow::create(common, session, conn)?;
-        return Ok((Client::Flow(client), EventLoop::Flow(events)));
-    }
-    let (transport, addr) = transport(common, conn)?;
-    // MQTT.js only adds its extra TLS error listener for mqtts with verification enabled.
-    let tls_reports_errors = conn.protocol == "mqtts" && !common.insecure;
-    let headers = parse_key_values(&common.ws_headers)?;
-    let will_props = parse_key_values(&common.will_user_properties)?;
-    let keepalive = Duration::from_secs(u64::from(session.keepalive));
-    let will = common.will_topic.as_ref().map(|t| {
-        let msg = common.will_message.clone().unwrap_or_default();
-        (t.clone(), msg, common.will_qos.unwrap_or(0), common.will_retain)
-    });
-
-    if conn.v5 {
-        let mut o = rumqttc::v5::MqttOptions::new(conn.client_id.clone(), addr, conn.port);
-        o.set_transport(transport)
-            // rumqttc 0.25 v5 rejects shorter durations, including zero.
-            .set_keep_alive(keepalive.max(Duration::from_secs(5)))
-            .set_clean_start(common.clean)
-            // mqtt.js waits 30 s for CONNACK; rumqttc's default is 5 s.
-            .set_connection_timeout(30)
-            // rumqttc preallocates one slot per possible packet id (65536) unless capped.
-            .set_outgoing_inflight_upper_limit(session.inflight.max(1))
-            .set_max_packet_size(Some(common.maximum_packet_size.unwrap_or(MAX_PACKET)))
-            .set_session_expiry_interval(common.session_expiry_interval)
-            .set_receive_maximum(common.receive_maximum)
-            .set_topic_alias_max(common.topic_alias_maximum)
-            .set_request_problem_info(if common.req_problem_info { None } else { Some(0) })
-            .set_request_response_info(session.req_response_info.then_some(1))
-            .set_user_properties(parse_key_values(&session.connect_user_properties)?);
-        if let Some(u) = &common.username {
-            o.set_credentials(u.clone(), common.password.clone().unwrap_or_default());
-        }
-        if let Some((topic, msg, qos, retain)) = will {
-            let props = p5::LastWillProperties {
-                delay_interval: common.will_delay_interval,
-                payload_format_indicator: common.will_payload_format_indicator.then_some(1),
-                message_expiry_interval: common.will_message_expiry_interval,
-                content_type: common.will_content_type.clone(),
-                response_topic: common.will_response_topic.clone(),
-                correlation_data: common.will_correlation_data.clone().map(Bytes::from),
-                user_properties: will_props,
-            };
-            o.set_last_will(p5::LastWill::new(topic, msg, qos5(qos), retain, Some(props)));
-        }
-        if !headers.is_empty() {
-            o.set_request_modifier(move |mut req| {
-                let headers = headers.clone();
-                async move {
-                    for (k, v) in headers {
-                        if let (Ok(k), Ok(v)) = (k.parse::<http::HeaderName>(), v.parse()) {
-                            req.headers_mut().insert(k, v);
-                        }
-                    }
-                    req
-                }
-            });
-        }
-        let (c, e) = rumqttc::v5::AsyncClient::new(o, 64);
-        Ok((
-            Client::V5(c),
-            EventLoop::V5 {
-                inner: e,
-                tls_reports_errors,
-                broker_closed: false,
-            },
-        ))
-    } else {
-        let mut o = rumqttc::MqttOptions::new(conn.client_id.clone(), addr, conn.port);
-        o.set_transport(transport)
-            .set_keep_alive(keepalive)
-            .set_clean_session(common.clean)
-            .set_inflight(session.inflight.max(1))
-            .set_max_packet_size(MAX_PACKET as usize, MAX_PACKET as usize);
-        if let Some(u) = &common.username {
-            o.set_credentials(u.clone(), common.password.clone().unwrap_or_default());
-        }
-        if let Some((topic, msg, qos, retain)) = will {
-            o.set_last_will(p4::LastWill::new(topic, msg, qos4(qos), retain));
-        }
-        if !headers.is_empty() {
-            o.set_request_modifier(move |mut req| {
-                let headers = headers.clone();
-                async move {
-                    for (k, v) in headers {
-                        if let (Ok(k), Ok(v)) = (k.parse::<http::HeaderName>(), v.parse()) {
-                            req.headers_mut().insert(k, v);
-                        }
-                    }
-                    req
-                }
-            });
-        }
-        let (c, mut e) = rumqttc::AsyncClient::new(o, 64);
-        // mqtt.js waits 30 s for CONNACK; rumqttc's default is 5 s.
-        let mut network = rumqttc::NetworkOptions::new();
-        network.set_connection_timeout(30);
-        e.set_network_options(network);
-        Ok((Client::V4(c), EventLoop::V4(e, tls_reports_errors)))
-    }
+pub struct Client {
+    commands: mpsc::Sender<Command>,
+    v5: bool,
 }
 
 impl Client {
-    pub async fn publish(&self, topic: &str, payload: Bytes, o: &PublishOptions) -> Result<(), String> {
-        match self {
-            #[cfg(feature = "flowsdk")]
-            Client::Flow(c) => c.publish(topic, payload, o).await,
-            Client::V4(c) => c
-                .publish_bytes(topic, qos4(o.qos), o.retain, payload)
-                .await
-                .map_err(|e| e.to_string()),
-            Client::V5(c) => match &o.properties {
-                Some(p) => {
-                    c.publish_bytes_with_properties(topic, qos5(o.qos), o.retain, payload, p.clone())
-                        .await
-                }
-                None => c.publish_bytes(topic, qos5(o.qos), o.retain, payload).await,
-            }
-            .map_err(|e| e.to_string()),
+    pub async fn publish(&self, topic: &str, payload: Bytes, options: &PublishOptions) -> Result<(), String> {
+        // FlowSDK's byte budget includes the entire queue and reconnect reserve.
+        // Enforce the MQTT limit per PUBLISH, leaving its negotiated peer limit intact.
+        let remaining = crate::packet::publish_remaining_length(
+            topic,
+            payload.len(),
+            options.qos,
+            &options.properties,
+            self.v5,
+        );
+        let size = if self.v5 {
+            remaining
+        } else {
+            1 + crate::packet::varint_len(remaining) + remaining
+        };
+        if size > MAX_PACKET as usize {
+            return Err(format!("Publish packet size {size} exceeds the MQTT limit of {MAX_PACKET} bytes"));
         }
+        let mut publish = PublishCommand::simple(topic, Vec::from(payload), options.qos, options.retain);
+        publish.properties = options.properties.clone();
+        self.commands
+            .send(Command::Publish(publish))
+            .await
+            .map_err(|e| e.to_string())
     }
 
     pub async fn subscribe(
         &self,
-        subs: &[SubscribeOptions],
-        props: Option<p5::SubscribeProperties>,
+        subscriptions: &[TopicSubscription],
+        properties: Vec<Property>,
     ) -> Result<(), String> {
-        match self {
-            #[cfg(feature = "flowsdk")]
-            Client::Flow(c) => c.subscribe(subs, props).await,
-            Client::V4(c) => c
-                .subscribe_many(
-                    subs.iter()
-                        .map(|s| p4::SubscribeFilter::new(s.topic.clone(), qos4(s.qos))),
-                )
-                .await
-                .map_err(|e| e.to_string()),
-            Client::V5(c) => {
-                let filters: Vec<p5::Filter> = subs
-                    .iter()
-                    .map(|s| {
-                        let mut f = p5::Filter::new(s.topic.clone(), qos5(s.qos));
-                        f.nolocal = s.no_local;
-                        f.preserve_retain = s.retain_as_published;
-                        f.retain_forward_rule = match s.retain_handling {
-                            1 => p5::RetainForwardRule::OnNewSubscribe,
-                            2 => p5::RetainForwardRule::Never,
-                            _ => p5::RetainForwardRule::OnEverySubscribe,
-                        };
-                        f
-                    })
-                    .collect();
-                match props {
-                    Some(p) => c.subscribe_many_with_properties(filters, p).await,
-                    None => c.subscribe_many(filters).await,
-                }
-                .map_err(|e| e.to_string())
-            }
-        }
+        let subscribe = SubscribeCommand::new(None, subscriptions.to_vec(), properties);
+        self.commands
+            .send(Command::Subscribe(subscribe))
+            .await
+            .map_err(|e| e.to_string())
     }
 
     pub async fn disconnect(&self) {
-        match self {
-            #[cfg(feature = "flowsdk")]
-            Client::Flow(c) => c.disconnect().await,
-            Client::V4(c) => drop(c.disconnect().await),
-            Client::V5(c) => drop(c.disconnect().await),
-        }
+        let _ = self.commands.send(Command::Disconnect).await;
     }
 }
 
-fn suback_code(code: p5::SubscribeReasonCode) -> Result<u8, u8> {
-    use p5::SubscribeReasonCode::*;
-    Err(match code {
-        Success(qos) => return Ok(qos as u8),
-        Failure | Unspecified => 128,
-        ImplementationSpecific => 131,
-        NotAuthorized => 135,
-        TopicFilterInvalid => 143,
-        PkidInUse => 145,
-        QuotaExceeded => 151,
-        SharedSubscriptionsNotSupported => 158,
-        SubscriptionIdNotSupported => 161,
-        WildcardSubscriptionsNotSupported => 162,
-    })
+pub struct EventLoop {
+    endpoint: Endpoint,
+    engine: MqttEngine,
+    stream: Option<Box<dyn Stream>>,
+    commands: mpsc::Receiver<Command>,
+    events: VecDeque<Result<Event, PollError>>,
+    read_buf: Box<[u8]>,
+    output: Bytes,
+    flushing: bool,
+    wire_input: Option<WireInput>,
+    first_persistent_connect: bool,
+    connect_deadline: Option<tokio::time::Instant>,
+    // After a disconnect, commands have retired their outstanding work. FlowSDK
+    // still completes session retransmissions, which must not count a second time.
+    new_publish_ids: Option<HashSet<u16>>,
 }
 
-// rumqttc defines separate enums with identical variants for PUBACK and PUBREC.
-// Their Rust discriminants are not the MQTT reason codes.
-macro_rules! publish_error {
-    ($ty:ident, $reason:expr) => {{
-        use p5::$ty::*;
-        match $reason {
-            Success | NoMatchingSubscribers => None,
-            UnspecifiedError => Some("Unspecified error"),
-            ImplementationSpecificError => Some("Implementation specific error"),
-            NotAuthorized => Some("Not authorized"),
-            TopicNameInvalid => Some("Topic Name invalid"),
-            PacketIdentifierInUse => Some("Packet identifier in use"),
-            QuotaExceeded => Some("Quota exceeded"),
-            PayloadFormatInvalid => Some("Payload format invalid"),
-        }
-        .map(|description| format!("Publish error: {description}"))
-    }};
+pub fn create(common: &Common, session: &Session, conn: &Conn) -> Result<(Client, EventLoop), String> {
+    let options = flow_config::options(common, session, conn)?;
+    let endpoint = Endpoint::new(common, conn)?;
+    let (tx, commands) = mpsc::channel(QUEUE);
+    let wire_input =
+        (!common.clean || (conn.v5 && common.topic_alias_maximum.unwrap_or(0) > 0)).then(WireInput::default);
+    Ok((
+        Client {
+            commands: tx,
+            v5: conn.v5,
+        },
+        EventLoop {
+            endpoint,
+            engine: MqttEngine::new(options),
+            stream: None,
+            commands,
+            events: VecDeque::new(),
+            read_buf: vec![0; 4096].into_boxed_slice(),
+            output: Bytes::new(),
+            flushing: false,
+            wire_input,
+            first_persistent_connect: !common.clean,
+            connect_deadline: None,
+            new_publish_ids: None,
+        },
+    ))
 }
 
 impl EventLoop {
-    /// Next event. An error means the connection is down; polling again reconnects.
+    fn record(&mut self, events: Vec<MqttEvent>) {
+        let v5 = self.engine.mqtt_version() == 5;
+        for item in events {
+            if let (Some(ids), MqttEvent::Published(p)) = (&mut self.new_publish_ids, &item) {
+                if p.packet_id.is_some_and(|id| !ids.remove(&id)) {
+                    continue;
+                }
+            }
+            let event = match item {
+                MqttEvent::Connected(ref result) if !result.is_success() => {
+                    Err(PollError::flow_refused(result.reason_code, v5))
+                }
+                MqttEvent::Disconnected(_) => Err(PollError::Closed),
+                // The previous disconnect already accounted for abandoned requests.
+                // A successful reconnect with a fresh session is still usable.
+                MqttEvent::OperationFailed {
+                    error: MqttClientError::SessionExpired,
+                    ..
+                } => continue,
+                MqttEvent::Error(err) | MqttEvent::OperationFailed { error: err, .. } => Err(PollError::flow(err, v5)),
+                event => {
+                    let broker_close = matches!(event, MqttEvent::DisconnectReceived { .. });
+                    if matches!(event, MqttEvent::Connected(_)) {
+                        self.first_persistent_connect = false;
+                    }
+                    if let Some(event) = flow_packet::event(event) {
+                        self.events.push_back(Ok(event));
+                    }
+                    if broker_close {
+                        self.events.push_back(Err(PollError::Closed));
+                    }
+                    continue;
+                }
+            };
+            self.events.push_back(event);
+        }
+    }
+
+    fn input(&mut self, len: usize) -> Result<(), PollError> {
+        if len == 0 {
+            return Err(PollError::Closed);
+        }
+        let bytes = &self.read_buf[..len];
+        let events = if let Some(wire) = &mut self.wire_input {
+            let maximum = self
+                .engine
+                .options()
+                .max_incoming_packet_size
+                .unwrap_or(MAX_PACKET as usize);
+            wire.handle(&mut self.engine, bytes, maximum, self.first_persistent_connect)
+        } else {
+            self.engine.handle_incoming(bytes)
+        };
+        self.record(events);
+        self.collect_output(Vec::new());
+        Ok(())
+    }
+
+    fn collect_output(&mut self, mut output: Vec<u8>) {
+        loop {
+            // take_outgoing also pumps buffered input after the event/response limit.
+            let bytes = self.engine.take_outgoing();
+            if output.is_empty() {
+                output = bytes;
+            } else {
+                output.extend(bytes);
+            }
+            let events = self.engine.take_events();
+            let may_have_more = events.len() >= self.engine.options().max_event_count;
+            self.record(events);
+            if !may_have_more {
+                break;
+            }
+        }
+        if !output.is_empty() {
+            self.output = output.into();
+            self.flushing = true;
+        }
+    }
+
+    async fn flush(&mut self) -> Result<(), PollError> {
+        if self.flushing {
+            let stream = self.stream.as_mut().expect("active stream");
+            // write_all_buf advances the cursor even if interactive stdin cancels poll().
+            stream
+                .write_all_buf(&mut self.output)
+                .await
+                .map_err(|e| self.endpoint.io_error(&e))?;
+            stream.flush().await.map_err(|e| self.endpoint.io_error(&e))?;
+            self.flushing = false;
+        }
+        Ok(())
+    }
+
+    async fn connect(&mut self) -> Result<(), PollError> {
+        if self.stream.is_none() {
+            self.stream = Some(self.endpoint.connect().await?);
+            self.engine
+                .connect()
+                .map_err(|e| PollError::flow(e, self.engine.mqtt_version() == 5))?;
+            self.collect_output(Vec::new());
+        }
+        self.flush().await?;
+        while self.events.is_empty() {
+            let stream = self.stream.as_mut().expect("active stream");
+            let len = stream
+                .read(&mut self.read_buf)
+                .await
+                .map_err(|e| self.endpoint.io_error(&e))?;
+            self.input(len)?;
+            self.flush().await?;
+        }
+        Ok(())
+    }
+
+    // Consume only requests already available. A single QoS 0 publish still flushes immediately.
+    fn commands(&mut self, first: Command) -> Result<(), PollError> {
+        let v5 = self.engine.mqtt_version() == 5;
+        let mut command = first;
+        let mut output = Vec::new();
+        for count in 1..=QUEUE {
+            match command {
+                Command::Publish(p) if p.qos == 0 => {
+                    // Explicit encoded bytes tie completion to a successful local transport flush.
+                    let (_, bytes) = self
+                        .engine
+                        .publish_encoded(p, None)
+                        .map_err(|e| PollError::flow(e, v5))?;
+                    if output.is_empty() {
+                        output = bytes;
+                    } else {
+                        output.extend(bytes);
+                    }
+                    self.events.push_back(Ok(Event::SentQos0));
+                }
+                Command::Publish(p) => {
+                    let id = self.engine.publish(p).map_err(|e| PollError::flow(e, v5))?;
+                    if let (Some(ids), Some(id)) = (&mut self.new_publish_ids, id) {
+                        ids.insert(id);
+                    }
+                    break;
+                }
+                Command::Subscribe(s) => {
+                    self.engine.subscribe(s).map_err(|e| PollError::flow(e, v5))?;
+                    break;
+                }
+                Command::Disconnect => {
+                    self.engine.try_disconnect().map_err(|e| PollError::flow(e, v5))?;
+                    self.events.push_back(Ok(Event::Closed));
+                    break;
+                }
+            }
+            // Limit aggregate writes when a client publishes large payloads.
+            if count == QUEUE || output.len() >= 64 * 1024 {
+                break;
+            }
+            let Ok(next) = self.commands.try_recv() else { break };
+            command = next;
+        }
+        self.collect_output(output);
+        Ok(())
+    }
+
+    async fn next(&mut self) -> Result<Event, PollError> {
+        if self.stream.is_none() || self.connect_deadline.is_some() {
+            let deadline = *self
+                .connect_deadline
+                .get_or_insert_with(|| tokio::time::Instant::now() + Duration::from_secs(30));
+            timeout_at(deadline, self.connect())
+                .await
+                .map_err(|_| PollError::Closed)??;
+            self.connect_deadline = None;
+        }
+        loop {
+            self.flush().await?;
+            if let Some(event) = self.events.pop_front() {
+                return event;
+            }
+            let deadline = self.engine.next_tick_at();
+            let stream = self.stream.as_mut().expect("active stream");
+            tokio::select! {
+                read = stream.read(&mut self.read_buf) => {
+                    let len = read.map_err(|e| self.endpoint.io_error(&e))?;
+                    self.input(len)?;
+                }
+                cmd = self.commands.recv() => self.commands(cmd.ok_or(PollError::Closed)?)?,
+                _ = async {
+                    match deadline {
+                        Some(t) => sleep_until(t.into()).await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    let events = self.engine.handle_tick(Instant::now());
+                    self.record(events);
+                    self.collect_output(Vec::new());
+                }
+            }
+        }
+    }
+
     pub async fn poll(&mut self) -> Result<Event, PollError> {
-        match self {
-            #[cfg(feature = "flowsdk")]
-            EventLoop::Flow(e) => e.poll().await,
-            EventLoop::V4(e, tls_reports_errors) => {
-                use rumqttc::{Event as E, Packet as P};
-                Ok(
-                    match e
-                        .poll()
-                        .await
-                        .map_err(|err| PollError::v4(err, e.mqtt_options.broker_address(), *tls_reports_errors))?
-                    {
-                        E::Incoming(P::ConnAck(c)) => Event::ConnAck {
-                            session_present: c.session_present,
-                            response_information: None,
-                        },
-                        E::Incoming(P::PubRel(p)) => Event::PubRel(p.pkid),
-                        E::Incoming(P::Publish(p)) => Event::Publish(Message {
-                            topic: p.topic,
-                            qos: p.qos as u8,
-                            retain: p.retain,
-                            dup: p.dup,
-                            pkid: p.pkid,
-                            payload: p.payload,
-                            properties: None,
-                            property_order: Vec::new(),
-                        }),
-                        E::Incoming(P::PubAck(_)) | E::Incoming(P::PubComp(_)) => Event::Acked { reason: None },
-                        E::Incoming(P::SubAck(s)) => Event::SubAck(
-                            s.return_codes
-                                .into_iter()
-                                .map(|c| match c {
-                                    p4::SubscribeReasonCode::Success(q) => Ok(q as u8),
-                                    p4::SubscribeReasonCode::Failure => Err(128),
-                                })
-                                .collect(),
-                        ),
-                        E::Outgoing(Outgoing::Publish(0)) => Event::SentQos0,
-                        E::Outgoing(Outgoing::Disconnect) => Event::Closed,
-                        _ => Event::Other,
-                    },
-                )
+        let result = self.next().await;
+        if result.is_err() {
+            self.stream = None;
+            self.connect_deadline = None;
+            self.new_publish_ids = Some(HashSet::new());
+            self.output = Bytes::new();
+            self.flushing = false;
+            self.events.clear();
+            while self.commands.try_recv().is_ok() {}
+            if let Some(input) = &mut self.wire_input {
+                *input = WireInput::default();
             }
-            EventLoop::V5 {
-                inner,
-                tls_reports_errors,
-                broker_closed,
-            } => {
-                use p5::Packet as P;
-                use rumqttc::v5::{ConnectionError, Event as E, StateError};
-                let event = loop {
-                    // rumqttc queues the received DISCONNECT (and any preceding packets)
-                    // before it returns ServerDisconnect. Deliver them before the close.
-                    if *broker_closed {
-                        if let Some(event) = inner.state.events.pop_front() {
-                            break event;
-                        }
-                        *broker_closed = false;
-                        return Err(PollError::Closed);
-                    }
-                    match inner.poll().await {
-                        Ok(event) => break event,
-                        Err(ConnectionError::MqttState(StateError::ServerDisconnect { .. })) => *broker_closed = true,
-                        Err(err) => {
-                            return Err(PollError::v5(err, inner.options.broker_address(), *tls_reports_errors))
-                        }
-                    }
-                };
-                Ok(match event {
-                    E::Incoming(P::ConnAck(c)) => Event::ConnAck {
-                        session_present: c.session_present,
-                        response_information: c.properties.and_then(|p| p.response_information),
-                    },
-                    E::Incoming(P::PubRel(p)) => Event::PubRel(p.pkid),
-                    E::Incoming(P::Publish(p)) => Event::Publish(Message {
-                        topic: String::from_utf8_lossy(&p.topic).into_owned(),
-                        qos: p.qos as u8,
-                        retain: p.retain,
-                        dup: p.dup,
-                        pkid: p.pkid,
-                        payload: p.payload,
-                        properties: p.properties,
-                        property_order: Vec::new(),
-                    }),
-                    E::Incoming(P::PubAck(a)) => Event::Acked {
-                        reason: publish_error!(PubAckReason, a.reason),
-                    },
-                    E::Incoming(P::PubRec(a)) => match publish_error!(PubRecReason, a.reason) {
-                        None => Event::Other, // A successful PUBREC still needs PUBCOMP.
-                        reason => Event::Acked { reason },
-                    },
-                    E::Incoming(P::PubComp(a)) => Event::Acked {
-                        reason: (a.reason == p5::PubCompReason::PacketIdentifierNotFound)
-                            .then(|| "Publish error: Packet Identifier not found".to_owned()),
-                    },
-                    E::Incoming(P::SubAck(s)) => Event::SubAck(s.return_codes.into_iter().map(suback_code).collect()),
-                    E::Incoming(P::Disconnect(d)) => Event::Disconnect {
-                        code: d.reason_code as u8,
-                        reason: crate::connection_error::disconnect_reason(d.reason_code),
-                    },
-                    E::Outgoing(Outgoing::Publish(0)) => Event::SentQos0,
-                    E::Outgoing(Outgoing::Disconnect) => Event::Closed,
-                    _ => Event::Other,
-                })
-            }
+            self.engine.handle_connection_lost();
+            self.engine.take_events();
         }
-    }
-}
-
-mod certificate {
-    use std::sync::Arc;
-    use tokio_rustls::rustls::{
-        self,
-        client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
-        pki_types::{CertificateDer, ServerName, UnixTime},
-        DigitallySignedStruct, SignatureScheme,
-    };
-
-    #[derive(Debug)]
-    pub struct Verifier {
-        trust: Option<Arc<rustls::client::WebPkiServerVerifier>>,
-        algorithms: rustls::crypto::WebPkiSupportedAlgorithms,
-    }
-
-    impl Verifier {
-        pub fn new(
-            insecure: bool,
-            roots: rustls::RootCertStore,
-            provider: Arc<rustls::crypto::CryptoProvider>,
-        ) -> Result<Self, String> {
-            let algorithms = provider.signature_verification_algorithms;
-            let trust = if insecure {
-                None
-            } else {
-                Some(
-                    rustls::client::WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider)
-                        .build()
-                        .map_err(|e| e.to_string())?,
-                )
-            };
-            Ok(Self { trust, algorithms })
-        }
-    }
-
-    impl ServerCertVerifier for Verifier {
-        fn verify_server_cert(
-            &self,
-            leaf: &CertificateDer<'_>,
-            chain: &[CertificateDer<'_>],
-            name: &ServerName<'_>,
-            ocsp: &[u8],
-            now: UnixTime,
-        ) -> Result<ServerCertVerified, rustls::Error> {
-            let Some(trust) = &self.trust else {
-                return Ok(ServerCertVerified::assertion());
-            };
-            trust.verify_server_cert(leaf, chain, name, ocsp, now).map_err(|err| {
-                if err != rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer) {
-                    return err;
-                }
-                // WebPKI reports all untrusted chains as UnknownIssuer. OpenSSL describes the
-                // chain supplied by the server. This classification only runs after rejection.
-                let reason = match chain.last() {
-                    None if self_issued(leaf) => "self-signed certificate",
-                    None => "unable to verify the first certificate",
-                    Some(root) if self_issued(root) => "self-signed certificate in certificate chain",
-                    Some(_) => "unable to get local issuer certificate",
-                };
-                rustls::CertificateError::Other(rustls::OtherError(Arc::new(std::io::Error::other(reason)))).into()
-            })
-        }
-        fn verify_tls12_signature(
-            &self,
-            m: &[u8],
-            c: &CertificateDer<'_>,
-            d: &DigitallySignedStruct,
-        ) -> Result<HandshakeSignatureValid, rustls::Error> {
-            rustls::crypto::verify_tls12_signature(m, c, d, &self.algorithms)
-        }
-        fn verify_tls13_signature(
-            &self,
-            m: &[u8],
-            c: &CertificateDer<'_>,
-            d: &DigitallySignedStruct,
-        ) -> Result<HandshakeSignatureValid, rustls::Error> {
-            rustls::crypto::verify_tls13_signature(m, c, d, &self.algorithms)
-        }
-        fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-            self.algorithms.supported_schemes()
-        }
-    }
-
-    /// In TBSCertificate, the issuer and subject distinguished names surround the validity field.
-    fn self_issued(cert: &[u8]) -> bool {
-        fn field<'a>(bytes: &mut &'a [u8]) -> Option<&'a [u8]> {
-            let length = *bytes.get(1)?;
-            let mut body = bytes.get(2..)?;
-            let len = if length & 0x80 == 0 {
-                usize::from(length)
-            } else {
-                let n = usize::from(length & 0x7f);
-                if n == 0 || n > std::mem::size_of::<usize>() {
-                    return None;
-                }
-                let size = body.get(..n)?.iter().fold(0usize, |sum, b| sum * 256 + usize::from(*b));
-                body = body.get(n..)?;
-                size
-            };
-            let value = body.get(..len)?;
-            *bytes = body.get(len..)?;
-            Some(value)
-        }
-        fn names(mut cert: &[u8]) -> Option<bool> {
-            let mut seq = field(&mut cert)?;
-            let mut tbs = field(&mut seq)?;
-            if tbs.first() == Some(&0xa0) {
-                field(&mut tbs)?;
-            } // explicit version
-            field(&mut tbs)?; // serial
-            field(&mut tbs)?; // signature algorithm
-            let issuer = field(&mut tbs)?;
-            field(&mut tbs)?; // validity
-            Some(issuer == field(&mut tbs)?)
-        }
-        names(cert) == Some(true)
+        result
     }
 }

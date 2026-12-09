@@ -59,9 +59,10 @@ pub fn encode(input: &[u8], format: Option<&str>) -> Result<Vec<u8>, String> {
         }
         Some("hex") => {
             let digits: Vec<_> = text().chars().filter(|c| !c.is_whitespace()).collect();
-            digits
-                .chunks_exact(2)
-                .map_while(|pair| Some((pair[0].to_digit(16)? * 16 + pair[1].to_digit(16)?) as u8))
+            let (pairs, _) = digits.as_chunks::<2>();
+            pairs
+                .iter()
+                .map_while(|[high, low]| Some((high.to_digit(16)? * 16 + low.to_digit(16)?) as u8))
                 .collect()
         }
         Some("json") => serde_json::to_vec(&json(input)?).unwrap(),

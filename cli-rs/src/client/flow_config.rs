@@ -1,4 +1,4 @@
-use super::{parse_key_values, tls_config, Conn, MAX_PACKET};
+use super::{tls, user_properties, Conn, MAX_PACKET};
 use crate::cli::{Common, Session};
 use crate::connection_error::PollError;
 use flowsdk::mqtt_client::MqttClientOptions;
@@ -23,7 +23,7 @@ impl Endpoint {
         // FlowSDK's Tokio TLS wrapper selects ring. Feed its MQTT engine a
         // stream using the CLI's aws-lc provider and certificate verifier.
         let tls = if conn.protocol == "mqtts" {
-            Some(TlsConnector::from(tls_config(common)?))
+            Some(TlsConnector::from(tls::config(common)?))
         } else {
             None
         };
@@ -48,21 +48,11 @@ impl Endpoint {
     }
 
     pub(super) fn io_error(&self, err: &io::Error) -> PollError {
-        PollError::io(err, (self.host.clone(), self.port), self.tls_reports_errors)
+        PollError::io(err, &self.host, self.port, self.tls_reports_errors)
     }
 }
 
-fn user_properties(values: &[String]) -> Result<Vec<Property>, String> {
-    Ok(parse_key_values(values)?
-        .into_iter()
-        .map(|(key, value)| Property::UserProperty(key, value))
-        .collect())
-}
-
 pub(super) fn options(common: &Common, session: &Session, conn: &Conn) -> Result<MqttClientOptions, String> {
-    // Validate these even when no WebSocket transport or will was selected,
-    // as the CLI also reports malformed key/value flags on a TCP connection.
-    parse_key_values(&common.ws_headers)?;
     let will_user_properties = user_properties(&common.will_user_properties)?;
     let keepalive = if conn.v5 {
         session.keepalive.max(5)

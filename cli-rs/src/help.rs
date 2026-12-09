@@ -184,7 +184,7 @@ pub fn render(cmd: &Command, path: &str, width: usize) -> String {
     let defaults = config::load();
     for opt in options.iter().filter(|o| supports(cmd, o)) {
         let mut desc = opt["description"].as_str().unwrap().to_owned();
-        if let Some(default) = default_value(opt, &defaults) {
+        if let Some(default) = default_value(opt, defaults) {
             write!(desc, " (default: {default})").unwrap();
         }
         row(&mut out, opt["flags"].as_str().unwrap(), &desc, pad, width);

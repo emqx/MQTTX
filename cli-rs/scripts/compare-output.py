@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 TOOL_HOME = os.environ["HOME"]
 NODE = [os.environ.get("NODE", "node"), "scripts/node-mqttx.js"]
-RUST = [os.environ.get("MQTTX_BINARY", "./target/release/mqttx")]
+RUST = ["./target/release/mqttx"]
 EDITIONS = [NODE, RUST]
 HOST = "127.0.0.1"
 BROKER = ["-h", HOST, "-p", sys.argv[1] if len(sys.argv) > 1 else "11883"]
@@ -387,7 +387,7 @@ def tls_connect_timeout():
             'process.binding("uv").UV_ETIMEDOUT, "connect", "127.0.0.1", 1).toString()')
     expected = subprocess.check_output([NODE[0], "--expose-internals", "-p", expr], text=True).strip()
     env = dict(os.environ, HOME=TOOL_HOME, MQTTX_TEST_TLS_TIMEOUT=expected)
-    result = subprocess.run(["cargo", "test", "--release", *sys.argv[2:], "connection_error::tests::tls_connect_timeout",
+    result = subprocess.run(["cargo", "test", "--release", "connection_error::tests::tls_connect_timeout",
                              "--", "--exact"], env=env, capture_output=True, timeout=120)
     if result.returncode or b"1 passed" not in result.stdout:
         raise ValueError((result.stdout + result.stderr).decode(errors="replace"))
@@ -431,7 +431,6 @@ def main(directory):
         ("user property", ["pub", *BROKER, "-up", "key:value"]),
         ("connect property", ["sub", *BROKER, "-Cup", "key: "]),
         ("will property", ["conn", *BROKER, "-Wup", ": value"]),
-        ("WebSocket headers", ["conn", *BROKER, "-wh", "A: B"]),
         ("variadic boolean", ["sub", *BROKER, "-nl", "maybe"]),
         ("retain handling", ["sub", *BROKER, "-rh", "5"]),
         ("format", ["pub", *BROKER, "-f", "xml"]),
@@ -455,6 +454,22 @@ def main(directory):
          "pub", "`--protobuf-path` for `mqttx pub`")
     case("Node-only command", node_only, ["simulate"], "simulate", "`mqttx simulate`")
     case("Node-only MQTT 3.1", node_only, ["conn", *BROKER, "-V", "3.1"], "conn", "MQTT 3.1")
+    for protocol in ["ws", "wss"]:
+        case(f"Node-only protocol {protocol}", node_only, ["conn", *BROKER, "-l", protocol],
+             "conn", f"`--protocol {protocol}`")
+    for flag, value in [("--ws-headers", "A: B"), ("-wh", "A: B"), ("--path", "/mqtt")]:
+        long = "--ws-headers" if flag == "-wh" else flag
+        case(f"Node-only option {flag}", node_only, ["conn", *BROKER, flag, value],
+             "conn", f"`{long}` for `mqttx conn`")
+    config = Path(directory) / ".mqttx-cli" / "config"
+    config.parent.mkdir(exist_ok=True)
+    for protocol in ["ws", "wss"]:
+        config.write_text(f"[mqtt]\nprotocol = {protocol}\n")
+        case(f"Node-only configured {protocol}", node_only, ["bench", "conn", *BROKER],
+             "bench conn", f"`--protocol {protocol}`")
+    case("CLI protocol overrides configured wss", compare,
+         ["pub", *BROKER, "-l", "mqtt", "-t", PREFIX + "/override", "-q", "1"], 0, b"Message published")
+    config.unlink()
     case("large retry limit", compare, ["pub", *BROKER, "-t", PREFIX + "/limit",
                                       "--maximum-reconnect-times", "4294967296"], 0, b"Message published")
     with fixture(mqtt_peer("close")) as addr:

@@ -1,5 +1,5 @@
 // MQTT.js forwards selected socket errors and treats a silent close or CONNACK timeout as a reconnect.
-use rumqttc::v5::mqttbytes::v5 as p5;
+use flowsdk::mqtt_client::{types::reason_code_to_string, MqttClientError};
 use std::{fmt, io};
 use tokio_rustls::rustls::{self, CertificateError};
 
@@ -42,85 +42,34 @@ impl PollError {
         Self::Error(format!("Error: {text}"))
     }
 
-    pub fn v4(
-        err: rumqttc::ConnectionError,
-        addr: (String, u16),
-        tls_reports_errors: bool,
-    ) -> Self {
-        use rumqttc::{ConnectionError as E, StateError as S};
-        match err {
-            E::ConnectionRefused(code) => {
-                Self::message(format!("Connection refused: {}", refusal_v4(code as u8)))
-            }
-            E::NetworkTimeout
-            | E::FlushTimeout
-            | E::MqttState(S::ConnectionAborted | S::AwaitPingResp) => Self::Closed,
-            E::Io(e)
-            | E::MqttState(S::Io(e) | S::Deserialization(rumqttc::mqttbytes::Error::Io(e))) => {
-                Self::io(&e, addr, tls_reports_errors)
-            }
-            E::Tls(e) => Self::tls(e, addr, tls_reports_errors),
-            e => Self::message(e),
-        }
-    }
-
-    pub fn v5(
-        err: rumqttc::v5::ConnectionError,
-        addr: (String, u16),
-        tls_reports_errors: bool,
-    ) -> Self {
-        use rumqttc::v5::{ConnectionError as E, StateError as S};
-        match err {
-            E::ConnectionRefused(code) => {
-                Self::message(format!("Connection refused: {}", refusal_v5(code)))
-            }
-            E::Timeout(_) | E::MqttState(S::ConnectionAborted | S::AwaitPingResp) => Self::Closed,
-            E::Io(e)
-            | E::MqttState(S::Io(e) | S::Deserialization(rumqttc::v5::mqttbytes::Error::Io(e))) => {
-                Self::io(&e, addr, tls_reports_errors)
-            }
-            E::Tls(e) => Self::tls(e, addr, tls_reports_errors),
-            e => Self::message(e),
-        }
-    }
-
-    fn tls(e: rumqttc::TlsError, addr: (String, u16), tls_reports_errors: bool) -> Self {
-        match e {
-            rumqttc::TlsError::Io(e) => Self::io(&e, addr, tls_reports_errors),
-            rumqttc::TlsError::TLS(e) => Self::certificate(&e),
-            e => Self::message(e),
-        }
-    }
-
-    #[cfg(feature = "flowsdk")]
     pub fn flow_refused(code: u8, v5: bool) -> Self {
         let reason = if v5 {
-            flowsdk::mqtt_client::types::reason_code_to_string(code)
+            reason_code_to_string(code)
         } else {
             refusal_v4(code)
         };
         Self::message(format!("Connection refused: {reason}"))
     }
 
-    #[cfg(feature = "flowsdk")]
-    pub fn flow(error: flowsdk::mqtt_client::MqttClientError, v5: bool) -> Self {
-        use flowsdk::mqtt_client::MqttClientError as E;
+    pub fn flow(error: MqttClientError, v5: bool) -> Self {
         match error {
-            E::ConnectionRefused { reason_code, .. } => Self::flow_refused(reason_code, v5),
-            E::ConnectionLost { .. } | E::OperationTimeout { .. } => Self::Closed,
+            MqttClientError::ConnectionRefused { reason_code, .. } => {
+                Self::flow_refused(reason_code, v5)
+            }
+            MqttClientError::ConnectionLost { .. } | MqttClientError::OperationTimeout { .. } => {
+                Self::Closed
+            }
             error => Self::message(error),
         }
     }
 
-    pub(crate) fn io(e: &io::Error, (host, port): (String, u16), tls_reports_errors: bool) -> Self {
+    pub(crate) fn io(e: &io::Error, host: &str, port: u16, tls_reports_errors: bool) -> Self {
         if let Some(tls) = e
             .get_ref()
             .and_then(|err| err.downcast_ref::<rustls::Error>())
         {
             return Self::certificate(tls);
         }
-        let url = host.parse::<http::Uri>().ok();
-        let host = url.as_ref().and_then(|url| url.host()).unwrap_or(&host);
         let socket = |detail: String| Self::Socket {
             message: format!("Error: {detail}"),
             // mqtt.js attaches both its TLS handler and its stream error handler.
@@ -210,67 +159,11 @@ fn refusal_v4(code: u8) -> &'static str {
     }
 }
 
-fn refusal_v5(code: p5::ConnectReturnCode) -> &'static str {
-    use p5::ConnectReturnCode::*;
+/// Node labels a successful DISCONNECT differently from other MQTT 5 responses.
+pub fn disconnect_reason(code: u8) -> &'static str {
     match code {
-        Success => "",
-        RefusedProtocolVersion | UnsupportedProtocolVersion => "Unsupported Protocol Version",
-        BadClientId | ClientIdentifierNotValid => "Client Identifier not valid",
-        ServerUnavailable | ServiceUnavailable => "Server unavailable",
-        UnspecifiedError => "Unspecified error",
-        MalformedPacket => "Malformed Packet",
-        ProtocolError => "Protocol Error",
-        ImplementationSpecificError => "Implementation specific error",
-        BadUserNamePassword => "Bad User Name or Password",
-        NotAuthorized => "Not authorized",
-        ServerBusy => "Server busy",
-        Banned => "Banned",
-        BadAuthenticationMethod => "Bad authentication method",
-        TopicNameInvalid => "Topic Name invalid",
-        PacketTooLarge => "Packet too large",
-        QuotaExceeded => "Quota exceeded",
-        PayloadFormatInvalid => "Payload format invalid",
-        RetainNotSupported => "Retain not supported",
-        QoSNotSupported => "QoS not supported",
-        UseAnotherServer => "Use another server",
-        ServerMoved => "Server moved",
-        ConnectionRateExceeded => "Connection rate exceeded",
-    }
-}
-
-/// Names shown by basicLog.disconnect and mqttErrorReason.ts in the Node edition.
-pub fn disconnect_reason(code: p5::DisconnectReasonCode) -> &'static str {
-    use p5::DisconnectReasonCode::*;
-    match code {
-        NormalDisconnection => "Normal disconnection",
-        DisconnectWithWillMessage => "Disconnect with Will Message",
-        UnspecifiedError => "Unspecified error",
-        MalformedPacket => "Malformed Packet",
-        ProtocolError => "Protocol Error",
-        ImplementationSpecificError => "Implementation specific error",
-        NotAuthorized => "Not authorized",
-        ServerBusy => "Server busy",
-        ServerShuttingDown => "Server shutting down",
-        KeepAliveTimeout => "Keep Alive timeout",
-        SessionTakenOver => "Session taken over",
-        TopicFilterInvalid => "Topic Filter invalid",
-        TopicNameInvalid => "Topic Name invalid",
-        ReceiveMaximumExceeded => "Receive Maximum exceeded",
-        TopicAliasInvalid => "Topic Alias invalid",
-        PacketTooLarge => "Packet too large",
-        MessageRateTooHigh => "Message rate too high",
-        QuotaExceeded => "Quota exceeded",
-        AdministrativeAction => "Administrative action",
-        PayloadFormatInvalid => "Payload format invalid",
-        RetainNotSupported => "Retain not supported",
-        QoSNotSupported => "QoS not supported",
-        UseAnotherServer => "Use another server",
-        ServerMoved => "Server moved",
-        SharedSubscriptionNotSupported => "Shared Subscriptions not supported",
-        ConnectionRateExceeded => "Connection rate exceeded",
-        MaximumConnectTime => "Maximum connect time",
-        SubscriptionIdentifiersNotSupported => "Subscription Identifiers not supported",
-        WildcardSubscriptionsNotSupported => "Wildcard Subscriptions not supported",
+        0 => "Normal disconnection",
+        _ => reason_code_to_string(code),
     }
 }
 
@@ -279,7 +172,6 @@ mod tests {
     use super::*;
     #[test]
     fn maps_socket_errors_and_silent_tcp_timeout() {
-        let addr = || ("127.0.0.1".into(), 1);
         for (kind, message) in [
             (
                 io::ErrorKind::ConnectionRefused,
@@ -288,23 +180,19 @@ mod tests {
             (io::ErrorKind::ConnectionReset, "Error: read ECONNRESET"),
         ] {
             assert_eq!(
-                PollError::io(&kind.into(), addr(), false).to_string(),
+                PollError::io(&kind.into(), "127.0.0.1", 1, false).to_string(),
                 message
             );
         }
         assert_eq!(
-            PollError::io(&io::ErrorKind::TimedOut.into(), addr(), false),
+            PollError::io(&io::ErrorKind::TimedOut.into(), "127.0.0.1", 1, false),
             PollError::Closed
         );
     }
 
     #[test]
     fn tls_connect_timeout() {
-        let actual = PollError::io(
-            &io::ErrorKind::TimedOut.into(),
-            ("127.0.0.1".into(), 1),
-            true,
-        );
+        let actual = PollError::io(&io::ErrorKind::TimedOut.into(), "127.0.0.1", 1, true);
         let expected = std::env::var("MQTTX_TEST_TLS_TIMEOUT")
             .unwrap_or_else(|_| "Error: connect ETIMEDOUT 127.0.0.1:1".into());
         assert_eq!(actual.to_string(), expected);
@@ -313,12 +201,12 @@ mod tests {
     #[test]
     fn connack_reasons_use_each_protocols_spelling() {
         assert_eq!(
-            refusal_v4(rumqttc::ConnectReturnCode::BadUserNamePassword as u8),
-            "Bad username or password"
+            PollError::flow_refused(4, false).to_string(),
+            "Error: Connection refused: Bad username or password"
         );
         assert_eq!(
-            refusal_v5(p5::ConnectReturnCode::BadUserNamePassword),
-            "Bad User Name or Password"
+            PollError::flow_refused(0x86, true).to_string(),
+            "Error: Connection refused: Bad User Name or Password"
         );
     }
 

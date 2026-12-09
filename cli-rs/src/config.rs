@@ -10,7 +10,12 @@ pub struct Defaults {
     pub password: Option<String>,
 }
 
-pub fn load() -> Defaults {
+pub fn load() -> &'static Defaults {
+    static DEFAULTS: std::sync::LazyLock<Defaults> = std::sync::LazyLock::new(read);
+    &DEFAULTS
+}
+
+fn read() -> Defaults {
     let mut d = Defaults {
         host: "localhost".into(),
         port: 1883,
@@ -50,14 +55,14 @@ pub fn load() -> Defaults {
 /// Fills options the user did not pass from the config file.
 pub fn apply(common: &mut Common) {
     let d = load();
-    common.hostname.get_or_insert(d.host);
+    common.hostname.get_or_insert_with(|| d.host.clone());
     common.port.get_or_insert(d.port);
-    common.protocol.get_or_insert(d.protocol);
+    common.protocol.get_or_insert_with(|| d.protocol.clone());
     common.maximum_reconnect_times.get_or_insert(f64::from(d.max_reconnect_times));
     if common.username.is_none() {
-        common.username = d.username;
+        common.username.clone_from(&d.username);
     }
     if common.password.is_none() {
-        common.password = d.password;
+        common.password.clone_from(&d.password);
     }
 }
