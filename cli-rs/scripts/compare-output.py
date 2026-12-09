@@ -31,6 +31,17 @@ PREFIX = f"cli-rs/compare/{os.getpid()}"
 passed = failed = 0
 
 
+def require_node_version():
+    package = json.loads(Path("../cli/package.json").read_text(encoding="utf-8"))
+    major = package["engines"]["node"].split(".", 1)[0]
+    try:
+        version = subprocess.check_output([NODE[0], "--version"], text=True, stderr=subprocess.DEVNULL).strip()
+    except (OSError, subprocess.CalledProcessError):
+        version = "unavailable"
+    if version.split(".", 1)[0] != f"v{major}":
+        sys.exit(f"Output comparison requires Node {major} (found {version}). Run with NODE=/path/to/node{major}")
+
+
 def normalized(data):
     data = re.sub(rb"(received_at: )\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", rb"\1<time>", data)
     return re.sub(rb'(default:\s+")mqttx_[0-9a-f]{8}(?=")', rb"\1mqttx_<id>", data)
@@ -526,6 +537,8 @@ def main(directory):
 
 
 if __name__ == "__main__":
+    os.chdir(Path(__file__).resolve().parents[1])
+    require_node_version()
     with tempfile.TemporaryDirectory(prefix="mqttx-compare-") as directory:
         os.environ["HOME"] = directory
         main(directory)
