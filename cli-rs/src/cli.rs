@@ -6,6 +6,7 @@ use clap::{ArgAction, Args, Parser, Subcommand};
 #[command(
     name = "mqttx",
     about = "MQTTX Command Line Tools (Rust edition)",
+    args_override_self = true,
     disable_help_flag = true,
     disable_version_flag = true,
     disable_help_subcommand = true
@@ -80,7 +81,7 @@ pub struct Common {
     #[arg(long = "reconnect-period", value_name = "MILLISECONDS", default_value_t = 1000, help = "interval between two reconnections, disable auto reconnect by setting to 0")]
     pub reconnect_period: u64,
     #[arg(long = "maximum-reconnect-times", value_name = "NUMBER", help = "the maximum reconnect times")]
-    pub maximum_reconnect_times: Option<u32>,
+    pub maximum_reconnect_times: Option<f64>,
     #[arg(long = "session-expiry-interval", value_name = "SECONDS", help = "the session expiry interval in seconds")]
     pub session_expiry_interval: Option<u32>,
     #[arg(long = "receive-maximum", visible_alias = "rcv-max", value_name = "NUMBER", help = "the receive maximum value")]

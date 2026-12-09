@@ -1,5 +1,6 @@
 // One client type over rumqttc's MQTT 3.1.1 (v4) and MQTT 5.0 (v5) modules.
 use crate::cli::{Common, Session};
+use crate::connection_error::PollError;
 use bytes::Bytes;
 use rumqttc::v5::mqttbytes::v5 as p5;
 use rumqttc::v5::mqttbytes::QoS as QoS5;
@@ -25,8 +26,12 @@ pub enum Client {
 }
 
 pub enum EventLoop {
-    V4(rumqttc::EventLoop),
-    V5(rumqttc::v5::EventLoop),
+    V4(rumqttc::EventLoop, bool),
+    V5 {
+        inner: rumqttc::v5::EventLoop,
+        tls_reports_errors: bool,
+        broker_closed: bool,
+    },
 }
 
 #[derive(Debug)]
@@ -42,14 +47,23 @@ pub struct Message {
 
 #[derive(Debug)]
 pub enum Event {
-    ConnAck { response_information: Option<String> },
+    ConnAck {
+        session_present: bool,
+        response_information: Option<String>,
+    },
     Publish(Message),
+    PubRel(u16),
     /// The broker acknowledged a QoS 1 or QoS 2 publish (PUBACK or PUBCOMP).
-    Acked { reason: Option<String> },
+    Acked {
+        reason: Option<String>,
+    },
     /// A QoS 0 publish was written to the socket.
     SentQos0,
-    SubAck(Vec<Result<u8, String>>),
-    Disconnect { code: u8, reason: String },
+    SubAck(Vec<Result<u8, u8>>),
+    Disconnect {
+        code: u8,
+        reason: &'static str,
+    },
     /// Our DISCONNECT was sent.
     Closed,
     Other,
@@ -87,13 +101,20 @@ fn qos5(q: u8) -> QoS5 {
 }
 
 /// Parses "key: value" user properties like the Node edition.
+pub fn key_value(s: &str) -> Result<(&str, &str), String> {
+    let mut fields = s.split(": ");
+    match (fields.next(), fields.next()) {
+        (Some(key), Some(value)) if !key.is_empty() && !value.is_empty() => Ok((key, value)),
+        _ => Err(format!(
+            "Invalid key-value pair: \"{s}\". Expected format is \"key: value\"."
+        )),
+    }
+}
+
 pub fn parse_key_values(items: &[String]) -> Result<Vec<(String, String)>, String> {
     items
         .iter()
-        .map(|s| match s.split_once(':') {
-            Some((k, v)) => Ok((k.trim().to_string(), v.trim().to_string())),
-            None => Err(format!("Invalid key-value pair: \"{s}\"")),
-        })
+        .map(|s| key_value(s).map(|(k, v)| (k.into(), v.into())))
         .collect()
 }
 
@@ -101,12 +122,14 @@ fn read(path: &str) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|e| format!("{path}: {e}"))
 }
 
-fn tls(common: &Common, host: &str) -> Result<TlsConfiguration, String> {
+fn tls(common: &Common) -> Result<TlsConfiguration, String> {
     use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
     let mut roots = rustls::RootCertStore::empty();
     if let Some(ca) = &common.ca {
         for cert in CertificateDer::pem_slice_iter(&read(ca)?) {
-            roots.add(cert.map_err(|e| format!("{ca}: {e}"))?).map_err(|e| e.to_string())?;
+            roots
+                .add(cert.map_err(|e| format!("{ca}: {e}"))?)
+                .map_err(|e| e.to_string())?;
         }
     } else if !common.insecure {
         // Reading the OS trust store costs ~70 ms on macOS; skip it when nothing is verified.
@@ -115,10 +138,16 @@ fn tls(common: &Common, host: &str) -> Result<TlsConfiguration, String> {
         }
     }
     // Pick the provider explicitly: both aws-lc-rs and ring end up in the dependency tree.
-    let builder = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let builder = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
-        .map_err(|e| e.to_string())?
-        .with_root_certificates(roots);
+        .map_err(|e| e.to_string())?;
+    let builder = if roots.is_empty() && !common.insecure {
+        builder.with_root_certificates(roots)
+    } else {
+        let verifier = certificate::Verifier::new(common.insecure, roots, provider)?;
+        builder.dangerous().with_custom_certificate_verifier(Arc::new(verifier))
+    };
     let mut config = match (&common.cert, &common.key) {
         (Some(cert), Some(key)) => {
             let certs = CertificateDer::pem_slice_iter(&read(cert)?)
@@ -129,20 +158,16 @@ fn tls(common: &Common, host: &str) -> Result<TlsConfiguration, String> {
         }
         _ => builder.with_no_client_auth(),
     };
-    if common.insecure {
-        config.dangerous().set_certificate_verifier(Arc::new(insecure::NoVerify::new()));
-    }
     config.alpn_protocols = common.alpn.iter().map(|p| p.as_bytes().to_vec()).collect();
-    let _ = host;
     Ok(TlsConfiguration::Rustls(Arc::new(config)))
 }
 
 pub fn transport(common: &Common, conn: &Conn) -> Result<(Transport, String), String> {
     let ws_url = |scheme: &str| format!("{scheme}://{}:{}{}", conn.host, conn.port, common.path);
     Ok(match conn.protocol.as_str() {
-        "mqtts" => (Transport::Tls(tls(common, &conn.host)?), conn.host.clone()),
+        "mqtts" => (Transport::Tls(tls(common)?), conn.host.clone()),
         "ws" => (Transport::Ws, ws_url("ws")),
-        "wss" => (Transport::Wss(tls(common, &conn.host)?), ws_url("wss")),
+        "wss" => (Transport::Wss(tls(common)?), ws_url("wss")),
         _ => (Transport::Tcp, conn.host.clone()),
     })
 }
@@ -150,9 +175,11 @@ pub fn transport(common: &Common, conn: &Conn) -> Result<(Transport, String), St
 /// Creates the client. Nothing is sent until the event loop is polled.
 pub fn create(common: &Common, session: &Session, conn: &Conn) -> Result<(Client, EventLoop), String> {
     let (transport, addr) = transport(common, conn)?;
+    // MQTT.js only adds its extra TLS error listener for mqtts with verification enabled.
+    let tls_reports_errors = conn.protocol == "mqtts" && !common.insecure;
     let headers = parse_key_values(&common.ws_headers)?;
     let will_props = parse_key_values(&common.will_user_properties)?;
-    let keepalive = Duration::from_secs(session.keepalive.max(1) as u64);
+    let keepalive = Duration::from_secs(u64::from(session.keepalive));
     let will = common.will_topic.as_ref().map(|t| {
         let msg = common.will_message.clone().unwrap_or_default();
         (t.clone(), msg, common.will_qos.unwrap_or(0), common.will_retain)
@@ -161,7 +188,8 @@ pub fn create(common: &Common, session: &Session, conn: &Conn) -> Result<(Client
     if conn.v5 {
         let mut o = rumqttc::v5::MqttOptions::new(conn.client_id.clone(), addr, conn.port);
         o.set_transport(transport)
-            .set_keep_alive(keepalive)
+            // rumqttc 0.25 v5 rejects shorter durations, including zero.
+            .set_keep_alive(keepalive.max(Duration::from_secs(5)))
             .set_clean_start(common.clean)
             // mqtt.js waits 30 s for CONNACK; rumqttc's default is 5 s.
             .set_connection_timeout(30)
@@ -203,7 +231,14 @@ pub fn create(common: &Common, session: &Session, conn: &Conn) -> Result<(Client
             });
         }
         let (c, e) = rumqttc::v5::AsyncClient::new(o, 64);
-        Ok((Client::V5(c), EventLoop::V5(e)))
+        Ok((
+            Client::V5(c),
+            EventLoop::V5 {
+                inner: e,
+                tls_reports_errors,
+                broker_closed: false,
+            },
+        ))
     } else {
         let mut o = rumqttc::MqttOptions::new(conn.client_id.clone(), addr, conn.port);
         o.set_transport(transport)
@@ -235,16 +270,22 @@ pub fn create(common: &Common, session: &Session, conn: &Conn) -> Result<(Client
         let mut network = rumqttc::NetworkOptions::new();
         network.set_connection_timeout(30);
         e.set_network_options(network);
-        Ok((Client::V4(c), EventLoop::V4(e)))
+        Ok((Client::V4(c), EventLoop::V4(e, tls_reports_errors)))
     }
 }
 
 impl Client {
     pub async fn publish(&self, topic: &str, payload: Bytes, o: &PublishOptions) -> Result<(), String> {
         match self {
-            Client::V4(c) => c.publish_bytes(topic, qos4(o.qos), o.retain, payload).await.map_err(|e| e.to_string()),
+            Client::V4(c) => c
+                .publish_bytes(topic, qos4(o.qos), o.retain, payload)
+                .await
+                .map_err(|e| e.to_string()),
             Client::V5(c) => match &o.properties {
-                Some(p) => c.publish_bytes_with_properties(topic, qos5(o.qos), o.retain, payload, p.clone()).await,
+                Some(p) => {
+                    c.publish_bytes_with_properties(topic, qos5(o.qos), o.retain, payload, p.clone())
+                        .await
+                }
                 None => c.publish_bytes(topic, qos5(o.qos), o.retain, payload).await,
             }
             .map_err(|e| e.to_string()),
@@ -258,7 +299,10 @@ impl Client {
     ) -> Result<(), String> {
         match self {
             Client::V4(c) => c
-                .subscribe_many(subs.iter().map(|s| p4::SubscribeFilter::new(s.topic.clone(), qos4(s.qos))))
+                .subscribe_many(
+                    subs.iter()
+                        .map(|s| p4::SubscribeFilter::new(s.topic.clone(), qos4(s.qos))),
+                )
                 .await
                 .map_err(|e| e.to_string()),
             Client::V5(c) => {
@@ -293,45 +337,114 @@ impl Client {
     }
 }
 
+fn suback_code(code: p5::SubscribeReasonCode) -> Result<u8, u8> {
+    use p5::SubscribeReasonCode::*;
+    Err(match code {
+        Success(qos) => return Ok(qos as u8),
+        Failure | Unspecified => 128,
+        ImplementationSpecific => 131,
+        NotAuthorized => 135,
+        TopicFilterInvalid => 143,
+        PkidInUse => 145,
+        QuotaExceeded => 151,
+        SharedSubscriptionsNotSupported => 158,
+        SubscriptionIdNotSupported => 161,
+        WildcardSubscriptionsNotSupported => 162,
+    })
+}
+
+// rumqttc defines separate enums with identical variants for PUBACK and PUBREC.
+// Their Rust discriminants are not the MQTT reason codes.
+macro_rules! publish_error {
+    ($ty:ident, $reason:expr) => {{
+        use p5::$ty::*;
+        match $reason {
+            Success | NoMatchingSubscribers => None,
+            UnspecifiedError => Some("Unspecified error"),
+            ImplementationSpecificError => Some("Implementation specific error"),
+            NotAuthorized => Some("Not authorized"),
+            TopicNameInvalid => Some("Topic Name invalid"),
+            PacketIdentifierInUse => Some("Packet identifier in use"),
+            QuotaExceeded => Some("Quota exceeded"),
+            PayloadFormatInvalid => Some("Payload format invalid"),
+        }
+        .map(|description| format!("Publish error: {description}"))
+    }};
+}
+
 impl EventLoop {
     /// Next event. An error means the connection is down; polling again reconnects.
-    pub async fn poll(&mut self) -> Result<Event, String> {
+    pub async fn poll(&mut self) -> Result<Event, PollError> {
         match self {
-            EventLoop::V4(e) => {
+            EventLoop::V4(e, tls_reports_errors) => {
                 use rumqttc::{Event as E, Packet as P};
-                Ok(match e.poll().await.map_err(|e| e.to_string())? {
-                    E::Incoming(P::ConnAck(_)) => Event::ConnAck { response_information: None },
-                    E::Incoming(P::Publish(p)) => Event::Publish(Message {
-                        topic: p.topic,
-                        qos: p.qos as u8,
-                        retain: p.retain,
-                        dup: p.dup,
-                        pkid: p.pkid,
-                        payload: p.payload,
-                        properties: None,
-                    }),
-                    E::Incoming(P::PubAck(_)) | E::Incoming(P::PubComp(_)) => Event::Acked { reason: None },
-                    E::Incoming(P::SubAck(s)) => Event::SubAck(
-                        s.return_codes
-                            .into_iter()
-                            .map(|c| match c {
-                                p4::SubscribeReasonCode::Success(q) => Ok(q as u8),
-                                p4::SubscribeReasonCode::Failure => Err("Failure".into()),
-                            })
-                            .collect(),
-                    ),
-                    E::Outgoing(Outgoing::Publish(0)) => Event::SentQos0,
-                    E::Outgoing(Outgoing::Disconnect) => Event::Closed,
-                    _ => Event::Other,
-                })
+                Ok(
+                    match e
+                        .poll()
+                        .await
+                        .map_err(|err| PollError::v4(err, e.mqtt_options.broker_address(), *tls_reports_errors))?
+                    {
+                        E::Incoming(P::ConnAck(c)) => Event::ConnAck {
+                            session_present: c.session_present,
+                            response_information: None,
+                        },
+                        E::Incoming(P::PubRel(p)) => Event::PubRel(p.pkid),
+                        E::Incoming(P::Publish(p)) => Event::Publish(Message {
+                            topic: p.topic,
+                            qos: p.qos as u8,
+                            retain: p.retain,
+                            dup: p.dup,
+                            pkid: p.pkid,
+                            payload: p.payload,
+                            properties: None,
+                        }),
+                        E::Incoming(P::PubAck(_)) | E::Incoming(P::PubComp(_)) => Event::Acked { reason: None },
+                        E::Incoming(P::SubAck(s)) => Event::SubAck(
+                            s.return_codes
+                                .into_iter()
+                                .map(|c| match c {
+                                    p4::SubscribeReasonCode::Success(q) => Ok(q as u8),
+                                    p4::SubscribeReasonCode::Failure => Err(128),
+                                })
+                                .collect(),
+                        ),
+                        E::Outgoing(Outgoing::Publish(0)) => Event::SentQos0,
+                        E::Outgoing(Outgoing::Disconnect) => Event::Closed,
+                        _ => Event::Other,
+                    },
+                )
             }
-            EventLoop::V5(e) => {
-                use rumqttc::v5::Event as E;
+            EventLoop::V5 {
+                inner,
+                tls_reports_errors,
+                broker_closed,
+            } => {
                 use p5::Packet as P;
-                Ok(match e.poll().await.map_err(|e| e.to_string())? {
+                use rumqttc::v5::{ConnectionError, Event as E, StateError};
+                let event = loop {
+                    // rumqttc queues the received DISCONNECT (and any preceding packets)
+                    // before it returns ServerDisconnect. Deliver them before the close.
+                    if *broker_closed {
+                        if let Some(event) = inner.state.events.pop_front() {
+                            break event;
+                        }
+                        *broker_closed = false;
+                        return Err(PollError::Closed);
+                    }
+                    match inner.poll().await {
+                        Ok(event) => break event,
+                        Err(ConnectionError::MqttState(StateError::ServerDisconnect { .. })) => *broker_closed = true,
+                        Err(err) => {
+                            return Err(PollError::v5(err, inner.options.broker_address(), *tls_reports_errors))
+                        }
+                    }
+                };
+                Ok(match event {
                     E::Incoming(P::ConnAck(c)) => Event::ConnAck {
+                        session_present: c.session_present,
                         response_information: c.properties.and_then(|p| p.response_information),
                     },
+                    E::Incoming(P::PubRel(p)) => Event::PubRel(p.pkid),
                     E::Incoming(P::Publish(p)) => Event::Publish(Message {
                         topic: String::from_utf8_lossy(&p.topic).into_owned(),
                         qos: p.qos as u8,
@@ -342,21 +455,20 @@ impl EventLoop {
                         properties: p.properties,
                     }),
                     E::Incoming(P::PubAck(a)) => Event::Acked {
-                        reason: (a.reason as u8 >= 0x80).then(|| format!("{:?}", a.reason)),
+                        reason: publish_error!(PubAckReason, a.reason),
                     },
-                    E::Incoming(P::PubComp(_)) => Event::Acked { reason: None },
-                    E::Incoming(P::SubAck(s)) => Event::SubAck(
-                        s.return_codes
-                            .into_iter()
-                            .map(|c| match c {
-                                p5::SubscribeReasonCode::Success(q) => Ok(q as u8),
-                                other => Err(format!("{other:?}")),
-                            })
-                            .collect(),
-                    ),
+                    E::Incoming(P::PubRec(a)) => match publish_error!(PubRecReason, a.reason) {
+                        None => Event::Other, // A successful PUBREC still needs PUBCOMP.
+                        reason => Event::Acked { reason },
+                    },
+                    E::Incoming(P::PubComp(a)) => Event::Acked {
+                        reason: (a.reason == p5::PubCompReason::PacketIdentifierNotFound)
+                            .then(|| "Publish error: Packet Identifier not found".to_owned()),
+                    },
+                    E::Incoming(P::SubAck(s)) => Event::SubAck(s.return_codes.into_iter().map(suback_code).collect()),
                     E::Incoming(P::Disconnect(d)) => Event::Disconnect {
                         code: d.reason_code as u8,
-                        reason: format!("{:?}", d.reason_code),
+                        reason: crate::connection_error::disconnect_reason(d.reason_code),
                     },
                     E::Outgoing(Outgoing::Publish(0)) => Event::SentQos0,
                     E::Outgoing(Outgoing::Disconnect) => Event::Closed,
@@ -367,7 +479,8 @@ impl EventLoop {
     }
 }
 
-mod insecure {
+mod certificate {
+    use std::sync::Arc;
     use tokio_rustls::rustls::{
         self,
         client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
@@ -375,26 +488,58 @@ mod insecure {
         DigitallySignedStruct, SignatureScheme,
     };
 
-    /// `--insecure`: accept any server certificate.
     #[derive(Debug)]
-    pub struct NoVerify(rustls::crypto::WebPkiSupportedAlgorithms);
+    pub struct Verifier {
+        trust: Option<Arc<rustls::client::WebPkiServerVerifier>>,
+        algorithms: rustls::crypto::WebPkiSupportedAlgorithms,
+    }
 
-    impl NoVerify {
-        pub fn new() -> Self {
-            NoVerify(rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms)
+    impl Verifier {
+        pub fn new(
+            insecure: bool,
+            roots: rustls::RootCertStore,
+            provider: Arc<rustls::crypto::CryptoProvider>,
+        ) -> Result<Self, String> {
+            let algorithms = provider.signature_verification_algorithms;
+            let trust = if insecure {
+                None
+            } else {
+                Some(
+                    rustls::client::WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider)
+                        .build()
+                        .map_err(|e| e.to_string())?,
+                )
+            };
+            Ok(Self { trust, algorithms })
         }
     }
 
-    impl ServerCertVerifier for NoVerify {
+    impl ServerCertVerifier for Verifier {
         fn verify_server_cert(
             &self,
-            _: &CertificateDer<'_>,
-            _: &[CertificateDer<'_>],
-            _: &ServerName<'_>,
-            _: &[u8],
-            _: UnixTime,
+            leaf: &CertificateDer<'_>,
+            chain: &[CertificateDer<'_>],
+            name: &ServerName<'_>,
+            ocsp: &[u8],
+            now: UnixTime,
         ) -> Result<ServerCertVerified, rustls::Error> {
-            Ok(ServerCertVerified::assertion())
+            let Some(trust) = &self.trust else {
+                return Ok(ServerCertVerified::assertion());
+            };
+            trust.verify_server_cert(leaf, chain, name, ocsp, now).map_err(|err| {
+                if err != rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer) {
+                    return err;
+                }
+                // WebPKI reports all untrusted chains as UnknownIssuer. OpenSSL describes the
+                // chain supplied by the server. This classification only runs after rejection.
+                let reason = match chain.last() {
+                    None if self_issued(leaf) => "self-signed certificate",
+                    None => "unable to verify the first certificate",
+                    Some(root) if self_issued(root) => "self-signed certificate in certificate chain",
+                    Some(_) => "unable to get local issuer certificate",
+                };
+                rustls::CertificateError::Other(rustls::OtherError(Arc::new(std::io::Error::other(reason)))).into()
+            })
         }
         fn verify_tls12_signature(
             &self,
@@ -402,7 +547,7 @@ mod insecure {
             c: &CertificateDer<'_>,
             d: &DigitallySignedStruct,
         ) -> Result<HandshakeSignatureValid, rustls::Error> {
-            rustls::crypto::verify_tls12_signature(m, c, d, &self.0)
+            rustls::crypto::verify_tls12_signature(m, c, d, &self.algorithms)
         }
         fn verify_tls13_signature(
             &self,
@@ -410,10 +555,45 @@ mod insecure {
             c: &CertificateDer<'_>,
             d: &DigitallySignedStruct,
         ) -> Result<HandshakeSignatureValid, rustls::Error> {
-            rustls::crypto::verify_tls13_signature(m, c, d, &self.0)
+            rustls::crypto::verify_tls13_signature(m, c, d, &self.algorithms)
         }
         fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-            self.0.supported_schemes()
+            self.algorithms.supported_schemes()
         }
+    }
+
+    /// In TBSCertificate, the issuer and subject distinguished names surround the validity field.
+    fn self_issued(cert: &[u8]) -> bool {
+        fn field<'a>(bytes: &mut &'a [u8]) -> Option<&'a [u8]> {
+            let length = *bytes.get(1)?;
+            let mut body = bytes.get(2..)?;
+            let len = if length & 0x80 == 0 {
+                usize::from(length)
+            } else {
+                let n = usize::from(length & 0x7f);
+                if n == 0 || n > std::mem::size_of::<usize>() {
+                    return None;
+                }
+                let size = body.get(..n)?.iter().fold(0usize, |sum, b| sum * 256 + usize::from(*b));
+                body = body.get(n..)?;
+                size
+            };
+            let value = body.get(..len)?;
+            *bytes = body.get(len..)?;
+            Some(value)
+        }
+        fn names(mut cert: &[u8]) -> Option<bool> {
+            let mut seq = field(&mut cert)?;
+            let mut tbs = field(&mut seq)?;
+            if tbs.first() == Some(&0xa0) {
+                field(&mut tbs)?;
+            } // explicit version
+            field(&mut tbs)?; // serial
+            field(&mut tbs)?; // signature algorithm
+            let issuer = field(&mut tbs)?;
+            field(&mut tbs)?; // validity
+            Some(issuer == field(&mut tbs)?)
+        }
+        names(cert) == Some(true)
     }
 }

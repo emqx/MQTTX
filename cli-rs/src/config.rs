@@ -53,7 +53,7 @@ pub fn apply(common: &mut Common) {
     common.hostname.get_or_insert(d.host);
     common.port.get_or_insert(d.port);
     common.protocol.get_or_insert(d.protocol);
-    common.maximum_reconnect_times.get_or_insert(d.max_reconnect_times);
+    common.maximum_reconnect_times.get_or_insert(f64::from(d.max_reconnect_times));
     if common.username.is_none() {
         common.username = d.username;
     }
