@@ -2,7 +2,6 @@ import type * as Protobuf from 'protobufjs'
 import logWrapper from './logWrapper'
 import { transformPBJSError } from './protobufErrors'
 
-// A failed require leaves this unset so the original loader error can propagate.
 let protobuf: typeof Protobuf
 const schemaCache = new Map<string, Protobuf.Root>()
 
@@ -34,7 +33,6 @@ export const serializeProtobufToBuffer = (
     const serializedMessage = Message.encode(data).finish()
     bufferMessage = Buffer.from(serializedMessage)
   } catch (error: unknown) {
-    if (!protobuf) throw error
     logWrapper.fail(`Message serialization error: ${(error as Error).message.split('\n')[0]}`)
     process.exit(1)
   }
@@ -60,7 +58,6 @@ export const deserializeBufferToProtobuf = (
     }
     return JSON.stringify(MessageData.toJSON())
   } catch (error: unknown) {
-    if (!protobuf) throw error
     let err = transformPBJSError(error as Error)
     logWrapper.fail(err.message.split('\n')[0])
     process.exit(1)
