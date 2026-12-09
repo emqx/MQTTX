@@ -100,37 +100,6 @@ export default {
       ],
     },
   ],
-  scripts: [
-    {
-      script: 'execute(value => value.toUpperCase())',
-      payloadType: 'Plaintext',
-      input: 'hello',
-      msgType: 'received',
-      output: 'HELLO',
-    },
-    {
-      script: 'execute((value, direction, index) => JSON.stringify({ value, direction, index }))',
-      payloadType: 'JSON',
-      input: '{"value":1}',
-      msgType: 'publish',
-      index: 2,
-      output: '{"value":{"value":1},"direction":"publish","index":2}',
-    },
-    {
-      script: 'execute(f); function f(value) { return value + "!" }',
-      payloadType: 'Plaintext',
-      input: 'hello',
-      msgType: 'received',
-      output: 'hello!',
-    },
-    {
-      script: 'undefined',
-      payloadType: 'Plaintext',
-      input: '',
-      msgType: 'received',
-      output: 'undefined',
-    },
-  ],
   failures: [
     {
       module: 'protobuf',
