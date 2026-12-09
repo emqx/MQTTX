@@ -5,8 +5,8 @@
     :style="{ height: `${height}px`, marginTop: `${marginTop}px` }"
   >
     <span v-show="showBeforeLoadingIcon" class="loading-icon"><i class="el-icon-loading"></i></span>
-    <div v-if="showMessages.length" class="scroller">
-      <template v-for="item in showMessages">
+    <div v-if="messages.length" class="scroller">
+      <template v-for="item in messages">
         <MsgLeftItem
           v-if="!item.out"
           ref="receivedItems"
@@ -64,10 +64,6 @@ export default class MessageList extends Vue {
   }
   private isScrolling = false
   private timeout: undefined | number = undefined
-
-  get showMessages(): MessageModel[] {
-    return this.messages
-  }
 
   @Watch('searchParams', { deep: true })
   private async handleSearchParamsChanged() {

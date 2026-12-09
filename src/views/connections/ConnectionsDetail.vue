@@ -1661,25 +1661,14 @@ export default class ConnectionsDetail extends Vue {
 
   // Push messages to the list
   private batchUpdateMsgs(incomingMsgs: MessageModel[]) {
-    let _messages = this.recordMsgs.list.slice()
-    for (const msg of incomingMsgs) {
-      const isActiveTopicMessages = matchTopicMethod(this.activeTopic, msg.topic)
-      const isActiveMsgType = this.isMessageTypeActive(msg)
-      if (isActiveMsgType && (!this.activeTopic || isActiveTopicMessages)) {
-        if (this.searchParams.topic !== '' || this.searchParams.payload !== '') {
-          const isMatch = this.searchMessage(msg)
-          if (isMatch) {
-            _messages.push(Object.freeze({ ...msg }))
-          }
-        } else {
-          _messages.push(Object.freeze({ ...msg }))
-        }
+    const matching = incomingMsgs.filter((msg) => {
+      if (!this.isMessageTypeActive(msg) || (this.activeTopic && !matchTopicMethod(this.activeTopic, msg.topic))) {
+        return false
       }
-    }
-    if (_messages.length > MAX_MESSAGES_COUNT) {
-      _messages = _messages.slice(_messages.length - MAX_MESSAGES_COUNT)
-    }
-    this.recordMsgs.list = _messages
+      return (this.searchParams.topic === '' && this.searchParams.payload === '') || this.searchMessage(msg)
+    })
+    const appended = matching.slice(-MAX_MESSAGES_COUNT).map((msg) => Object.freeze({ ...msg }))
+    this.recordMsgs.list = this.recordMsgs.list.concat(appended).slice(-MAX_MESSAGES_COUNT)
   }
 
   // Render message
