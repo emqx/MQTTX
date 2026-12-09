@@ -130,16 +130,9 @@ export default class Connections extends Vue {
       }
       const { connectionService } = useServices()
       const tree = await this.refreshConnectionList(firstLoad)
-      const pending = [...tree]
-      let hasConnections = false
-      while (pending.length) {
-        const node = pending.pop()!
-        if (node.isCollection) pending.push(...(node.children || []))
-        else {
-          hasConnections = true
-          break
-        }
-      }
+      const hasConnection = (nodes: ConnectionModelTree[]): boolean =>
+        nodes.some((node) => !node.isCollection || hasConnection(node.children || []))
+      const hasConnections = hasConnection(tree)
       this.isLoadingData = false
       if (hasConnections && shouldLoadLatest) {
         const latestId = await connectionService.getLeatestId()

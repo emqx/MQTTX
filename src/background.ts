@@ -269,6 +269,7 @@ async function initializeDatabase() {
 }
 
 async function createWindow() {
+  const getBackgroundColor = () => (theme === 'dark' ? '#232323' : theme === 'night' ? '#212328' : '#ffffff')
   // Load the renderer while migrations and settings initialize; reveal it with the saved theme.
   win = new BrowserWindow({
     ...defaultWindowSize,
@@ -281,7 +282,7 @@ async function createWindow() {
       backgroundThrottling: false,
     },
     titleBarStyle: isMac ? 'hidden' : 'default',
-    backgroundColor: theme === 'dark' ? '#232323' : theme === 'night' ? '#212328' : '#ffffff',
+    backgroundColor: getBackgroundColor(),
     icon: `${__static}/icons/${process.platform === 'win32' ? 'app.ico' : '512x512.png'}`,
   })
 
@@ -324,7 +325,7 @@ async function createWindow() {
   })
   await dbReady
   if (!win || win.isDestroyed()) return
-  win.setBackgroundColor(theme === 'dark' ? '#232323' : theme === 'night' ? '#212328' : '#ffffff')
+  win.setBackgroundColor(getBackgroundColor())
   // Restore window state
   restoreWindowState(win)
 
