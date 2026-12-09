@@ -34,10 +34,9 @@ export const connectionEndpoint = (connection: Pick<ConnectionMention, 'host' | 
  * this from the store's `activeConnection` map, so the check lives in one place.
  */
 export const isConnectionConnected = (
-  activeConnections: Record<string, { connected?: boolean; client?: { connected?: boolean } } | undefined>,
+  activeConnections: Record<string, { connected: boolean } | undefined>,
   connectionId: string,
-): boolean =>
-  (activeConnections[connectionId]?.connected ?? activeConnections[connectionId]?.client?.connected) === true
+): boolean => activeConnections[connectionId]?.connected === true
 
 const isSpace = (character: string): boolean => /\s/.test(character)
 

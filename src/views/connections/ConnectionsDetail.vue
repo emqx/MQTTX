@@ -760,8 +760,6 @@ export default class ConnectionsDetail extends Vue {
             this.changeActiveConnection({ id, client: curConnectClient, connected: event === 'connect' })
           })
         }
-      }
-      if (id && curConnectClient.on) {
         this.$log.info(`Assigned ID ${id} to MQTTX client`)
         curConnectClient.on('connect', (conBack) =>
           this.onConnect(conBack, { id, client: curConnectClient, mqttVersion }),
