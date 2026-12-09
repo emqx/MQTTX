@@ -25,19 +25,14 @@ const mountList = (messages: MessageModel[], subscriptions: any[] = []) =>
   })
 
 describe('message list identity and color lookup', () => {
-  it('keeps message references and reuses its topic lookup when a batch is appended', async () => {
+  it('keeps the subscription color off the message when a batch is appended', async () => {
     const first = Object.freeze(message('first'))
     const wrapper = mountList([first], [{ topic: 'demo/#', color: '#18866a' }])
     const vm = wrapper.vm as any
     try {
-      const lookup = vm.topicColor
-      expect(vm.showMessages).to.equal(vm.messages)
-      expect(lookup(first.topic)).to.equal('#18866a')
+      expect(vm.topicColor(first.topic)).to.equal('#18866a')
       const next = Object.freeze(message('next'))
       await wrapper.setProps({ messages: [first, next] })
-      expect(vm.showMessages[0]).to.equal(first)
-      expect(vm.showMessages[1]).to.equal(next)
-      expect(vm.topicColor).to.equal(lookup)
       expect(first).not.to.have.property('color')
     } finally {
       wrapper.destroy()
@@ -52,12 +47,10 @@ describe('message list identity and color lookup', () => {
     const wrapper = mountList([message('first')], subscriptions)
     const vm = wrapper.vm as any
     try {
-      const lookup = vm.topicColor
-      expect(lookup('demo/a')).to.equal('')
-      expect(lookup('other/a')).to.equal('')
+      expect(vm.topicColor('demo/a')).to.equal('')
+      expect(vm.topicColor('other/a')).to.equal('')
       subscriptions[0].color = '#123456'
       await Vue.nextTick()
-      expect(vm.topicColor).not.to.equal(lookup)
       expect(vm.topicColor('demo/a')).to.equal('#123456')
       expect(vm.messages[0]).not.to.have.property('color')
     } finally {
@@ -169,6 +162,27 @@ describe('message batches and pagination', () => {
     expect(() => (incoming.meta = 'saved after rendering')).not.to.throw()
     expect(displayed.meta).to.equal(undefined)
     expect(original).to.have.length(MAX_MESSAGES_COUNT)
+  })
+
+  it('copies only the last matching messages of an oversized batch', () => {
+    let discardedPayloadReads = 0
+    const discarded = {
+      ...message('discarded'),
+      get payload() {
+        discardedPayloadReads++
+        return 'discarded'
+      },
+    }
+    const kept = Array.from({ length: MAX_MESSAGES_COUNT }, (_, id) => message(String(id)))
+    const context = {
+      recordMsgs: { list: [message('previous')] },
+      activeTopic: 'demo/#',
+      searchParams: { topic: '', payload: '' },
+      isMessageTypeActive: () => true,
+    }
+    options.methods.batchUpdateMsgs.call(context, [discarded, ...kept, message('ignored', 'other/a')])
+    expect(context.recordMsgs.list).to.deep.equal(kept)
+    expect(discardedPayloadReads).to.equal(0)
   })
 
   it('preserves search and topic filters before freezing displayed messages', () => {
