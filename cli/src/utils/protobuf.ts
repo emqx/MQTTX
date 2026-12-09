@@ -2,21 +2,18 @@ import type * as Protobuf from 'protobufjs'
 import logWrapper from './logWrapper'
 import { transformPBJSError } from './protobufErrors'
 
+// A failed require leaves this unset so the original loader error can propagate.
 let protobuf: typeof Protobuf
-const schemaCache = new Map<string, { root: Protobuf.Root; types: Map<string, Protobuf.Type> }>()
+const schemaCache = new Map<string, Protobuf.Root>()
 
 function getMessageType(path: string, name: string): Protobuf.Type {
-  let schema = schemaCache.get(path)
-  if (!schema) {
-    schema = { root: protobuf.loadSync(path), types: new Map() }
-    schemaCache.set(path, schema)
+  let root = schemaCache.get(path)
+  if (!root) {
+    protobuf ??= require('protobufjs')
+    root = protobuf.loadSync(path)
+    schemaCache.set(path, root)
   }
-  let type = schema.types.get(name)
-  if (!type) {
-    type = schema.root.lookupType(name)
-    schema.types.set(name, type)
-  }
-  return type
+  return root.lookupType(name)
 }
 
 export const serializeProtobufToBuffer = (
@@ -24,7 +21,6 @@ export const serializeProtobufToBuffer = (
   protobufPath: string,
   protobufMessageName: string,
 ): Buffer => {
-  protobuf ??= require('protobufjs')
   let rawData = raw.toString('utf-8')
   let bufferMessage = Buffer.from(rawData)
   try {
@@ -38,6 +34,7 @@ export const serializeProtobufToBuffer = (
     const serializedMessage = Message.encode(data).finish()
     bufferMessage = Buffer.from(serializedMessage)
   } catch (error: unknown) {
+    if (!protobuf) throw error
     logWrapper.fail(`Message serialization error: ${(error as Error).message.split('\n')[0]}`)
     process.exit(1)
   }
@@ -50,7 +47,6 @@ export const deserializeBufferToProtobuf = (
   protobufMessageName: string,
   needFormat: FormatType | undefined,
 ): string | Buffer => {
-  protobuf ??= require('protobufjs')
   try {
     const Message = getMessageType(protobufPath, protobufMessageName)
     const MessageData = Message.decode(payload)
@@ -64,6 +60,7 @@ export const deserializeBufferToProtobuf = (
     }
     return JSON.stringify(MessageData.toJSON())
   } catch (error: unknown) {
+    if (!protobuf) throw error
     let err = transformPBJSError(error as Error)
     logWrapper.fail(err.message.split('\n')[0])
     process.exit(1)
