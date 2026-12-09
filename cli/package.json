@@ -77,6 +77,12 @@
     "typescript": "^5.9.3"
   },
   "pkg": {
+    "bytecode": false,
+    "public": true,
+    "publicPackages": [
+      "*"
+    ],
+    "compress": "Zstd",
     "targets": [
       "node24-linux-x64",
       "node24-macos-x64",
