@@ -1,11 +1,7 @@
-import { execFile } from 'child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join, resolve, sep } from 'path'
-import { promisify } from 'util'
+import { readFileSync, writeFileSync } from 'fs'
+import { join, sep } from 'path'
+import { createCli } from '../helpers/cli'
 
-const execFileAsync = promisify(execFile)
-const cliBin = resolve(__dirname, '../../../bin/index.js')
 const heavyPackages = [
   'core-js',
   'mqtt',
@@ -24,27 +20,7 @@ const heavyPackages = [
 jest.setTimeout(20000)
 
 describe('CLI startup', () => {
-  let directory: string
-  let hook: string
-  let loadLog: string
-
-  beforeEach(() => {
-    directory = mkdtempSync(join(tmpdir(), 'mqttx-startup-'))
-    hook = join(directory, 'cache.cjs')
-    loadLog = join(directory, 'cache.json')
-    writeFileSync(join(directory, 'message.txt'), 'hello')
-    writeFileSync(
-      hook,
-      `
-      const fs = require('fs')
-      process.on('exit', () => fs.writeFileSync('cache.json', JSON.stringify(Object.keys(require.cache))))
-    `,
-    )
-  })
-
-  afterEach(() => {
-    rmSync(directory, { recursive: true, force: true })
-  })
+  const cli = createCli()
 
   it.each([
     { args: ['--help'], output: 'Usage: mqttx [options] [command]' },
@@ -59,11 +35,20 @@ describe('CLI startup', () => {
     { args: ['sub', '--file-write', 'messages', '--output-mode', 'clean', '--help'], output: 'Usage: mqttx sub' },
     { args: ['sub', '--file-save', 'messages', '--help'], output: 'Usage: mqttx sub' },
   ])('keeps command dependencies out of the cache for $args', async ({ args, output }) => {
-    const { stdout } = await execFileAsync(process.execPath, ['--require', hook, cliBin, ...args], {
-      cwd: directory,
-      env: { ...process.env, HOME: directory, USERPROFILE: directory },
-      timeout: 15000,
-    })
+    const hook = join(cli.directory, 'cache.cjs')
+    const loadLog = join(cli.directory, 'cache.json')
+    writeFileSync(join(cli.directory, 'message.txt'), 'hello')
+    writeFileSync(
+      hook,
+      `
+      const fs = require('fs')
+      process.on('exit', () => fs.writeFileSync(${JSON.stringify(loadLog)}, JSON.stringify(Object.keys(require.cache))))
+    `,
+    )
+    const cliArgs = args.map((arg, index) => (args[index - 1]?.startsWith('--file-') ? join(cli.directory, arg) : arg))
+    const command = cli.launch(cliArgs, { env: { NODE_OPTIONS: `--require ${JSON.stringify(hook)}` } })
+    const { code, stdout } = await command.closed
+    expect(code).toBe(0)
     expect(stdout).toContain(output)
     const cached: string[] = JSON.parse(readFileSync(loadLog, 'utf8'))
     const paths = cached.map((file) => file.split(sep).join('/'))
