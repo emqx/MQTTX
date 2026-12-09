@@ -51,6 +51,8 @@ jobs:
         with:
           node-version-file: 'cli/.nvmrc'
           architecture: ${{ endsWith(matrix.target, '-arm64') && 'arm64' || 'x64' }}
+          cache: yarn
+          cache-dependency-path: cli/yarn.lock
       - name: Build binary
         run: |
           yarn install --frozen-lockfile
@@ -182,8 +184,7 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           cd release
-          gh release upload "$TAG" --clobber mqttx-cli-{linux,macos,alpine}-{x64,arm64} \
-            mqttx-cli-win-{x64,arm64}.exe mqttx-cli-macos-{x64,arm64}.tar.gz mqttx-cli.tar.gz
+          gh release upload "$TAG" --clobber *
 
   publish_docker:
     if: github.event_name == 'release' && !github.event.release.prerelease
