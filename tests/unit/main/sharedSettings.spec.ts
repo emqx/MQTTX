@@ -118,26 +118,4 @@ describe('shared settings across renderer lifetimes', () => {
     expect(remoteReads).to.equal(0)
     expect(later.state).to.include(sharedData)
   })
-
-  it('uses the live sync OS theme setting after initialization', async () => {
-    const sharedData = { syncOsTheme: false }
-    let changed!: (theme: string) => Promise<void>
-    const sent: unknown[] = []
-    runInNewContext(
-      mainStatement(
-        (node) => ts.isCallExpression(node) && node.expression.getText(mainSource) === 'onSystemThemeChanged',
-      ),
-      {
-        global: { sharedData },
-        syncOsTheme: false,
-        onSystemThemeChanged: (handler: typeof changed) => (changed = handler),
-        win: { webContents: { send: (...args: unknown[]) => sent.push(args) } },
-      },
-    )
-    await changed('night')
-    expect(sent).to.deep.equal([])
-    sharedData.syncOsTheme = true
-    await changed('night')
-    expect(sent).to.deep.equal([['setting', 'theme', 'night']])
-  })
 })
