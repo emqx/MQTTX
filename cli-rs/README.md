@@ -83,7 +83,7 @@ Caveats:
 
 ## Run
 
-From the repository root, build the Rust edition and run its tests. The output comparison also requires a built Node edition in `cli/dist`, Node 18 on the path (or supplied as `NODE`), Python 3 on Unix, OpenSSL, and a running MQTT broker.
+From the repository root, build the Rust edition and run its tests. The output comparison also requires a built Node edition in `cli/dist`, Python 3 on Unix, OpenSSL, and a running MQTT broker.
 
 ```bash
 cd cli-rs
@@ -93,10 +93,10 @@ cargo test --release
 ./target/release/mqttx sub -h 127.0.0.1 -p 11883 -t demo/json -v
 ```
 
-The comparison defaults to `127.0.0.1:11883`, uses a temporary home directory, and exits nonzero on a failed case.
+The comparison requires Node 18, the major version declared in `cli/package.json`. It checks `node` on your PATH by default. Set `NODE` to your Node 18 executable to select it explicitly. The comparison defaults to `127.0.0.1:11883`, uses a temporary home directory, and exits nonzero on a failed case.
 
 ```bash
-NODE="$(command -v node)" scripts/compare-output.sh 11883
+NODE=/path/to/node18 scripts/compare-output.sh 11883
 ```
 
 Run the throughput benchmark separately with `scripts/bench-pub-compare.sh 11883`. After a Node CLI option change, refresh the metadata from its freshly built CLI and rerun the parity test.
