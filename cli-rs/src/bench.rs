@@ -391,8 +391,8 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
         Ok(p) => p,
         Err(e) => return exit_err(&e),
     };
-    let props = match subscribe_properties(&c.sub) {
-        Ok(v) => v.filter(|_| p.conn.v5),
+    let props = match client::user_properties(&c.sub.user_properties) {
+        Ok(users) => subscribe_properties(&users, c.sub.subscription_identifier.first(), p.conn.v5),
         Err(e) => return exit_err(&e),
     };
     let count = p.opts.count;
@@ -433,7 +433,7 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
                                 if let Err(reason) = code {
                                     failures.push(format!(
                                         "Client ID: {id}, Subscription negated to \"{}\" with code {reason}",
-                                        sub.topic
+                                        sub.topic_filter
                                     ));
                                 }
                             }

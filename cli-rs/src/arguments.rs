@@ -224,7 +224,6 @@ fn command_args(cmd: &Command, path: &str, mut args: VecDeque<String>) -> Vec<St
     let mut topic = None;
     let mut numbers = Vec::new();
     let mut protocol = None;
-    let mut ws_headers = false;
     let mut operands_only = false;
     while let Some(arg) = args.pop_front() {
         if !operands_only && arg == "--" {
@@ -327,7 +326,6 @@ fn command_args(cmd: &Command, path: &str, mut args: VecDeque<String>) -> Vec<St
                 let value = validate(option, &value).unwrap_or_else(|message| fail(&message));
                 match long {
                     "--topic" => topic = Some(!value.is_empty() || flags.contains("...")),
-                    "--ws-headers" => ws_headers = true,
                     "--protocol" => protocol = Some(value.clone()),
                     _ => {}
                 }
@@ -365,6 +363,10 @@ fn command_args(cmd: &Command, path: &str, mut args: VecDeque<String>) -> Vec<St
     }
     if !commands.is_empty() {
         help::print(cmd, path, true);
+    }
+    let protocol = protocol.as_deref().unwrap_or_else(|| &crate::config::load().protocol);
+    if matches!(protocol, "ws" | "wss") {
+        node_only(path, &format!("`--protocol {protocol}`"));
     }
     // Range checks in the action handlers happen after syntactic validation and help.
     // Bench validates count, then max-inflight, before checking that a topic exists.
@@ -410,16 +412,6 @@ fn command_args(cmd: &Command, path: &str, mut args: VecDeque<String>) -> Vec<St
                 fail(&invalid(lookup(path, flag).unwrap(), filename));
             }
         }
-    }
-    if ws_headers
-        && !matches!(
-            protocol
-                .unwrap_or_else(|| crate::config::load().protocol)
-                .as_str(),
-            "ws" | "wss"
-        )
-    {
-        fail("✖ WebSocket headers are only supported with WebSocket connections (ws or wss).");
     }
     for (opt, raw) in numbers {
         let n = numeric(opt, &raw).unwrap_or_else(|e| fail(&e));

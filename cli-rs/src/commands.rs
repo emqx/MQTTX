@@ -1,10 +1,10 @@
 // conn, pub and sub.
 use crate::cli::{Common, ConnCmd, PubCmd, PublishProps, Session, SubCmd, SubscribeOpts};
-use crate::client::{self, Client, Conn, Event, EventLoop, Message, PublishOptions, SubscribeOptions};
+use crate::client::{self, Client, Conn, Event, EventLoop, PublishOptions};
 use crate::connection_error::PollError;
 use crate::{config, inspect, log, packet, payload};
 use bytes::Bytes;
-use rumqttc::v5::mqttbytes::v5 as p5;
+use flowsdk::{mqtt_client::MqttMessage, mqtt_serde::mqttv5::{subscribe::TopicSubscription, Property}};
 use serde_json::json;
 use std::collections::HashMap;
 use std::{io::IsTerminal, time::Duration};
@@ -105,26 +105,20 @@ fn exit_hint() -> tokio::task::JoinHandle<()> {
 }
 
 pub fn publish_options(props: &PublishProps, v5: bool) -> Result<PublishOptions, String> {
-    let user = client::parse_key_values(&props.user_properties)?;
-    let has_props = props.payload_format_indicator
-        || props.message_expiry_interval.is_some()
-        || props.response_topic.is_some()
-        || props.correlation_data.is_some()
-        || props.content_type.is_some()
-        || !user.is_empty();
+    let users = client::user_properties(&props.user_properties)?;
+    let mut properties = Vec::new();
+    if v5 {
+        properties.extend(props.payload_format_indicator.then_some(Property::PayloadFormatIndicator(1)));
+        properties.extend(props.message_expiry_interval.map(Property::MessageExpiryInterval));
+        properties.extend(props.response_topic.clone().map(Property::ResponseTopic));
+        properties.extend(props.correlation_data.as_ref().map(|s| Property::CorrelationData(s.as_bytes().to_vec())));
+        properties.extend(users);
+        properties.extend(props.content_type.clone().map(Property::ContentType));
+    }
     Ok(PublishOptions {
         qos: props.qos,
         retain: props.retain,
-        properties: (v5 && has_props).then(|| p5::PublishProperties {
-            payload_format_indicator: props.payload_format_indicator.then_some(1),
-            message_expiry_interval: props.message_expiry_interval,
-            topic_alias: None,
-            response_topic: props.response_topic.clone(),
-            correlation_data: props.correlation_data.clone().map(Bytes::from),
-            user_properties: user,
-            subscription_identifiers: vec![],
-            content_type: props.content_type.clone(),
-        }),
+        properties,
     })
 }
 
@@ -136,12 +130,12 @@ fn flags(values: &Option<Vec<String>>, i: usize) -> bool {
     }
 }
 
-pub fn subscriptions(topics: &[String], o: &SubscribeOpts) -> Vec<SubscribeOptions> {
+pub fn subscriptions(topics: &[String], o: &SubscribeOpts) -> Vec<TopicSubscription> {
     topics
         .iter()
         .enumerate()
-        .map(|(i, t)| SubscribeOptions {
-            topic: t.clone(),
+        .map(|(i, t)| TopicSubscription {
+            topic_filter: t.clone(),
             qos: *o.qos.get(i).or(o.qos.first()).unwrap_or(&0),
             no_local: flags(&o.no_local, i),
             retain_as_published: flags(&o.retain_as_published, i),
@@ -150,13 +144,14 @@ pub fn subscriptions(topics: &[String], o: &SubscribeOpts) -> Vec<SubscribeOptio
         .collect()
 }
 
-pub fn subscribe_properties(o: &SubscribeOpts) -> Result<Option<p5::SubscribeProperties>, String> {
-    let user = client::parse_key_values(&o.user_properties)?;
-    let id = o.subscription_identifier.first().copied();
-    Ok((id.is_some() || !user.is_empty()).then_some(p5::SubscribeProperties {
-        id,
-        user_properties: user,
-    }))
+pub fn subscribe_properties(users: &[Property], id: Option<&usize>, v5: bool) -> Vec<Property> {
+    if !v5 {
+        return Vec::new();
+    }
+    id.into_iter()
+        .map(|i| Property::SubscriptionIdentifier(*i as u32))
+        .chain(users.iter().cloned())
+        .collect()
 }
 
 pub async fn conn(mut c: ConnCmd) -> i32 {
@@ -367,7 +362,7 @@ pub async fn publish(mut c: PubCmd) -> i32 {
     0
 }
 
-fn print_message(m: &Message, topic: &str, format: Option<&str>, clean: bool, verbose: bool, v5: bool) {
+fn print_message(m: &MqttMessage, topic: &str, format: Option<&str>, clean: bool, verbose: bool, v5: bool) {
     let decoded = match payload::decode(&m.payload, format) {
         Ok(v) => v,
         Err(e) => {
@@ -410,11 +405,11 @@ fn print_message(m: &Message, topic: &str, format: Option<&str>, clean: bool, ve
     if m.retain {
         items.push(format!("{}: true", label("retain")));
     }
-    if let Some(p) = m.properties.as_ref().filter(|p| !p.user_properties.is_empty()) {
+    if let Some(users) = packet::user_properties(&m.properties) {
         items.push(format!(
             "{}: {}",
             label("userProperties"),
-            packet::user_properties(&p.user_properties).inspect()
+            users.inspect()
         ));
     }
     use std::io::Write;
@@ -430,19 +425,19 @@ fn print_message(m: &Message, topic: &str, format: Option<&str>, clean: bool, ve
     }
 }
 
-/// Each MQTT SUBSCRIBE can carry only one identifier. The Node edition sends
-/// a separate packet per topic, including when filters overlap.
-async fn subscribe_topic(
-    client: &Client,
-    sub: &SubscribeOptions,
-    props: &Option<p5::SubscribeProperties>,
-    id: Option<usize>,
-) -> Result<(), String> {
-    let props = props.clone().map(|mut p| {
-        p.id = id.or(p.id);
-        p
-    });
-    client.subscribe(std::slice::from_ref(sub), props).await
+// Validate wildcard placement before sending any of the requested subscriptions.
+// FlowSDK checks MQTT wire constraints, including UTF-8 length, when queuing the packet.
+fn valid_filter(filter: &str) -> bool {
+    let mut levels = filter.split('/').peekable();
+    while let Some(level) = levels.next() {
+        if level == "#" {
+            return levels.peek().is_none();
+        }
+        if level != "+" && level.contains(['#', '+']) {
+            return false;
+        }
+    }
+    !filter.is_empty()
 }
 
 pub async fn subscribe(mut c: SubCmd) -> i32 {
@@ -456,8 +451,8 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
     let mut next_topic = 0;
     let mut any_granted = false;
     let subs = subscriptions(&c.topic, &c.sub);
-    let props = match subscribe_properties(&c.sub) {
-        Ok(p) => p.filter(|_| conn.v5),
+    let users = match client::user_properties(&c.sub.user_properties) {
+        Ok(users) => users,
         Err(e) => return exit_err(&e),
     };
     let session = Session {
@@ -469,6 +464,12 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
     let (client, mut el) = match client::create(&c.common, &session, &conn) {
         Ok(v) => v,
         Err(e) => return exit_err(&e),
+    };
+    // MQTT.js sends a separate SUBSCRIBE per topic, with its own identifier.
+    let subscribe_topic = |index: usize| {
+        let ids = &c.sub.subscription_identifier;
+        let props = subscribe_properties(&users, ids.get(index).or(ids.first()), conn.v5);
+        client.subscribe(std::slice::from_ref(&subs[index]), props)
     };
     let mut retry = Retry::new(&c.common);
     if !clean {
@@ -491,17 +492,17 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
                     log::success("Connected");
                     response_info(c.req_response_info, response_information);
                     for s in &subs {
-                        log::wait(&format!("Subscribing to {}...", s.topic));
+                        log::wait(&format!("Subscribing to {}...", s.topic_filter));
                     }
                 }
                 // mqtt.js rejects invalid wildcard placement before any SUBACK arrives.
-                if let Some(sub) = subs.iter().find(|s| !rumqttc::mqttbytes::valid_filter(&s.topic)) {
+                if let Some(sub) = subs.iter().find(|s| !valid_filter(&s.topic_filter)) {
                     if !clean {
-                        log::fail(&format!("Error: Invalid topic {}", sub.topic));
+                        log::fail(&format!("Error: Invalid topic {}", sub.topic_filter));
                     }
                     return 1;
                 }
-                if let Err(e) = subscribe_topic(&client, &subs[0], &props, None).await {
+                if let Err(e) = subscribe_topic(0).await {
                     return exit_err(&e);
                 }
             }
@@ -511,14 +512,13 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
                     any_granted |= code.is_ok();
                     if !clean {
                         match code {
-                            Ok(_) => log::success(&format!("Subscribed to {}", sub.topic)),
-                            Err(r) => log::fail(&format!("Subscription negated to \"{}\" with code {r}", sub.topic)),
+                            Ok(_) => log::success(&format!("Subscribed to {}", sub.topic_filter)),
+                            Err(r) => log::fail(&format!("Subscription negated to \"{}\" with code {r}", sub.topic_filter)),
                         }
                     }
                 }
-                if let Some(sub) = subs.get(next_topic) {
-                    let id = c.sub.subscription_identifier.get(next_topic).copied();
-                    if let Err(e) = subscribe_topic(&client, sub, &props, id).await {
+                if next_topic < subs.len() {
+                    if let Err(e) = subscribe_topic(next_topic).await {
                         return exit_err(&e);
                     }
                 } else if !any_granted {
@@ -526,8 +526,12 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
                 }
             }
             Ok(Event::Publish(m)) => {
-                let mut topic = m.topic.as_str();
-                if let Some(alias) = m.properties.as_ref().and_then(|p| p.topic_alias) {
+                let mut topic = m.topic_name.as_str();
+                let alias = m.properties.iter().find_map(|p| match p {
+                    Property::TopicAlias(id) => Some(*id),
+                    _ => None,
+                });
+                if let Some(alias) = alias {
                     if !topic.is_empty() {
                         aliases.insert(alias, topic.to_owned());
                     } else {
@@ -535,7 +539,7 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
                     }
                 }
                 if m.qos == 2 {
-                    pending_qos2.insert(m.pkid, m);
+                    pending_qos2.insert(m.packet_id.expect("QoS 2 packet id"), m);
                 } else {
                     print_message(&m, topic, c.format.as_deref(), clean, c.verbose, conn.v5);
                 }
@@ -543,7 +547,7 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
             Ok(Event::PubRel(id)) => {
                 if let Some(m) = pending_qos2.remove(&id) {
                     // mqtt.js delivers the original stored packet (including its wire topic).
-                    print_message(&m, &m.topic, c.format.as_deref(), clean, c.verbose, conn.v5);
+                    print_message(&m, &m.topic_name, c.format.as_deref(), clean, c.verbose, conn.v5);
                 }
             }
             Ok(Event::Disconnect { code, reason }) => {

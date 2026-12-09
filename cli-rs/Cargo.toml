@@ -9,14 +9,9 @@ build = "build.rs"
 name = "mqttx"
 path = "src/main.rs"
 
-[features]
-default = ["flowsdk"]
-flowsdk = ["dep:flowsdk"]
-
 [dependencies]
-flowsdk = { version = "=0.8.4", default-features = false, features = ["std", "async-client", "rustls-tls", "strict-protocol-compliance"], optional = true }
-rumqttc = { version = "=0.25.1", features = ["websocket"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "signal", "io-util", "io-std", "sync"] }
+flowsdk = { version = "=0.8.4", default-features = false, features = ["std", "strict-protocol-compliance"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "signal", "net", "io-util", "io-std", "sync"] }
 tokio-rustls = "0.26"
 rustls-native-certs = "0.8"
 clap = { version = "4", features = ["derive"] }
@@ -25,7 +20,6 @@ base64 = "0.22"
 ciborium = "0.2"
 rmp-serde = "1"
 bytes = "1"
-http = "1"
 
 [profile.release]
 opt-level = 3

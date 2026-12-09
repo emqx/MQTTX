@@ -64,10 +64,6 @@ pub struct Common {
     pub password: Option<String>,
     #[arg(short = 'l', long, value_name = "PROTO", value_parser = ["mqtt", "mqtts", "ws", "wss"], help = "the protocol to use, mqtt, mqtts, ws, or wss")]
     pub protocol: Option<String>,
-    #[arg(long = "ws-headers", value_name = "WSHEADERS", num_args = 1.., action = ArgAction::Append, help = "headers for WebSocket options (only works with MQTT over WebSocket connections, e.g. -wh \"Authorization: Bearer token\")")]
-    pub ws_headers: Vec<String>,
-    #[arg(long, value_name = "PATH", default_value = "/mqtt", help = "the path of websocket")]
-    pub path: String,
     #[arg(long, value_name = "PATH", help = "path to the key file")]
     pub key: Option<String>,
     #[arg(long, value_name = "PATH", help = "path to the cert file")]
@@ -122,7 +118,7 @@ pub struct Session {
     pub keepalive: u16,
     pub connect_user_properties: Vec<String>,
     pub req_response_info: bool,
-    /// Outgoing in-flight QoS 1/2 window; rumqttc preallocates one slot per in-flight message.
+    /// Maximum number of outgoing QoS 1/2 messages awaiting acknowledgement.
     pub inflight: u16,
 }
 
