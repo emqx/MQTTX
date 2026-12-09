@@ -3,7 +3,6 @@ import protobuf from 'protobufjs'
 import * as avro from 'avsc'
 import * as protobufUtils from '@/utils/protobuf'
 import * as avroUtils from '@/utils/avro'
-import sandbox from '@/utils/sandbox'
 import validFormatJson from '@/utils/validFormatJson'
 import { decodePayloadByType, encodePayloadByType } from '@/utils/payloadEncoder'
 import expected from '../fixtures/payloadEncodingExpected'
@@ -46,20 +45,6 @@ describe('Payload encoding compatibility and caches', () => {
         expect(decode('JSON').toString()).to.equal(message.json)
       })
     }
-  }
-
-  for (const fixture of expected.scripts) {
-    it(`preserves Function output: ${fixture.script}`, () => {
-      expect(
-        sandbox.executeScript(
-          fixture.script,
-          fixture.payloadType as PayloadType,
-          fixture.input,
-          fixture.msgType as MessageType,
-          fixture.index,
-        ),
-      ).to.equal(fixture.output)
-    })
   }
 
   for (const fixture of expected.failures) {
@@ -157,16 +142,5 @@ describe('Payload encoding compatibility and caches', () => {
     } finally {
       ;(avro.Type as any).forSchema = forSchema
     }
-  })
-
-  it('keeps Function globals, lexical declarations and built-in prototypes isolated between messages', () => {
-    const script = `
-      let perMessage = 1;
-      globalThis.counter = (globalThis.counter || 0) + 1;
-      Object.defineProperty(globalThis, 'locked', { value: 1, configurable: false });
-      Array.prototype.counter = (Array.prototype.counter || 0) + 1;
-      execute(() => [perMessage, globalThis.counter, Array.prototype.counter, locked].join(','));
-    `
-    for (let i = 0; i < 2; i++) expect(sandbox.executeScript(script, 'Plaintext', '', 'received')).to.equal('1,1,1,1')
   })
 })

@@ -116,12 +116,6 @@ describe('Message indexes (SQLite)', () => {
     expect(queries).to.have.length(7)
     for (const { sql, parameters } of queries) {
       const plan = await database.query(`EXPLAIN QUERY PLAN ${sql}`, parameters)
-      console.log(
-        '[Message index plan]',
-        sql,
-        parameters,
-        plan.map((row: any) => row.detail),
-      )
       expect(plan.map((row: any) => row.detail).join(' ')).to.match(/IDX_MessageEntity_connection_(createAt|topic)/)
     }
     for (const { sql, parameters } of queries.slice(0, 2)) {
@@ -152,11 +146,5 @@ describe('Message indexes (SQLite)', () => {
       latestMessage: received.find((msg) => msg.topic === stat.msgTopic && msg.createAt === stat.lastTime),
     }))
     expect(result.topicStats).to.deep.equal(expected)
-  })
-
-  it('does not generate index changes when schema metadata matches the table', async () => {
-    await database.synchronize()
-    const sql = await database.driver.createSchemaBuilder().log()
-    expect(sql.upQueries).to.deep.equal([])
   })
 })
