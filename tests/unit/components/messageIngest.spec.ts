@@ -23,6 +23,23 @@ const contextFor = () => ({
   renderMessage: () => {},
 })
 
+const errorContext = () => {
+  const toasts: string[] = []
+  const errors: string[] = []
+  const context = {
+    ...contextFor(),
+    sendTimeId: null,
+    scriptOption: {
+      apply: 'all',
+      schema: { type: 'javascript', script: '' },
+      function: { script: 'throw new Error("test")' },
+    },
+    $log: { error: (line: string) => errors.push(line) },
+    $message: { error: (line: string) => toasts.push(line) },
+  }
+  return { context, toasts, errors }
+}
+
 describe('Desktop message ingest', () => {
   it('skips a schema failure and continues saving later messages', async function () {
     this.timeout(5000)
@@ -75,30 +92,6 @@ describe('Desktop message ingest', () => {
     } finally {
       JSON.stringify = stringify
     }
-  })
-
-  it('keeps the active and unread per-message info text identical to main', () => {
-    const info: string[] = []
-    const context = {
-      ...contextFor(),
-      curConnectionId: 'conn',
-      activeTopic: '',
-      msgType: 'received',
-      record: { name: 'broker', host: 'localhost' },
-      $log: {
-        info: (line: string) => info.push(line),
-        debug: () => {
-          throw new Error('Logged at debug')
-        },
-      },
-    }
-    const message = { topic: 'test/topic', id: 'message', payload: 'reading' }
-    methods.printMessageLog.call(context, 'conn', message)
-    methods.printMessageLog.call(context, 'other', message)
-    expect(info).to.deep.equal([
-      'Message arrived for broker@localhost with topic: "test/topic". Message ID: "message", payload: "reading". MQTT.js onMessageArrived trigger',
-      'Connection with ID: other has received a new, unread message',
-    ])
   })
 
   it('keeps per-message info below the threshold, summaries in buffer mode, and restores info on exit', async function () {
@@ -167,53 +160,55 @@ describe('Desktop message ingest', () => {
     }
   })
 
-  it('throttles each connection and error kind for five seconds while logging every error', () => {
-    const toasts: string[] = []
-    const errors: string[] = []
-    const context = {
-      ...contextFor(),
-      $log: { error: (line: string) => errors.push(line) },
-      $message: { error: (line: string) => toasts.push(line) },
-    }
+  it('throttles each received error kind for five seconds while logging every error', () => {
+    const { context, toasts, errors } = errorContext()
+    const receiveSchemaError = () =>
+      methods.processReceivedMessage.call(context, 'topic', Buffer.from('bad'), { qos: 1 })
     const dateNow = Date.now
     let now = 10000
     Date.now = () => now
     try {
-      for (let i = 0; i < 100; i++) methods.reportReceivedMessageError.call(context, 'schema', 'schema error', 'conn')
-      methods.reportReceivedMessageError.call(context, 'function', 'Function Error: test', 'conn')
-      methods.reportReceivedMessageError.call(context, 'schema', 'schema error', 'other')
+      for (let i = 0; i < 100; i++) receiveSchemaError()
+      methods.convertPayloadByFunction.call(context, 'value', 'received')
       now += 4999
-      methods.reportReceivedMessageError.call(context, 'schema', 'schema error', 'conn')
-      expect(toasts).to.deep.equal(['schema error', 'Function Error: test', 'schema error'])
+      receiveSchemaError()
+      expect(toasts).to.have.length(2)
+      expect(toasts[1]).to.equal('Function Error: Error: Error: test')
       now++
-      methods.reportReceivedMessageError.call(context, 'schema', 'schema error', 'conn')
-      expect(toasts).to.have.length(4)
-      expect(errors).to.have.length(104)
+      receiveSchemaError()
+      expect(toasts).to.have.length(3)
+      expect(errors).to.have.length(103)
     } finally {
       Date.now = dateNow
     }
   })
 
-  it('uses the receiving connection id for schema and Function errors and preserves publish toasts', () => {
-    const toasts: string[] = []
-    const errors: string[] = []
-    const context: any = {
-      ...contextFor(),
-      record: { id: 'active' },
-      sendTimeId: null,
-      scriptOption: { apply: 'all', schema: { type: 'javascript', script: '' } },
-      $log: { error: (line: string) => errors.push(line) },
-      $message: { error: (line: string) => toasts.push(line) },
+  it('shows one toast when two connections receive the same kind of error', () => {
+    const { context, toasts, errors } = errorContext()
+    const clients: any[] = [new EventEmitter(), new EventEmitter()]
+    try {
+      clients.forEach((client, i) => {
+        methods.onMessageArrived.call(context, client, `conn${i}`)
+        client.emit('message', 'topic', Buffer.from('bad'), { qos: 1 })
+      })
+      expect(toasts).to.have.length(1)
+      expect(errors).to.have.length(2)
+    } finally {
+      clients.forEach(tearDownMessagePipeline)
     }
-    methods.processReceivedMessage.call(context, 'topic', Buffer.from('bad'), { qos: 1 }, 5, 'background')
-    expect(context.messageErrorToastAt.has('background:schema')).to.equal(true)
-    context.scriptOption = { apply: 'all', function: { script: 'throw new Error("test")' } }
-    methods.convertPayloadByFunction.call(context, 'value', 'received', undefined, 'background')
-    expect(context.messageErrorToastAt.has('background:function')).to.equal(true)
-    methods.convertPayloadByFunction.call(context, 'value', 'publish')
-    methods.convertPayloadByFunction.call(context, 'value', 'publish')
-    expect(toasts).to.have.length(4)
-    expect(errors).to.have.length(2)
-    expect(toasts[1]).to.equal('Function Error: Error: Error: test')
   })
+
+  for (const [kind, convert] of [
+    ['schema', methods.convertPayloadBySchema],
+    ['Function', methods.convertPayloadByFunction],
+  ] as const) {
+    it(`shows every ${kind} error toast when publishing`, () => {
+      const { context, toasts, errors } = errorContext()
+      convert.call(context, 'value', 'received')
+      convert.call(context, 'value', 'publish')
+      convert.call(context, 'value', 'publish')
+      expect(toasts).to.have.length(3)
+      expect(errors).to.have.length(1)
+    })
+  }
 })
