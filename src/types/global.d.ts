@@ -83,7 +83,7 @@ declare global {
   interface ActiveConnection {
     [id: string]: {
       client: MqttClient
-      connected?: boolean
+      connected: boolean
       subscriptions?: SubscriptionModel[]
       batchRequested?: boolean
       batchSelected?: boolean
