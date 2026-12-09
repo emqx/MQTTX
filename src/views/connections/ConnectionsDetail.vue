@@ -1485,13 +1485,7 @@ export default class ConnectionsDetail extends Vue {
    * Handles the processing of received MQTT messages
    * according to the specified schema, type, and user-defined function
    */
-  private processReceivedMessage(
-    topic: string,
-    payload: Buffer,
-    packet: IPublishPacket,
-    mqttVersion?: number,
-    connectionId = this.record?.id,
-  ) {
+  private processReceivedMessage(topic: string, payload: Buffer, packet: IPublishPacket, mqttVersion?: number) {
     const { qos, retain, properties } = packet
     const batch = decodeBatch(
       { topic, payload, qos, retain, properties },
@@ -1553,7 +1547,7 @@ export default class ConnectionsDetail extends Vue {
       (this.scriptOption?.function && ['all', 'received'].includes(this.scriptOption.apply)) ||
       this.receivedMsgType !== 'Plaintext'
     ) {
-      const schemaPayload = this.convertPayloadBySchema(payload, 'received', this.receivedMsgType, connectionId)
+      const schemaPayload = this.convertPayloadBySchema(payload, 'received', this.receivedMsgType)
       if (!schemaPayload) {
         return
       }
@@ -1566,12 +1560,12 @@ export default class ConnectionsDetail extends Vue {
       if (!convertedPayload) {
         convertedPayload = schemaPayload
       }
-      receivedPayload = this.convertPayloadByFunction(convertedPayload.toString(), 'received', undefined, connectionId)
+      receivedPayload = this.convertPayloadByFunction(convertedPayload.toString(), 'received')
       if (this.scriptOption?.schema && this.receivedMsgType === 'Plaintext') {
         receivedPayload = this.scriptOption?.config?.name + ' ' + printObjectAsString(JSON.parse(receivedPayload))
       }
     } else {
-      receivedPayload = this.convertPayloadBySchema(payload, 'received', undefined, connectionId)
+      receivedPayload = this.convertPayloadBySchema(payload, 'received')
       if (!receivedPayload) {
         return
       }
@@ -1754,7 +1748,7 @@ export default class ConnectionsDetail extends Vue {
           receivedBytes += payload.length
           receivedTopics.add(topic)
         }
-        return this.processReceivedMessage(topic, payload, packet, client.options?.protocolVersion, id)
+        return this.processReceivedMessage(topic, payload, packet, client.options?.protocolVersion)
       }),
       filter((message): message is MessageModel => message !== undefined),
       shareReplay(1),
@@ -2122,12 +2116,7 @@ export default class ConnectionsDetail extends Vue {
   }
 
   // Use function to apply to payload
-  private convertPayloadByFunction(
-    payload: string,
-    msgType: MessageType,
-    type?: PayloadType,
-    connectionId = this.record?.id,
-  ): string {
+  private convertPayloadByFunction(payload: string, msgType: MessageType, type?: PayloadType): string {
     let convertedPayload = payload
     if (this.scriptOption?.function && ['all', msgType].includes(this.scriptOption.apply)) {
       if (this.sendFrequency || this.sendTimeId !== null) {
@@ -2146,9 +2135,7 @@ export default class ConnectionsDetail extends Vue {
           count,
         )
       } catch (error) {
-        const message = `Function Error: ${(error as Error).toString()}`
-        if (msgType === 'received') this.reportReceivedMessageError('function', message, connectionId)
-        else this.$message.error(message)
+        this.reportMessageError(msgType, 'function', `Function Error: ${(error as Error).toString()}`)
       }
     }
     return convertedPayload
@@ -2184,12 +2171,11 @@ export default class ConnectionsDetail extends Vue {
     schemaType: SchemaType,
     protobufMessageName?: string,
     format?: PayloadType,
-    connectionId = this.record?.id,
   ): string | Buffer {
     switch (schemaType) {
       case 'protobuf':
         if (!protobufMessageName) {
-          this.reportReceivedMessageError('schema', this.$t('viewer.noProtobufMessageName') as string, connectionId)
+          this.reportMessageError('received', 'schema', this.$t('viewer.noProtobufMessageName') as string)
           return payload
         }
 
@@ -2199,10 +2185,10 @@ export default class ConnectionsDetail extends Vue {
         return deserializeBufferToAvro(payload, rawSchema, format)
 
       default:
-        this.reportReceivedMessageError(
+        this.reportMessageError(
+          'received',
           'schema',
           `Deserialization: Schema type is not defined or is not supported.`,
-          connectionId,
         )
         return payload
     }
@@ -2213,7 +2199,6 @@ export default class ConnectionsDetail extends Vue {
     payload: Buffer | string,
     msgType: MessageType,
     to?: PayloadType,
-    connectionId = this.record?.id,
   ): string | Buffer | undefined {
     // Do nothing if no schema is defined or script type does not apply to this message type
     if (!this.scriptOption?.schema || !['all', msgType].includes(this.scriptOption.apply)) {
@@ -2243,7 +2228,6 @@ export default class ConnectionsDetail extends Vue {
             this.scriptOption.schema.type as SchemaType,
             this.scriptOption.config?.name,
             to,
-            connectionId,
           )
         }
 
@@ -2251,22 +2235,20 @@ export default class ConnectionsDetail extends Vue {
           return payload
       }
     } catch (error) {
-      const message = (error as Error).toString()
-      if (msgType === 'received') this.reportReceivedMessageError('schema', message, connectionId)
-      else this.$message.error(message)
+      this.reportMessageError(msgType, 'schema', (error as Error).toString())
       return undefined
     }
   }
 
-  private reportReceivedMessageError(kind: 'schema' | 'function', message: string, connectionId = this.record?.id) {
-    this.$log.error(message)
-    const key = `${connectionId}:${kind}`
-    const now = Date.now()
-    const previous = this.messageErrorToastAt.get(key)
-    if (previous === undefined || now - previous >= 5000) {
-      this.messageErrorToastAt.set(key, now)
-      this.$message.error(message)
+  private reportMessageError(msgType: MessageType, kind: 'schema' | 'function', message: string) {
+    if (msgType === 'received') {
+      this.$log.error(message)
+      const now = Date.now()
+      const previous = this.messageErrorToastAt.get(kind)
+      if (previous !== undefined && now - previous < 5000) return
+      this.messageErrorToastAt.set(kind, now)
     }
+    this.$message.error(message)
   }
 
   // Show export data dialog
