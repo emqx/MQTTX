@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 TOOL_HOME = os.environ["HOME"]
 NODE = [os.environ.get("NODE", "node"), "scripts/node-mqttx.js"]
-RUST = ["./target/release/mqttx"]
+RUST = [os.environ.get("MQTTX_BINARY", "./target/release/mqttx")]
 EDITIONS = [NODE, RUST]
 HOST = "127.0.0.1"
 BROKER = ["-h", HOST, "-p", sys.argv[1] if len(sys.argv) > 1 else "11883"]
@@ -387,7 +387,7 @@ def tls_connect_timeout():
             'process.binding("uv").UV_ETIMEDOUT, "connect", "127.0.0.1", 1).toString()')
     expected = subprocess.check_output([NODE[0], "--expose-internals", "-p", expr], text=True).strip()
     env = dict(os.environ, HOME=TOOL_HOME, MQTTX_TEST_TLS_TIMEOUT=expected)
-    result = subprocess.run(["cargo", "test", "--release", "connection_error::tests::tls_connect_timeout",
+    result = subprocess.run(["cargo", "test", "--release", *sys.argv[2:], "connection_error::tests::tls_connect_timeout",
                              "--", "--exact"], env=env, capture_output=True, timeout=120)
     if result.returncode or b"1 passed" not in result.stdout:
         raise ValueError((result.stdout + result.stderr).decode(errors="replace"))

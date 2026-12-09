@@ -43,8 +43,8 @@ pub fn user_properties(pairs: &[(String, String)]) -> Value<'_> {
     )
 }
 
-fn properties(p: &PublishProperties) -> Value<'_> {
-    // rumqttc exposes typed fields. Use the order EMQX 6.3.3 sends them in.
+fn properties<'a>(p: &'a PublishProperties, order: &[&str]) -> Value<'a> {
+    // The fallback for decoders exposing only typed fields is EMQX 6.3.3's order.
     let mut fields = Vec::new();
     if let Some(v) = &p.content_type {
         fields.push(("contentType", Text(v)));
@@ -85,10 +85,13 @@ fn properties(p: &PublishProperties) -> Value<'_> {
             Array(many.iter().map(|n| Number(*n as u64)).collect()),
         )),
     }
+    if !order.is_empty() {
+        fields.sort_by_key(|(name, _)| order.iter().position(|key| key == name));
+    }
     Object("", fields)
 }
 
-fn varint_len(n: usize) -> usize {
+pub(crate) fn varint_len(n: usize) -> usize {
     match n {
         0..=127 => 1,
         128..=16_383 => 2,
@@ -97,10 +100,16 @@ fn varint_len(n: usize) -> usize {
     }
 }
 
-fn remaining_length(m: &Message, v5: bool) -> usize {
-    let mut len = 2 + m.topic.len() + if m.qos > 0 { 2 } else { 0 } + m.payload.len();
+pub(crate) fn publish_remaining_length(
+    topic: &str,
+    payload_len: usize,
+    qos: u8,
+    properties: Option<&PublishProperties>,
+    v5: bool,
+) -> usize {
+    let mut len = 2 + topic.len() + if qos > 0 { 2 } else { 0 } + payload_len;
     if v5 {
-        let props = m.properties.as_ref().map_or(0, |p| {
+        let props = properties.map_or(0, |p| {
             p.payload_format_indicator.map_or(0, |_| 2)
                 + p.message_expiry_interval.map_or(0, |_| 5)
                 + p.topic_alias.map_or(0, |_| 3)
@@ -122,12 +131,13 @@ fn remaining_length(m: &Message, v5: bool) -> usize {
 }
 
 pub fn publish(m: &Message, v5: bool) -> Value<'_> {
+    let length = publish_remaining_length(&m.topic, m.payload.len(), m.qos, m.properties.as_ref(), v5);
     let mut fields = vec![
         ("cmd", Text("publish")),
         ("retain", Bool(m.retain)),
         ("qos", Number(m.qos.into())),
         ("dup", Bool(m.dup)),
-        ("length", Number(remaining_length(m, v5) as u64)),
+        ("length", Number(length as u64)),
         ("topic", Text(&m.topic)),
         ("payload", Buffer(&m.payload)),
     ];
@@ -135,7 +145,7 @@ pub fn publish(m: &Message, v5: bool) -> Value<'_> {
         fields.push(("messageId", Number(m.pkid.into())));
     }
     if let Some(p) = &m.properties {
-        fields.push(("properties", properties(p)));
+        fields.push(("properties", properties(p, &m.property_order)));
     }
     Object("Packet ", fields)
 }
@@ -175,6 +185,7 @@ mod tests {
             dup: false,
             pkid: 7,
             payload: bytes::Bytes::from_static(b"b"),
+            property_order: vec!["subscriptionIdentifier", "correlationData"],
             properties: Some(PublishProperties {
                 correlation_data: Some(vec![0; 128].into()),
                 subscription_identifiers: vec![1, 128],
@@ -183,6 +194,8 @@ mod tests {
         };
         let packet = publish(&m, true).json();
         assert_eq!(packet["length"], 144);
+        let property_keys: Vec<_> = packet["properties"].as_object().unwrap().keys().collect();
+        assert_eq!(property_keys, ["subscriptionIdentifier", "correlationData"]);
         assert_eq!(
             packet["properties"]["subscriptionIdentifier"],
             serde_json::json!([1, 128])

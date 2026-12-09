@@ -1,5 +1,5 @@
 // MQTT.js forwards selected socket errors and treats a silent close or CONNACK timeout as a reconnect.
-use rumqttc::{mqttbytes::v4 as p4, v5::mqttbytes::v5 as p5};
+use rumqttc::v5::mqttbytes::v5 as p5;
 use std::{fmt, io};
 use tokio_rustls::rustls::{self, CertificateError};
 
@@ -50,7 +50,7 @@ impl PollError {
         use rumqttc::{ConnectionError as E, StateError as S};
         match err {
             E::ConnectionRefused(code) => {
-                Self::message(format!("Connection refused: {}", refusal_v4(code)))
+                Self::message(format!("Connection refused: {}", refusal_v4(code as u8)))
             }
             E::NetworkTimeout
             | E::FlushTimeout
@@ -92,7 +92,27 @@ impl PollError {
         }
     }
 
-    fn io(e: &io::Error, (host, port): (String, u16), tls_reports_errors: bool) -> Self {
+    #[cfg(feature = "flowsdk")]
+    pub fn flow_refused(code: u8, v5: bool) -> Self {
+        let reason = if v5 {
+            flowsdk::mqtt_client::types::reason_code_to_string(code)
+        } else {
+            refusal_v4(code)
+        };
+        Self::message(format!("Connection refused: {reason}"))
+    }
+
+    #[cfg(feature = "flowsdk")]
+    pub fn flow(error: flowsdk::mqtt_client::MqttClientError, v5: bool) -> Self {
+        use flowsdk::mqtt_client::MqttClientError as E;
+        match error {
+            E::ConnectionRefused { reason_code, .. } => Self::flow_refused(reason_code, v5),
+            E::ConnectionLost { .. } | E::OperationTimeout { .. } => Self::Closed,
+            error => Self::message(error),
+        }
+    }
+
+    pub(crate) fn io(e: &io::Error, (host, port): (String, u16), tls_reports_errors: bool) -> Self {
         if let Some(tls) = e
             .get_ref()
             .and_then(|err| err.downcast_ref::<rustls::Error>())
@@ -179,15 +199,14 @@ impl PollError {
     }
 }
 
-fn refusal_v4(code: p4::ConnectReturnCode) -> &'static str {
-    use p4::ConnectReturnCode::*;
+fn refusal_v4(code: u8) -> &'static str {
     match code {
-        Success => "",
-        RefusedProtocolVersion => "Unacceptable protocol version",
-        BadClientId => "Identifier rejected",
-        ServiceUnavailable => "Server unavailable",
-        BadUserNamePassword => "Bad username or password",
-        NotAuthorized => "Not authorized",
+        1 => "Unacceptable protocol version",
+        2 => "Identifier rejected",
+        3 => "Server unavailable",
+        4 => "Bad username or password",
+        5 => "Not authorized",
+        _ => "Unknown reason code",
     }
 }
 
@@ -294,7 +313,7 @@ mod tests {
     #[test]
     fn connack_reasons_use_each_protocols_spelling() {
         assert_eq!(
-            refusal_v4(p4::ConnectReturnCode::BadUserNamePassword),
+            refusal_v4(rumqttc::ConnectReturnCode::BadUserNamePassword as u8),
             "Bad username or password"
         );
         assert_eq!(
