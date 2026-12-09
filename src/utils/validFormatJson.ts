@@ -5,7 +5,19 @@ const longNumber = /-?\d[\d.eE+-]{14,}/
 const legacyEscapes =
   /[\u007f-\u009f\u00ad\u0600-\u0604\u070f\u17b4\u17b5\u200c-\u200f\u2028-\u202f\u2060-\u206f\ud800-\udfff\ufeff\ufff0-\uffff]|\\u[dD][89a-fA-F][\da-fA-F]{2}/
 
+const formatWithBigInt = (jsonStrValue: string): string | undefined => {
+  const value = jsonParse(jsonStrValue)
+  return value ? jsonStringify(value, null, 2) : undefined
+}
+
 export default (jsonStrValue: string): string | undefined => {
+  if (legacyEscapes.test(jsonStrValue)) {
+    try {
+      return formatWithBigInt(jsonStrValue)
+    } catch {
+      // A later duplicate key can discard the escape and allow native formatting.
+    }
+  }
   if (!longNumber.test(jsonStrValue)) {
     try {
       const value = JSON.parse(jsonStrValue)
@@ -16,6 +28,5 @@ export default (jsonStrValue: string): string | undefined => {
       // Retain json-bigint's accepted inputs and error behavior.
     }
   }
-  const value = jsonParse(jsonStrValue)
-  return value ? jsonStringify(value, null, 2) : undefined
+  return formatWithBigInt(jsonStrValue)
 }
