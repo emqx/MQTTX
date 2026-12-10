@@ -1,5 +1,5 @@
 const signInAgain = {
-  zh: '登录状态错误，请重新登录',
+  zh: '登录状态错误，请重新登录。',
   en: 'There is a problem with your sign-in session. Please sign in again.',
   ja: 'ログイン状態に問題があります。再ログインしてください。',
   tr: 'Oturumunuzda bir sorun var. Lütfen yeniden giriş yapın.',
