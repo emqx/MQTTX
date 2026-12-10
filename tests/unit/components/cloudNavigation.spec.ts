@@ -139,7 +139,7 @@ describe('Cloud navigation persistence', () => {
     expect(wrapper.find('iframe').exists()).to.equal(false)
     const alert = wrapper.find('.cloud-session-alert')
     const signIn = wrapper.find('.cloud-signin-button')
-    expect(alert.attributes('title')).to.equal('登录状态错误，请重新登录')
+    expect(alert.attributes('title')).to.equal('登录状态错误，请重新登录。')
     expect(alert.element.nextElementSibling).to.equal(signIn.element)
     expect(calls).not.to.include('login')
   })
