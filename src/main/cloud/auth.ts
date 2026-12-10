@@ -131,24 +131,26 @@ export class CloudAuth {
     this.message = null
   }
   state(): CloudSession {
-    if (!this.loaded) {
-      try {
-        this.token = this.vault.load()
-        this.loaded = true
-        this.message = null
-        if (this.token) {
-          this.status = 'signed-in'
-          this.notify()
-        }
-      } catch (e) {
-        this.message = cloudIssue(e)
-      }
-    }
+    this.ensureLoaded()
     return {
       status: this.status,
       message: this.message,
       expiresAt: this.token ? this.token.expiresAt : null,
       email: this.token ? tokenEmail(this.token.value) : null,
+    }
+  }
+  private ensureLoaded(): void {
+    if (this.loaded) return
+    try {
+      this.token = this.vault.load()
+      this.loaded = true
+      this.message = null
+      if (this.token) {
+        this.status = 'signed-in'
+        this.notify()
+      }
+    } catch (e) {
+      this.message = cloudIssue(e)
     }
   }
   invalidate(message: CloudIssue | null = null): void {
@@ -360,7 +362,11 @@ export class CloudAuth {
     }
   }
   requireSession(): void {
-    if (this.state().status !== 'signed-in' || !this.token) throw new CloudError('LOGIN_REQUIRED')
+    if (!this.isSignedIn() || !this.token) throw new CloudError('LOGIN_REQUIRED')
+  }
+  isSignedIn(): boolean {
+    this.ensureLoaded()
+    return this.status === 'signed-in'
   }
   validate(generation: number): boolean {
     return generation === this.generation && this.status === 'signed-in'
@@ -372,7 +378,7 @@ export class CloudAuth {
   }
   async credentialForRequest(rejected?: CloudAccess): Promise<CloudAccess> {
     if (rejected && !this.validate(rejected.generation)) throw new CloudError('SESSION_CHANGED')
-    this.state()
+    this.ensureLoaded()
     const token = this.token
     if (!token) throw new CloudError('LOGIN_REQUIRED')
     if (this.refreshing) return this.refreshing.result
@@ -400,7 +406,7 @@ export class CloudAuth {
       if (generation !== this.generation) throw new CloudError('SESSION_CHANGED')
       if (error instanceof SyntaxError) this.endSession(new CloudError('AUTH_REFRESH_FAILED'))
       logCloudFailure('token refresh', error)
-      this.endSession(new CloudError('AUTH_REFRESH_UNREACHABLE'))
+      throw new CloudError('CLOUD_UNREACHABLE')
     }
     if (generation !== this.generation) throw new CloudError('SESSION_CHANGED')
     if (status === 403) this.endSession(new CloudError('AUTH_REFRESH_FORBIDDEN'))
