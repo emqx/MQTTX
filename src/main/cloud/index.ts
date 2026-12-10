@@ -335,22 +335,22 @@ function createCloudRuntime(environment: NodeJS.ProcessEnv, packagedDistribution
     },
     createConnection: (args, sender) => {
       requireReadyDocument(args, sender)
-      auth.credential()
+      auth.requireSession()
       return args.connection
     },
     copyText: (args, sender) => {
       requireReadyDocument(args, sender)
-      auth.credential()
+      auth.requireSession()
       clipboard.writeText(args.text)
     },
     copyConnection: (args, sender) => {
       requireReadyDocument(args, sender)
-      auth.credential()
+      auth.requireSession()
       clipboard.writeText(cloudConnectionURL(args.connection))
     },
     requestRemove: (args, sender) => {
       requireReadyDocument(args, sender)
-      auth.credential()
+      auth.requireSession()
     },
     request: async (args, sender) => {
       const page = requireReadyDocument(args, sender)

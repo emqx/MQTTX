@@ -6,7 +6,7 @@ import { randomBytes, createHash, timingSafeEqual } from 'crypto'
 import { AddressInfo } from 'net'
 import { cloudCallbackHtml } from './callbackPage'
 import type { CallbackDiagnostics } from './callbackPage'
-import { CloudToken, CredentialVault } from './storage'
+import type { CloudToken, CredentialVault } from './storage'
 
 import type { CloudSession, CloudSessionStatus, CloudIssue } from '../../types/cloud'
 interface AuthOptions {
@@ -17,6 +17,14 @@ interface AuthOptions {
   now?: () => number
   timeout?: number
 }
+
+export interface CloudAccess {
+  value: string
+  generation: number
+}
+
+const tokenRequestTimeout = 10000
+const refreshBeforeExpiry = 30000
 
 const authErrorDescriptions = [
   ['invalid_request', 'Expected form-encoded request', 'expectedFormEncodedRequest'],
@@ -37,6 +45,27 @@ function readAuthError(data: unknown): CallbackDiagnostics['authError'] {
   if (!match) return
   const [code, , messageKey] = match
   return { code, messageKey }
+}
+
+function readToken(data: unknown, now: number): CloudToken | null {
+  if (!data || typeof data !== 'object') return null
+  const { access_token, refresh_token, token_type, expires_in, scope } = data as Record<string, unknown>
+  if (
+    typeof access_token !== 'string' ||
+    !access_token ||
+    access_token.length > 16384 ||
+    /[\r\n]/.test(access_token) ||
+    typeof refresh_token !== 'string' ||
+    !refresh_token ||
+    token_type !== 'Bearer' ||
+    typeof expires_in !== 'number' ||
+    !Number.isFinite(expires_in) ||
+    expires_in <= 0 ||
+    expires_in > 31536000 ||
+    scope !== 'deployments:read'
+  )
+    return null
+  return { value: access_token, refreshToken: refresh_token, expiresAt: now + expires_in * 1000 }
 }
 
 export function origin(value: string): string {
@@ -79,10 +108,10 @@ export class CloudAuth {
   private readonly openExternal: (url: string) => Promise<void>
   private readonly now: () => number
   private readonly timeout: number
-  private expiryTimer: ReturnType<typeof setTimeout> | undefined
   private token: CloudToken | null
   private pending: { cancel: () => void; authorizationURL: string } | null
-  generation: number
+  private refreshing: { controller: AbortController; result: Promise<CloudAccess> } | undefined
+  private generation: number
   private loaded: boolean
   private status: CloudSessionStatus
   private message: CloudIssue | null
@@ -106,17 +135,15 @@ export class CloudAuth {
       try {
         this.token = this.vault.load()
         this.loaded = true
+        this.message = null
         if (this.token) {
           this.status = 'signed-in'
-          this.scheduleExpiry()
           this.notify()
         }
-        this.message = null
       } catch (e) {
         this.message = cloudIssue(e)
       }
     }
-    if (this.token && this.token.expiresAt <= this.now()) this.invalidate(cloudIssue(new CloudError('AUTH_EXPIRED')))
     return {
       status: this.status,
       message: this.message,
@@ -124,28 +151,14 @@ export class CloudAuth {
       email: this.token ? tokenEmail(this.token.value) : null,
     }
   }
-  private scheduleExpiry(): void {
-    clearTimeout(this.expiryTimer)
-    if (!this.token) return
-    // Node timers are limited to 2^31 - 1 milliseconds; schedule longer lifetimes in steps.
-    this.expiryTimer = setTimeout(() => {
-      if (this.token && this.token.expiresAt <= this.now()) {
-        try {
-          this.invalidate(cloudIssue(new CloudError('AUTH_EXPIRED')))
-        } catch (error) {
-          logCloudFailure('session expiry', error)
-        }
-      } else this.scheduleExpiry()
-    }, Math.min(Math.max(0, this.token.expiresAt - this.now()), 2147483647))
-    this.expiryTimer.unref()
-  }
   invalidate(message: CloudIssue | null = null): void {
-    clearTimeout(this.expiryTimer)
     this.generation++
     this.token = null
     this.loaded = true
     this.status = message ? 'expired' : 'signed-out'
     this.message = message
+    this.refreshing?.controller.abort()
+    this.refreshing = undefined
     if (this.pending) this.pending.cancel()
     try {
       this.vault.clear()
@@ -154,6 +167,20 @@ export class CloudAuth {
       this.notify()
     }
   }
+  private requestToken(fields: Record<string, string>, signal: AbortSignal): Promise<Response> {
+    return fetch(`${this.authURL}/api/v2/oauth/token`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'User-Agent': `MQTTX/${version} (${process.platform}; ${process.arch})`,
+      },
+      credentials: 'omit',
+      redirect: 'error',
+      body: new URLSearchParams({ ...fields, client_id: 'mqttx' }),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(tokenRequestTimeout)]),
+    })
+  }
+
   async login(locale = 'en'): Promise<CloudSession> {
     if (this.pending) {
       const { authorizationURL } = this.pending
@@ -226,22 +253,15 @@ export class CloudAuth {
       diagnostics.phase = 'token request'
       let jsonResponse: boolean | undefined
       try {
-        const response = await fetch(`${this.authURL}/api/v2/oauth/token`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'User-Agent': `MQTTX/${version} (${process.platform}; ${process.arch})`,
-          },
-          redirect: 'error',
-          body: new URLSearchParams({
+        const response = await this.requestToken(
+          {
             grant_type: 'authorization_code',
-            client_id: 'mqttx',
             code,
             redirect_uri: redirectURI,
             code_verifier: verifier,
-          }),
-          signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10000)]),
-        })
+          },
+          abort.signal,
+        )
         diagnostics.httpStatus = response.status
         jsonResponse = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'application/json'
         diagnostics.phase = 'token response parsing'
@@ -251,27 +271,15 @@ export class CloudAuth {
           diagnostics.authError = readAuthError(data)
           throw new CloudError('AUTH_RESULT_INVALID')
         }
-        if (
-          typeof data.access_token !== 'string' ||
-          !data.access_token ||
-          data.access_token.length > 16384 ||
-          /[\r\n]/.test(data.access_token) ||
-          data.token_type !== 'Bearer' ||
-          !Number.isFinite(data.expires_in) ||
-          data.expires_in <= 0 ||
-          data.expires_in > 31536000 ||
-          data.scope !== 'deployments:read'
-        )
-          throw new CloudError('AUTH_RESULT_INVALID')
+        const token = readToken(data, this.now())
+        if (!token) throw new CloudError('AUTH_RESULT_INVALID')
         if (settled || run !== this.generation) throw new CloudError('AUTH_CANCELLED')
-        const token = { value: data.access_token, expiresAt: this.now() + data.expires_in * 1000 }
         // Persist successfully before exposing the new session in memory.
         diagnostics.phase = 'session storage'
         this.vault.save(token)
         diagnostics.phase = 'session activation'
         this.token = token
         this.status = 'signed-in'
-        this.scheduleExpiry()
         this.message = null
         this.notify()
         settle()
@@ -351,20 +359,82 @@ export class CloudAuth {
       this.stateListeners.delete(listener)
     }
   }
-  credential(): CloudToken & { generation: number } {
+  requireSession(): void {
     if (this.state().status !== 'signed-in' || !this.token) throw new CloudError('LOGIN_REQUIRED')
-    return { ...this.token, generation: this.generation }
   }
   validate(generation: number): boolean {
-    return this.state().status === 'signed-in' && generation === this.generation
+    return generation === this.generation && this.status === 'signed-in'
   }
-  reject(generation: number): CloudSession {
-    if (this.validate(generation)) this.invalidate(cloudIssue(new CloudError('AUTH_REJECTED')))
-    return this.state()
+  rejectCredential(access: CloudAccess): never {
+    // A late 401 can refer to a token replaced by another request in this session.
+    if (!this.validate(access.generation) || this.token?.value !== access.value) throw new CloudError('SESSION_CHANGED')
+    this.endSession(new CloudError('CLOUD_UNAUTHORIZED'))
+  }
+  async credentialForRequest(rejected?: CloudAccess): Promise<CloudAccess> {
+    if (rejected && !this.validate(rejected.generation)) throw new CloudError('SESSION_CHANGED')
+    this.state()
+    const token = this.token
+    if (!token) throw new CloudError('LOGIN_REQUIRED')
+    if (this.refreshing) return this.refreshing.result
+    const { value, expiresAt, refreshToken } = token
+    const generation = this.generation
+    if (rejected ? value !== rejected.value : expiresAt > this.now() + refreshBeforeExpiry) return { value, generation }
+
+    const controller = new AbortController()
+    const result = this.refresh(refreshToken, generation, controller.signal).finally(() => {
+      if (this.refreshing?.controller === controller) this.refreshing = undefined
+      controller.abort()
+    })
+    this.refreshing = { controller, result }
+    return result
+  }
+
+  private async refresh(refreshToken: string, generation: number, signal: AbortSignal): Promise<CloudAccess> {
+    let status: number
+    let data: unknown
+    try {
+      const response = await this.requestToken({ grant_type: 'refresh_token', refresh_token: refreshToken }, signal)
+      status = response.status
+      if (status === 200 || status === 400) data = await response.json()
+    } catch (error) {
+      if (generation !== this.generation) throw new CloudError('SESSION_CHANGED')
+      if (error instanceof SyntaxError) this.endSession(new CloudError('AUTH_REFRESH_FAILED'))
+      logCloudFailure('token refresh', error)
+      this.endSession(new CloudError('AUTH_REFRESH_UNREACHABLE'))
+    }
+    if (generation !== this.generation) throw new CloudError('SESSION_CHANGED')
+    if (status === 403) this.endSession(new CloudError('AUTH_REFRESH_FORBIDDEN'))
+    if (status === 429) throw new CloudError('RATE_LIMITED')
+    if (status >= 500) throw new CloudError('CLOUD_UNAVAILABLE')
+    if (status === 400 && data && typeof data === 'object' && 'error' in data && data.error === 'invalid_grant')
+      this.endSession(new CloudError('AUTH_REJECTED'))
+
+    const next = status === 200 ? readToken(data, this.now()) : null
+    if (!next) this.endSession(new CloudError('AUTH_REFRESH_FAILED'))
+    try {
+      this.vault.save(next)
+    } catch (error) {
+      // Auth has already rotated the pair, so the saved credentials cannot be reused.
+      logCloudFailure('refreshed session storage', error)
+      this.endSession(new CloudError('STORAGE_WRITE_FAILED'))
+    }
+    this.token = next
+    this.notify()
+    return { value: next.value, generation }
+  }
+
+  private endSession(error: CloudError): never {
+    try {
+      this.invalidate(cloudIssue(error))
+    } catch (cause) {
+      logCloudFailure('clearing unusable session', cause)
+    }
+    throw error
   }
   dispose(): void {
-    clearTimeout(this.expiryTimer)
     this.generation++
+    this.refreshing?.controller.abort()
+    this.refreshing = undefined
     if (this.pending) this.pending.cancel()
     this.stateListeners.clear()
     this.token = null
