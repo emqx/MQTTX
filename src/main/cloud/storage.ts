@@ -5,6 +5,7 @@ import { randomUUID } from 'crypto'
 
 export interface CloudToken {
   value: string
+  refreshToken: string
   expiresAt: number
 }
 export interface CredentialProtection {
@@ -64,7 +65,13 @@ export class CredentialStore {
     const value = JSON.parse(this.secure.decryptString(Buffer.from(encrypted, 'base64')))
     if (value.binding !== this.binding || value.generation !== this.generation()) return null
     const t = value.token
-    if (!t || typeof t.value !== 'string' || !Number.isFinite(t.expiresAt))
+    if (
+      !t ||
+      typeof t.value !== 'string' ||
+      typeof t.refreshToken !== 'string' ||
+      !t.refreshToken ||
+      !Number.isFinite(t.expiresAt)
+    )
       throw new CloudError('STORED_SESSION_INVALID')
     return t
   }

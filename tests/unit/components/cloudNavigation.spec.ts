@@ -115,6 +115,35 @@ describe('Cloud navigation persistence', () => {
     document.body.className = bodyClass
   })
 
+  it('shows an expired session error above the browser sign-in button', async () => {
+    wrapper.vm.$i18n.locale = 'zh'
+    await router.push('/cloud')
+    await settle()
+    expect(wrapper.find('iframe').exists()).to.equal(true)
+
+    listener(
+      {},
+      {
+        ...signedIn,
+        revision: 2,
+        session: {
+          status: 'expired',
+          message: { code: 'AUTH_REFRESH_FAILED', params: {} },
+          expiresAt: null,
+          email: null,
+        },
+      },
+    )
+    await settle()
+
+    expect(wrapper.find('iframe').exists()).to.equal(false)
+    const alert = wrapper.find('.cloud-session-alert')
+    const signIn = wrapper.find('.cloud-signin-button')
+    expect(alert.attributes('title')).to.equal('登录状态错误，请重新登录')
+    expect(alert.element.nextElementSibling).to.equal(signIn.element)
+    expect(calls).not.to.include('login')
+  })
+
   it('loads Cloud lazily and keeps the same attached iframe when opening a connection and returning', async () => {
     expect(wrapper.find('.cloud-view').exists()).to.equal(false)
     expect(calls).not.to.include('enter')
