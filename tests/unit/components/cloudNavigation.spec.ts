@@ -192,7 +192,7 @@ describe('Cloud navigation persistence', () => {
           active: cause === 'removal' ? null : release,
           session: {
             status: cause === 'expiry' ? 'expired' : 'signed-out',
-            message: cause === 'expiry' ? { code: 'AUTH_EXPIRED', params: {} } : null,
+            message: cause === 'expiry' ? { code: 'AUTH_REJECTED', params: {} } : null,
             expiresAt: null,
             email: null,
           },

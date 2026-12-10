@@ -468,7 +468,6 @@ export default {
     },
     AUTH_REJECTED: signInAgain,
     AUTH_REFRESH_FAILED: signInAgain,
-    AUTH_REFRESH_UNREACHABLE: signInAgain,
     AUTH_REFRESH_FORBIDDEN: signInAgain,
     CLOUD_UNAUTHORIZED: signInAgain,
   },

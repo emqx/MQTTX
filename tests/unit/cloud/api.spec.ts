@@ -294,21 +294,34 @@ describe('Cloud API transport', () => {
     })
   }
 
-  it('ends the session after a refresh network failure', async () => {
-    time += 61000
-    let calls = 0
-    globalThis.fetch = async (url) => {
-      assert.strictEqual(url, tokenURL)
-      calls++
-      throw new TypeError('Synthetic network failure')
-    }
-    await expectRejection(get(), { code: 'AUTH_REFRESH_UNREACHABLE' })
-    await expectRejection(get(), { code: 'LOGIN_REQUIRED' })
-    assert.strictEqual(calls, 1)
-    assert.isNull(saved)
-    assert.strictEqual(auth.state().status, 'expired')
-    assert.strictEqual(auth.state().message?.code, 'AUTH_REFRESH_UNREACHABLE')
-  })
+  for (const [scenario, error] of [
+    ['network failure', new TypeError('Synthetic network failure')],
+    ['timeout', new DOMException('Synthetic timeout', 'TimeoutError')],
+  ] as const) {
+    it(`keeps the session and allows a later GET after a refresh ${scenario}`, async () => {
+      time += 61000
+      const original = saved
+      const requests: string[] = []
+      globalThis.fetch = async (url, options) => {
+        requests.push(String(url))
+        if (url === tokenURL) {
+          if (requests.length === 1) throw error
+          return renewedToken()
+        }
+        assert.deepEqual(options?.headers, { Authorization: 'Bearer rotated-access-token' })
+        return Response.json([])
+      }
+
+      await expectRejection(get(), { code: 'CLOUD_UNREACHABLE' })
+      assert.deepEqual(requests, [tokenURL])
+      assert.deepEqual(saved, original)
+      assert.strictEqual(auth.state().status, 'signed-in')
+      assert.isNull(auth.state().message)
+
+      assert.deepEqual(await get(), [])
+      assert.deepEqual(requests, [tokenURL, tokenURL, accessURL + path])
+    })
+  }
 
   it('ends the session if the refresh response omits a token', async () => {
     time += 61000
