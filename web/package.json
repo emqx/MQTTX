@@ -15,7 +15,10 @@
     "start:docker": "yarn build:docker && http-server dist -o /",
     "test:unit": "yarn vue:cli test:unit",
     "test:e2e": "yarn vue:cli test:e2e",
-    "lint": "yarn vue:cli lint"
+    "format": "prettier --write --cache --cache-location node_modules/.cache/prettier/format-cache \"src/**/*.{ts,vue,scss}\"",
+    "typecheck": "node node_modules/@typescript/native/bin/tsc --noEmit -p tsconfig.json",
+    "lint": "prettier --write --cache --cache-location node_modules/.cache/prettier/lint-cache \"src/**/*.{ts,vue,scss}\" && eslint --fix --ext .ts,.vue src",
+    "lint:check": "prettier --check --cache --cache-location node_modules/.cache/prettier/lint-cache \"src/**/*.{ts,vue,scss}\" && eslint --ext .ts,.vue src"
   },
   "engines": {
     "node": ">=18"
@@ -59,6 +62,7 @@
     "@types/mocha": "^5.2.7",
     "@types/node": "18.19.76",
     "@types/ws": "^8.5.3",
+    "@typescript/native": "npm:typescript@7.0.2",
     "@typescript-eslint/eslint-plugin": "^3.8.0",
     "@typescript-eslint/parser": "^3.8.0",
     "@vue/cli-plugin-babel": "^3.12.1",
@@ -66,21 +70,20 @@
     "@vue/cli-plugin-typescript": "^3.12.1",
     "@vue/cli-plugin-unit-mocha": "^3.12.1",
     "@vue/cli-service": "^3.12.1",
-    "@vue/eslint-config-prettier": "^6.0.0",
     "@vue/test-utils": "1.0.0-beta.29",
     "babel-plugin-component": "^1.1.1",
     "chai": "^4.1.2",
     "cross-env": "^7.0.3",
     "eslint": "6.5.1",
     "eslint-config-prettier": "^6.11.0",
-    "eslint-plugin-prettier": "^3.1.4",
     "http-server": "^14.1.1",
     "monaco-editor-webpack-plugin": "^4.0.0",
-    "prettier": "^2.0.5",
+    "prettier": "2.8.8",
     "raw-loader": "^4.0.2",
     "sass": "1.32.13",
     "sass-loader": "^10.1.1",
-    "typescript": "^4.9.5",
+    "typescript": "^5.9.3",
+    "vue-eslint-parser": "^7.0.2",
     "vue-template-compiler": "~2.6.10"
   }
 }

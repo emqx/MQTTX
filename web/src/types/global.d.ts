@@ -127,7 +127,7 @@ declare global {
     }
     activeConnection: {
       [id: string]: {
-        client: MqttClient | {}
+        client: MqttClient | Record<string, unknown>
         messages: MessageModel[]
         subscriptions?: SubscriptionModel[]
       }
