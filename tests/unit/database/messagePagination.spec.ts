@@ -258,4 +258,65 @@ describe('MessageService history pagination (SQLite)', () => {
       ids([10001, 20001, 30001, 40001, 50001, 60001, 70001]),
     )
   })
+
+  describe('messages sharing the same createAt', () => {
+    const tied = ['a', 'b', 'c', 'd', 'e'].map((key) => makeMessage(30001, { id: `tie-${key}` }))
+    const expected = ['message-10001', 'message-20001', ...tied.map((m) => m.id), 'message-40001', 'message-50001']
+    const seedTied = async () => {
+      await seed([10001, 20001, 40001, 50001])
+      await repository.save(tied.slice().reverse())
+    }
+
+    it('walks before pages across the tied boundary without losing or repeating messages', async () => {
+      await seedTied()
+      const collected: MessageModel[] = []
+      let boundary: { id?: string; createAt: string } = { id: 'message-99999', createAt: timestamp(110000) }
+      for (let page = 0; page < 4; page++) {
+        const result = await service.loadMore('connection', boundary.createAt, 'before', {
+          limit: 2,
+          cursorId: boundary.id,
+        })
+        if (!result.list.length) break
+        collected.unshift(...result.list)
+        boundary = result.list[0]
+      }
+      expect(messageIds(collected)).to.deep.equal(expected)
+    })
+
+    it('walks after pages across the tied boundary without losing or repeating messages', async () => {
+      await seedTied()
+      const collected: MessageModel[] = []
+      let boundary: { id?: string; createAt: string } = { createAt: timestamp(0) }
+      for (let page = 0; page < 4; page++) {
+        const result = await service.loadMore('connection', boundary.createAt, 'after', {
+          limit: 2,
+          cursorId: boundary.id,
+        })
+        if (!result.list.length) break
+        collected.push(...result.list)
+        boundary = result.list[result.list.length - 1]
+      }
+      expect(messageIds(collected)).to.deep.equal(expected)
+    })
+
+    it('keeps the initial page and the following before page contiguous across ties', async () => {
+      await seedTied()
+      const initial = await service.get('connection', { limit: 3 })
+      expect(messageIds(initial.list)).to.deep.equal(['tie-e', 'message-40001', 'message-50001'])
+      const older = await service.loadMore('connection', initial.list[0].createAt, 'before', {
+        limit: 3,
+        cursorId: initial.list[0].id,
+      })
+      expect(messageIds(older.list)).to.deep.equal(['tie-b', 'tie-c', 'tie-d'])
+    })
+
+    it('leaves distinct timestamps unchanged when a cursor id is given', async () => {
+      await seed([10001, 20001, 30001])
+      const result = await service.loadMore('connection', timestamp(30001), 'before', {
+        limit: 5,
+        cursorId: 'message-30001',
+      })
+      expect(messageIds(result.list)).to.deep.equal(ids([10001, 20001]))
+    })
+  })
 })

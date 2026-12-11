@@ -1095,6 +1095,7 @@ export default class ConnectionsDetail extends Vue {
       msgType: this.msgType,
       topic: this.activeTopic,
       searchParams: this.searchParams,
+      cursorId: id,
     })
     return { curMsgId: id, list, moreMsg }
   }
