@@ -28,7 +28,7 @@ const isYaml = (filePath: string): boolean => {
 const getYaml = (): typeof YAML => require('js-yaml')
 
 const parseYamlOrJson = (data: string, isYaml: boolean): Options => {
-  return isYaml ? getYaml().load(data) : JSON.parse(data)
+  return isYaml ? (getYaml().load(data) as Options) : JSON.parse(data)
 }
 
 const stringifyToYamlOrJson = (data: Options, isYaml: boolean): string => {

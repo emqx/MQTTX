@@ -5,7 +5,7 @@
     "strict": true,
     "jsx": "preserve",
     "importHelpers": true,
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
     "experimentalDecorators": true,
     "strictFunctionTypes": false,
     "resolveJsonModule": true,
@@ -13,31 +13,18 @@
     "allowSyntheticDefaultImports": true,
     "sourceMap": true,
     "emitDecoratorMetadata": true,
-    "baseUrl": ".",
     "skipLibCheck": true,
-    "types": [
-      "webpack-env",
-      "mocha",
-      "chai"
-    ],
+    "types": ["webpack-env", "mocha", "chai"],
     "paths": {
-      "@/*": [
-        "src/*"
-      ]
+      "@/*": ["./src/*"],
+      "vuex": ["./node_modules/vuex/types/index.d.ts"]
     },
-    "lib": [
-      "esnext",
-      "dom",
-      "dom.iterable",
-      "scripthost"
-    ]
+    "lib": ["esnext", "dom", "dom.iterable", "scripthost"]
   },
   "vueCompilerOptions": {
     "target": 2,
     "experimentalUseElementAccessInTemplate": true,
-    "extensions": [
-      ".vue"
-    ],
+    "extensions": [".vue"]
   },
   "include": [
     "src/**/*.ts",
@@ -48,7 +35,5 @@
     "tests/**/*.tsx",
     "main/**/*.ts"
   ],
-  "exclude": [
-    "node_modules"
-  ]
+  "exclude": ["node_modules"]
 }

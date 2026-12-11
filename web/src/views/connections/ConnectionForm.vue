@@ -803,7 +803,7 @@ export default class ConnectionCreate extends Vue {
     }
   }
 
-  private async loadData(reload: boolean = false): Promise<void> {
+  private async loadData(reload = false): Promise<void> {
     this.suggestConnections = await loadSuggestConnections()
   }
 

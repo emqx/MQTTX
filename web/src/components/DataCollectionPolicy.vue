@@ -28,7 +28,7 @@ export default class Leftbar extends Vue {
   @Prop({ default: false }) public visible!: boolean
 
   private showDialog: boolean = this.visible
-  private renderedContent: string = ''
+  private renderedContent = ''
 
   @Watch('visible')
   private onVisibleChanged(val: boolean) {
