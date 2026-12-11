@@ -30,7 +30,6 @@
     :content="block.content"
     :streaming="Boolean(block.streaming)"
     :copy-text="$t('common.copy')"
-    :copy-failed-text="$t('common.copyFailed')"
     :copied-text="$t('common.copied')"
   />
 </template>

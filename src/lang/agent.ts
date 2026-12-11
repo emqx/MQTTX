@@ -509,22 +509,6 @@ export default {
       hu: 'Jóváhagyásra vár',
       ko: '승인 대기',
     },
-    running: {
-      zh: '运行中',
-      en: 'Running',
-      tr: 'Çalışıyor',
-      ja: '実行中',
-      hu: 'Fut',
-      ko: '실행 중',
-    },
-    done: {
-      zh: '已完成',
-      en: 'Completed',
-      tr: 'Tamamlandı',
-      ja: '完了',
-      hu: 'Kész',
-      ko: '완료됨',
-    },
     denied: {
       zh: '已拒绝',
       en: 'Denied',

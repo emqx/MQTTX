@@ -37,7 +37,6 @@ export default class MessageRender extends Vue {
   @Prop({ required: true }) readonly content!: string
   @Prop({ default: false }) readonly streaming!: boolean
   @Prop({ default: 'Copy' }) readonly copyText!: string
-  @Prop({ default: 'Copy failed' }) readonly copyFailedText!: string
   @Prop({ default: 'Copied' }) readonly copiedText!: string
 
   get blocks(): MarkdownBlock[] {

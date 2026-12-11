@@ -94,71 +94,31 @@ const LANGUAGE_LABELS: Record<string, string> = {
 
 const TERMINAL_LANGUAGES = new Set(['bash', 'sh', 'shell', 'zsh', 'console', 'terminal', 'cmd', 'powershell', 'pwsh'])
 
-const EXTENSION_LANGUAGE_MAP: Record<string, string> = {
-  js: 'javascript',
-  mjs: 'javascript',
-  cjs: 'javascript',
-  jsx: 'javascript',
-  ts: 'typescript',
-  tsx: 'typescript',
-  json: 'json',
-  py: 'python',
-  sh: 'bash',
-  bash: 'bash',
-  zsh: 'bash',
-  yml: 'yaml',
-  yaml: 'yaml',
-  xml: 'xml',
-  html: 'html',
-  htm: 'html',
-  svg: 'svg',
-  sql: 'sql',
-  java: 'java',
-  go: 'go',
-  rs: 'rust',
-  c: 'c',
-  h: 'c',
-  cpp: 'cpp',
-  cc: 'cpp',
-  cxx: 'cpp',
-  hpp: 'cpp',
-  cs: 'csharp',
-  php: 'php',
-  rb: 'ruby',
-  swift: 'swift',
-  kt: 'kotlin',
-  scala: 'scala',
-  erl: 'erlang',
-  dart: 'dart',
+const FILENAME_LANGUAGE_OVERRIDES: Record<string, string> = {
   md: 'markdown',
   txt: 'text',
-  env: 'bash',
-  toml: 'yaml',
-  ini: 'yaml',
   conf: 'bash',
   cfg: 'bash',
-  proto: 'c',
 }
+
+const cleanLanguage = (language?: string): string => (language || '').trim().toLowerCase().split(/\s+/)[0] || ''
 
 /** Normalizes a raw code fence language name into a Prism grammar key */
 export const normalizeLanguage = (language?: string): string => {
-  const cleaned = (language || '').trim().toLowerCase().split(/\s+/)[0] || ''
+  const cleaned = cleanLanguage(language)
   if (!cleaned) return ''
   return LANGUAGE_ALIASES[cleaned] || cleaned
 }
 
 /** Display label shown in the header of a code block */
 export const formatLanguageLabel = (language?: string): string => {
-  const cleaned = (language || '').trim().toLowerCase().split(/\s+/)[0] || ''
+  const cleaned = cleanLanguage(language)
   if (!cleaned) return 'Text'
   return LANGUAGE_LABELS[cleaned] || LANGUAGE_LABELS[normalizeLanguage(cleaned)] || cleaned.toUpperCase()
 }
 
 /** Whether a code fence represents shell / CLI commands */
-export const isTerminalLanguage = (language?: string): boolean => {
-  const cleaned = (language || '').trim().toLowerCase().split(/\s+/)[0] || ''
-  return TERMINAL_LANGUAGES.has(cleaned)
-}
+export const isTerminalLanguage = (language?: string): boolean => TERMINAL_LANGUAGES.has(cleanLanguage(language))
 
 /** Infers a code language from a filename or path */
 export const languageFromFilename = (filename: string): string => {
@@ -167,7 +127,7 @@ export const languageFromFilename = (filename: string): string => {
   const dotIndex = base.lastIndexOf('.')
   if (dotIndex === -1 || dotIndex === base.length - 1) return 'text'
   const ext = base.slice(dotIndex + 1)
-  return EXTENSION_LANGUAGE_MAP[ext] || ext
+  return FILENAME_LANGUAGE_OVERRIDES[ext] || LANGUAGE_ALIASES[ext] || ext
 }
 
 /** Highlights source code with Prism, falling back safely to HTML-escaped plain text */

@@ -662,9 +662,6 @@
         background: transparent;
       }
     }
-    .code-toolbar {
-      margin: var(--agent-space-4) 0;
-    }
     ul,
     ol {
       padding-left: 1.4em;
@@ -2301,8 +2298,7 @@
     align-items: center;
     flex: none;
   }
-  .context-meter-wrap + .model,
-  .context-meter + .model {
+  .context-meter-wrap + .model {
     margin-left: var(--agent-space-2);
   }
   .context-meter .context-ring {

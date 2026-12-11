@@ -109,15 +109,18 @@ export default class AgentContextMeter extends Vue {
     return `${(this.percent / 100) * RING_LENGTH} ${RING_LENGTH}`
   }
 
-  get formattedTotal(): string {
+  get usedLabel(): string {
     const approx = this.estimated ? (this.$t('agent.contextApprox') as string) : ''
-    return `${approx}${formatTokens(this.tokens)} / ${formatTokens(this.window)}`
+    return `${approx}${formatTokens(this.tokens)}`
+  }
+
+  get formattedTotal(): string {
+    return `${this.usedLabel} / ${formatTokens(this.window)}`
   }
 
   get contextUsageText(): string {
-    const approx = this.estimated ? (this.$t('agent.contextApprox') as string) : ''
     return this.$t('agent.contextUsage', {
-      used: `${approx}${formatTokens(this.tokens)}`,
+      used: this.usedLabel,
       total: formatTokens(this.window),
       percent: this.percent,
     }) as string
@@ -125,36 +128,15 @@ export default class AgentContextMeter extends Vue {
 
   get breakdownRows(): BreakdownRow[] {
     if (!this.usage || this.estimated) return []
-    const rows: BreakdownRow[] = []
-    if (typeof this.usage.inputTokens === 'number') {
-      rows.push({
-        key: 'input',
-        labelKey: 'agent.contextCard.input',
-        value: formatTokens(this.usage.inputTokens),
-      })
-    }
-    if (typeof this.usage.outputTokens === 'number') {
-      rows.push({
-        key: 'output',
-        labelKey: 'agent.contextCard.output',
-        value: formatTokens(this.usage.outputTokens),
-      })
-    }
-    if (typeof this.usage.reasoningTokens === 'number' && this.usage.reasoningTokens > 0) {
-      rows.push({
-        key: 'reasoning',
-        labelKey: 'agent.contextCard.reasoning',
-        value: formatTokens(this.usage.reasoningTokens),
-      })
-    }
-    if (typeof this.usage.cachedInputTokens === 'number' && this.usage.cachedInputTokens > 0) {
-      rows.push({
-        key: 'cached',
-        labelKey: 'agent.contextCard.cached',
-        value: formatTokens(this.usage.cachedInputTokens),
-      })
-    }
-    return rows
+    const items: Array<{ key: string; labelKey: string; count?: number; skipZero?: boolean }> = [
+      { key: 'input', labelKey: 'agent.contextCard.input', count: this.usage.inputTokens },
+      { key: 'output', labelKey: 'agent.contextCard.output', count: this.usage.outputTokens },
+      { key: 'reasoning', labelKey: 'agent.contextCard.reasoning', count: this.usage.reasoningTokens, skipZero: true },
+      { key: 'cached', labelKey: 'agent.contextCard.cached', count: this.usage.cachedInputTokens, skipZero: true },
+    ]
+    return items
+      .filter((item) => typeof item.count === 'number' && (!item.skipZero || item.count > 0))
+      .map((item) => ({ key: item.key, labelKey: item.labelKey, value: formatTokens(item.count as number) }))
   }
 
   private compactNow(): void {

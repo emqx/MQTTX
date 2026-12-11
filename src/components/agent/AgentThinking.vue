@@ -15,7 +15,13 @@
     </button>
     <div class="reasoning-collapse">
       <div class="reasoning-collapse-inner">
-        <div ref="body" class="reasoning-body" @scroll.passive="onBodyScroll" v-html="renderedReasoning"></div>
+        <div
+          v-if="hasOpened"
+          ref="body"
+          class="reasoning-body"
+          @scroll.passive="onBodyScroll"
+          v-html="renderedReasoning"
+        ></div>
       </div>
     </div>
   </div>
@@ -41,6 +47,8 @@ export default class AgentThinking extends Vue {
   @Prop({ default: null }) readonly finishedAt!: number | null
 
   private isOpen = false
+  /** Defers Markdown rendering of historical reasoning blocks until first expanded */
+  private hasOpened = false
   private userToggled = false
   private hasAutoClosed = false
   private hasEverStreamed = false
@@ -51,6 +59,7 @@ export default class AgentThinking extends Vue {
 
   created() {
     this.isOpen = this.isStreaming
+    this.hasOpened = this.isStreaming
     if (this.isStreaming) {
       this.hasEverStreamed = true
       this.startTick()
@@ -90,13 +99,14 @@ export default class AgentThinking extends Vue {
   }
 
   get renderedReasoning(): string {
-    return renderSafeMarkdown(this.reasoning, this.isStreaming)
+    return this.hasOpened ? renderSafeMarkdown(this.reasoning, this.isStreaming) : ''
   }
 
   private toggle(): void {
     this.clearCloseTimer()
     this.userToggled = true
     this.isOpen = !this.isOpen
+    if (this.isOpen) this.hasOpened = true
   }
 
   private startTick(): void {
@@ -128,7 +138,10 @@ export default class AgentThinking extends Vue {
       this.hasAutoClosed = false
       this.clearCloseTimer()
       this.startTick()
-      if (!this.userToggled) this.isOpen = true
+      if (!this.userToggled) {
+        this.isOpen = true
+        this.hasOpened = true
+      }
       return
     }
     this.stopTick()

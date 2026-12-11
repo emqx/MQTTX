@@ -5,7 +5,6 @@
       'is-terminal': isTerminal,
       'is-wrapped': wrapped,
       'is-collapsed': isCollapsed,
-      'is-streaming': !closed,
     }"
     data-test="code-block"
   >
@@ -21,8 +20,8 @@
           v-if="collapsible"
           type="button"
           class="code-btn"
-          :title="expanded ? t('agent.codeBlock.collapse', 'Collapse') : t('agent.codeBlock.expand', 'Expand')"
-          :aria-label="expanded ? t('agent.codeBlock.collapse', 'Collapse') : t('agent.codeBlock.expand', 'Expand')"
+          :title="collapseLabel"
+          :aria-label="collapseLabel"
           @click="expanded = !expanded"
         >
           <i :class="expanded ? 'el-icon-arrow-up' : 'el-icon-arrow-down'"></i>
@@ -49,9 +48,7 @@
           @click="insertToEditor"
         >
           <i :class="inserted ? 'el-icon-check' : 'el-icon-document-add'"></i>
-          <span>{{
-            inserted ? t('agent.codeBlock.inserted', 'Inserted') : t('agent.insertCodeToEditor', 'Insert')
-          }}</span>
+          <span>{{ insertLabel }}</span>
         </button>
         <button
           type="button"
@@ -68,7 +65,7 @@
       </div>
     </div>
     <div class="code-body">
-      <pre :class="preClass"><code :class="codeClass" v-html="highlightedHtml"></code></pre>
+      <pre :class="languageClass || 'language-none'"><code :class="languageClass" v-html="highlightedHtml"></code></pre>
       <div v-if="isCollapsed" class="code-fade">
         <button type="button" class="code-expand-btn" @click="expanded = true">
           <i class="el-icon-arrow-down"></i>
@@ -84,6 +81,7 @@ import { Component, Vue, Prop } from 'vue-property-decorator'
 import { formatLanguageLabel, highlightCode, isTerminalLanguage, normalizeLanguage } from '@/utils/ai/agent/markdown'
 
 const COLLAPSE_THRESHOLD_LINES = 36
+const FEEDBACK_RESET_MS = 1800
 
 @Component
 export default class AgentCodeBlock extends Vue {
@@ -99,8 +97,7 @@ export default class AgentCodeBlock extends Vue {
   private expanded = false
   private copied = false
   private inserted = false
-  private copyTimer: number | null = null
-  private insertTimer: number | null = null
+  private timers: Partial<Record<'copied' | 'inserted', number>> = {}
 
   private t(key: string, fallback: string, params?: Record<string, unknown>): string {
     const translator = (this as any).$t
@@ -109,8 +106,9 @@ export default class AgentCodeBlock extends Vue {
     return result === key ? fallback : result
   }
 
-  get normalizedLanguage(): string {
-    return normalizeLanguage(this.language)
+  get languageClass(): string {
+    const normalized = normalizeLanguage(this.language)
+    return normalized ? `language-${normalized}` : ''
   }
 
   get languageLabel(): string {
@@ -122,8 +120,7 @@ export default class AgentCodeBlock extends Vue {
   }
 
   get lineCount(): number {
-    if (!this.code) return 0
-    return this.code.split('\n').length
+    return this.code ? this.code.split('\n').length : 0
   }
 
   get collapsible(): boolean {
@@ -134,45 +131,39 @@ export default class AgentCodeBlock extends Vue {
     return this.collapsible && !this.expanded
   }
 
+  get collapseLabel(): string {
+    return this.expanded ? this.t('agent.codeBlock.collapse', 'Collapse') : this.t('agent.codeBlock.expand', 'Expand')
+  }
+
+  get insertLabel(): string {
+    return this.inserted ? this.t('agent.codeBlock.inserted', 'Inserted') : this.t('agent.insertCodeToEditor', 'Insert')
+  }
+
   get expandLabel(): string {
-    const fallback = `Show all ${this.lineCount} lines`
-    return this.t('agent.codeBlock.showAllLines', fallback, { n: this.lineCount })
-  }
-
-  get preClass(): string {
-    return this.normalizedLanguage ? `language-${this.normalizedLanguage}` : 'language-none'
-  }
-
-  get codeClass(): string {
-    return this.normalizedLanguage ? `language-${this.normalizedLanguage}` : ''
+    return this.t('agent.codeBlock.showAllLines', `Show all ${this.lineCount} lines`, { n: this.lineCount })
   }
 
   get highlightedHtml(): string {
     return highlightCode(this.code, this.language)
   }
 
+  private flashFlag(flag: 'copied' | 'inserted'): void {
+    this[flag] = true
+    const existing = this.timers[flag]
+    if (existing !== undefined) window.clearTimeout(existing)
+    this.timers[flag] = window.setTimeout(() => {
+      this[flag] = false
+      delete this.timers[flag]
+    }, FEEDBACK_RESET_MS)
+  }
+
   private async copyCode(): Promise<void> {
+    if (!navigator.clipboard?.writeText) return
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(this.code)
-      } else {
-        const textarea = document.createElement('textarea')
-        textarea.value = this.code
-        textarea.style.position = 'fixed'
-        textarea.style.opacity = '0'
-        document.body.appendChild(textarea)
-        textarea.select()
-        document.execCommand('copy')
-        document.body.removeChild(textarea)
-      }
-      this.copied = true
-      if (this.copyTimer !== null) window.clearTimeout(this.copyTimer)
-      this.copyTimer = window.setTimeout(() => {
-        this.copied = false
-        this.copyTimer = null
-      }, 1800)
+      await navigator.clipboard.writeText(this.code)
+      this.flashFlag('copied')
     } catch {
-      this.$emit('copy-failed')
+      // Clipboard unavailable
     }
   }
 
@@ -185,17 +176,13 @@ export default class AgentCodeBlock extends Vue {
       // Outside Electron (e.g. unit tests) rely on the emitted event
     }
     this.$emit('insert', this.code)
-    this.inserted = true
-    if (this.insertTimer !== null) window.clearTimeout(this.insertTimer)
-    this.insertTimer = window.setTimeout(() => {
-      this.inserted = false
-      this.insertTimer = null
-    }, 1800)
+    this.flashFlag('inserted')
   }
 
   beforeDestroy(): void {
-    if (this.copyTimer !== null) window.clearTimeout(this.copyTimer)
-    if (this.insertTimer !== null) window.clearTimeout(this.insertTimer)
+    for (const timer of Object.values(this.timers)) {
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
   }
 }
 </script>
