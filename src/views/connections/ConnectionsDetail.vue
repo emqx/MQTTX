@@ -2323,6 +2323,7 @@ export default class ConnectionsDetail extends Vue {
    */
   private askAgent(askMsg: string) {
     const agentRef = this.toggleAgent()
+    if (!agentRef) return
     agentRef.sendMessage({
       content: askMsg,
       attachments: [],
@@ -2342,7 +2343,8 @@ export default class ConnectionsDetail extends Vue {
   }
 
   private toggleAgent(show = true) {
-    const agentRef = this.getAncestorRef('agent') as AgentPanel
+    const agentRef = this.getAncestorRef('agent') as AgentPanel | null
+    if (!agentRef) return null
     if (show) agentRef.open('float')
     else agentRef.closePanel()
     return agentRef

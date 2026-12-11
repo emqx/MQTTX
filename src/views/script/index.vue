@@ -593,7 +593,8 @@ message Person {
   }
 
   private toggleAgent(show = true) {
-    const agentRef = this.getAncestorRef('agent') as AgentPanel
+    const agentRef = this.getAncestorRef('agent') as AgentPanel | null
+    if (!agentRef) return null
     if (show) agentRef.open('float')
     else agentRef.closePanel()
     return agentRef

@@ -12,6 +12,9 @@ import ConnectionsList from '@/views/connections/ConnectionsList.vue'
 import { tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
 import { createConnectionTools } from '@/utils/ai/agent/tools/connections'
 import { isConnectionConnected } from '@/utils/ai/agent/mentions'
+import { connectionBridge } from '@/utils/ai/agent/connectionBridge'
+import AgentPanel from '@/components/agent/AgentPanel.vue'
+import Script from '@/views/script/index.vue'
 
 const client = () => Object.assign(new EventEmitter(), { connected: false, socket: { bytes: 0 } })
 
@@ -243,5 +246,62 @@ describe('pending and established client lifecycle', () => {
     expect(topicsDeleted).to.deep.equal(['a'])
     expect(fake.listenerCount('message')).to.equal(0)
     expect(routes).to.deep.equal(['/recent_connections'])
+  })
+
+  it('keeps AgentPanel currentConnected reactive when a raw client connects and disconnects', async () => {
+    const panelOptions = (AgentPanel as any).options
+    const view = options.methods.createConnectionView.call(context)
+    connectionBridge.configure({
+      router: {
+        push: async () => undefined,
+        currentRoute: { path: '/recent_connections/a', query: {}, params: { id: 'a' } },
+      },
+      connectionExists: async () => true,
+    })
+    connectionBridge.register(view)
+    const panelVm = new Vue({
+      data: () => ({ activeConnection: state.activeConnection }),
+      computed: {
+        currentConnectionId: panelOptions.computed.currentConnectionId,
+        currentConnected: panelOptions.computed.currentConnected,
+      },
+    }) as Vue & { currentConnected: boolean }
+    try {
+      expect(panelVm.currentConnected).to.equal(false)
+      await establish()
+      await Vue.nextTick()
+      expect(panelVm.currentConnected).to.equal(true)
+      fake.connected = false
+      fake.emit('close')
+      await Vue.nextTick()
+      expect(panelVm.currentConnected).to.equal(false)
+      fake.connected = true
+      fake.emit('connect', { properties: {} })
+      await Vue.nextTick()
+      expect(panelVm.currentConnected).to.equal(true)
+    } finally {
+      panelVm.$destroy()
+      connectionBridge.unregister(view)
+    }
+  })
+
+  it('ignores toggleAgent and askAgent safely before the async AgentPanel mounts', () => {
+    const scriptMethods = (Script as any).options.methods
+    const parent = { $refs: {}, $parent: null }
+    const detailContext = {
+      $parent: parent,
+      record: { id: 'a', name: 'Test' },
+      getAncestorRef: options.methods.getAncestorRef,
+      toggleAgent: options.methods.toggleAgent,
+      askAgent: options.methods.askAgent,
+    }
+    const scriptContext = {
+      $parent: parent,
+      getAncestorRef: scriptMethods.getAncestorRef,
+      toggleAgent: scriptMethods.toggleAgent,
+    }
+    expect(detailContext.toggleAgent()).to.equal(null)
+    expect(() => detailContext.askAgent('help')).not.to.throw()
+    expect(scriptContext.toggleAgent()).to.equal(null)
   })
 })
