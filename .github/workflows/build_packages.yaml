@@ -116,8 +116,6 @@ jobs:
         run: |
           jq -r '.assets | map(select(.name != "SHA256SUMS")) | sort_by(.name) | .[] | if .digest then "\(.digest | ltrimstr("sha256:"))  \(.name)" else error("no digest for \(.name)") end' release.json > SHA256SUMS
           cat SHA256SUMS
-      - name: Upload SHA256SUMS to GitHub Release
-        run: gh release upload "$TAG" SHA256SUMS --clobber
       - name: Configure AWS Credentials
         if: ${{ !github.event.release.prerelease }}
         uses: aws-actions/configure-aws-credentials@v4
@@ -138,6 +136,8 @@ jobs:
         env:
           AWS_S3_BUCKET: ${{ secrets.AWS_S3_BUCKET }}
         run: aws s3 cp SHA256SUMS "s3://$AWS_S3_BUCKET/MQTTX/$TAG/SHA256SUMS"
+      - name: Upload SHA256SUMS to GitHub Release
+        run: gh release upload "$TAG" SHA256SUMS --clobber
 
   build-mac:
     name: Build macOS Package (Test Only)
