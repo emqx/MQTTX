@@ -153,9 +153,10 @@ describe('benchmark interrupt statistics', () => {
   const expectElapsed = (output: string, expected: number) => {
     const summaries = output.match(/elapsed: (\d+\.\d+)s/g) ?? []
     expect(summaries).toHaveLength(1)
-    const elapsed = Number(summaries[0].match(/[\d.]+/)![0])
+    const summary = summaries[0]!
+    const elapsed = Number(summary.match(/[\d.]+/)![0])
     expect(Math.abs(elapsed - expected)).toBeLessThan(0.5)
-    expect(output.trim().endsWith(summaries[0])).toBe(true)
+    expect(output.trim().endsWith(summary)).toBe(true)
     expect(output.slice(output.lastIndexOf('/s'))).not.toContain('\u001b[1A')
   }
 

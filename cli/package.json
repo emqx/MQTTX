@@ -16,6 +16,9 @@
   "scripts": {
     "dev": "tsc -w",
     "build": "tsc",
+    "typecheck": "node node_modules/@typescript/native/bin/tsc --noEmit -p tsconfig.json",
+    "format": "prettier --write --cache --cache-location node_modules/.cache/prettier/format-cache \"src/**/*.{ts,js}\" \"bin/**/*.{ts,js}\"",
+    "format:check": "prettier --check --cache --cache-location node_modules/.cache/prettier/format-cache \"src/**/*.{ts,js}\" \"bin/**/*.{ts,js}\"",
     "test": "jest",
     "test:coverage": "jest --coverage"
   },
@@ -58,16 +61,18 @@
     "@types/jest": "^29.5.12",
     "@types/js-yaml": "^4.0.5",
     "@types/json-bigint": "^1.0.4",
-    "@types/node": "^17.0.43",
+    "@types/node": "^18.19.76",
     "@types/pbkdf2": "^3.1.2",
     "@types/pump": "^1.1.1",
     "@types/readable-stream": "^2.3.13",
     "@types/signale": "^1.4.4",
     "@types/split2": "^3.2.1",
     "@types/ws": "^8.5.3",
+    "@typescript/native": "npm:typescript@7.0.2",
     "jest": "^29.7.0",
+    "prettier": "2.8.8",
     "ts-jest": "^29.2.5",
-    "typescript": "^4.7.3"
+    "typescript": "^5.9.3"
   },
   "pkg": {
     "targets": [

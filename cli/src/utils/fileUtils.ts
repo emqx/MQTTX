@@ -26,7 +26,7 @@ const isYaml = (filePath: string): boolean => {
 }
 
 const parseYamlOrJson = (data: string, isYaml: boolean): Options => {
-  return isYaml ? YAML.load(data) : JSON.parse(data)
+  return isYaml ? (YAML.load(data) as Options) : JSON.parse(data)
 }
 
 const stringifyToYamlOrJson = (data: Options, isYaml: boolean): string => {
