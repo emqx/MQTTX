@@ -655,6 +655,7 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
   const reachedLimit = () => limit > 0 && stats.total + stats.failed >= limit
   const finishedSplit = () => splitLimit > 0 && stats.total + stats.failed >= splitLimit
   let readyAt: bigint | undefined
+  let catchUpDeadline = 0
 
   process.once('SIGINT', () => {
     const elapsed = readyAt === undefined ? 0 : Number(process.hrtime.bigint() - readyAt) / 1e9
@@ -736,7 +737,13 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
               // Discard unused time if a guard stops this tick partway through.
               remainderNs = 0
             }
-            const tickStart = due > 1 ? performance.now() : 0
+            if (due > 1 && catchUpDeadline === 0) {
+              // All connections share one catch-up budget until the timers phase ends.
+              catchUpDeadline = performance.now() + CATCH_UP_BUDGET_MS
+              setImmediate(() => {
+                catchUpDeadline = 0
+              })
+            }
             do {
               const scheduled = stats.total + stats.failed + inFlightMessageCount
               if (
@@ -798,7 +805,7 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
                 packet.opts,
                 onPublish,
               )
-              if (due > 1 && performance.now() - tickStart > CATCH_UP_BUDGET_MS) return
+              if (due > 1 && performance.now() > catchUpDeadline) return
             } while (--due > 0)
             if (intervalNs > 0) remainderNs = availableNs % intervalNs
           }, messageInterval)
