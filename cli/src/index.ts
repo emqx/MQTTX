@@ -1,8 +1,7 @@
-import 'core-js'
 import { Command, Option } from 'commander'
 import { getClientId } from './utils/generator'
-import { checkUpdate } from './utils/checkUpdate'
-import { update } from './lib/update'
+import type * as checkUpdateModule from './utils/checkUpdate'
+import type * as updateModule from './lib/update'
 import {
   parseNumber,
   parseProtocol,
@@ -20,11 +19,11 @@ import {
   parseOutputMode,
   parseAuthenticationMethod,
 } from './utils/parse'
-import { conn, benchConn } from './lib/conn'
-import { pub, benchPub, simulatePub } from './lib/pub'
-import { sub, benchSub } from './lib/sub'
-import ls from './lib/ls'
-import { initConfig } from './lib/init'
+import type * as connModule from './lib/conn'
+import type * as pubModule from './lib/pub'
+import type * as subModule from './lib/sub'
+import type * as lsModule from './lib/ls'
+import type * as initModule from './lib/init'
 import { version } from '../package.json'
 import state from './state'
 import {
@@ -73,7 +72,7 @@ export class Commander {
         globalThis.command = thisCommand
       })
       .action(async () => {
-        await checkUpdate()
+        await (require('./utils/checkUpdate') as typeof checkUpdateModule).checkUpdate()
       })
 
     this.program
@@ -83,7 +82,7 @@ export class Commander {
       .hook('preAction', (thisCommand) => {
         globalThis.command = thisCommand
       })
-      .action(update)
+      .action(() => (require('./lib/update') as typeof updateModule).update())
 
     this.program
       .command('init')
@@ -92,7 +91,7 @@ export class Commander {
       .hook('preAction', (thisCommand) => {
         globalThis.command = thisCommand
       })
-      .action(initConfig)
+      .action(() => (require('./lib/init') as typeof initModule).initConfig())
 
     this.program
       .command('conn')
@@ -177,7 +176,7 @@ export class Commander {
       .hook('preAction', (thisCommand) => {
         globalThis.command = thisCommand
       })
-      .action(conn)
+      .action((options) => (require('./lib/conn') as typeof connModule).conn(options))
 
     this.program
       .command('pub')
@@ -341,7 +340,7 @@ export class Commander {
       .hook('preAction', (thisCommand) => {
         globalThis.command = thisCommand
       })
-      .action(pub)
+      .action((options) => (require('./lib/pub') as typeof pubModule).pub(options))
 
     this.program
       .command('sub')
@@ -493,7 +492,7 @@ export class Commander {
       .hook('preAction', (thisCommand) => {
         globalThis.command = thisCommand
       })
-      .action(sub)
+      .action((options) => (require('./lib/sub') as typeof subModule).sub(options))
 
     const benchCmd = this.program.command('bench').description('MQTT Benchmark in performance testing.')
 
@@ -581,7 +580,7 @@ export class Commander {
       .hook('preAction', (thisCommand) => {
         globalThis.command = thisCommand
       })
-      .action(benchConn)
+      .action((options) => (require('./lib/conn') as typeof connModule).benchConn(options))
 
     benchCmd
       .command('pub')
@@ -727,7 +726,7 @@ export class Commander {
       .hook('preAction', (thisCommand) => {
         globalThis.command = thisCommand
       })
-      .action(benchPub)
+      .action((options) => (require('./lib/pub') as typeof pubModule).benchPub(options))
 
     benchCmd
       .command('sub')
@@ -835,7 +834,7 @@ export class Commander {
       .hook('preAction', (thisCommand) => {
         globalThis.command = thisCommand
       })
-      .action(benchSub)
+      .action((options) => (require('./lib/sub') as typeof subModule).benchSub(options))
 
     this.program
       .command('simulate')
@@ -962,7 +961,7 @@ export class Commander {
       .hook('preAction', (thisCommand) => {
         globalThis.command = thisCommand
       })
-      .action(simulatePub)
+      .action((options) => (require('./lib/pub') as typeof pubModule).simulatePub(options))
 
     this.program
       .command('ls')
@@ -972,7 +971,7 @@ export class Commander {
       .hook('preAction', (thisCommand) => {
         globalThis.command = thisCommand
       })
-      .action(ls)
+      .action((options) => (require('./lib/ls') as typeof lsModule).default(options))
   }
 }
 

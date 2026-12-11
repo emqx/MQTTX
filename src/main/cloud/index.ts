@@ -160,7 +160,7 @@ function createCloudRuntime(environment: NodeJS.ProcessEnv, packagedDistribution
   const changed = (): void => {
     revision++
     for (const id of pages.keys())
-      if (auth.state().status !== 'signed-in' || !extension.resolve(id) || extension.removed) releasePage(id)
+      if (!auth.isSignedIn() || !extension.resolve(id) || extension.removed) releasePage(id)
     if (queued) return
     queued = true
     queueMicrotask(() => {
@@ -215,7 +215,7 @@ function createCloudRuntime(environment: NodeJS.ProcessEnv, packagedDistribution
         const frame = webFrameMain.fromId(processId, routingId)
         releaseFrame(sender, frame)
         const entry = entryFor(sender, frame, url)
-        if (!frame || !entry || code !== 200 || auth.state().status !== 'signed-in') return
+        if (!frame || !entry || code !== 200 || !auth.isSignedIn()) return
         releasePage(entry.id)
         pages.set(entry.id, {
           owner: sender,
@@ -316,7 +316,7 @@ function createCloudRuntime(environment: NodeJS.ProcessEnv, packagedDistribution
     connect: ({ id }, sender) => requireDocument(sender, id).document,
     ready: ({ id, document }, sender) => {
       requireRelease(id)
-      if (!viewers.has(sender) || auth.state().status !== 'signed-in') throw new CloudError('EXTENSION_STOPPED')
+      if (!viewers.has(sender) || !auth.isSignedIn()) throw new CloudError('EXTENSION_STOPPED')
       const page = requireDocument(sender, id, document)
       try {
         extension.ready(id)
@@ -335,22 +335,22 @@ function createCloudRuntime(environment: NodeJS.ProcessEnv, packagedDistribution
     },
     createConnection: (args, sender) => {
       requireReadyDocument(args, sender)
-      auth.credential()
+      auth.requireSession()
       return args.connection
     },
     copyText: (args, sender) => {
       requireReadyDocument(args, sender)
-      auth.credential()
+      auth.requireSession()
       clipboard.writeText(args.text)
     },
     copyConnection: (args, sender) => {
       requireReadyDocument(args, sender)
-      auth.credential()
+      auth.requireSession()
       clipboard.writeText(cloudConnectionURL(args.connection))
     },
     requestRemove: (args, sender) => {
       requireReadyDocument(args, sender)
-      auth.credential()
+      auth.requireSession()
     },
     request: async (args, sender) => {
       const page = requireReadyDocument(args, sender)

@@ -323,7 +323,7 @@ export default class AgentPanel extends Vue {
   }
 
   get currentConnected(): boolean {
-    return connectionBridge.current()?.getClient().connected === true
+    return isConnectionConnected(this.activeConnection, this.currentConnectionId)
   }
 
   /** Id of the connection the user is looking at, so its mention is listed first */

@@ -44,7 +44,6 @@ import { Action, Getter } from 'vuex-class'
 import EmptyPage from '@/components/EmptyPage.vue'
 import ConnectionsList from './ConnectionsList.vue'
 import ConnectionsDetail from './ConnectionsDetail.vue'
-import ConnectionForm from './ConnectionForm.vue'
 import useServices from '@/database/useServices'
 import { getDefaultRecord } from '@/utils/mqttUtils'
 import time from '@/utils/time'
@@ -53,7 +52,7 @@ import time from '@/utils/time'
   components: {
     ConnectionsList,
     ConnectionsDetail,
-    ConnectionForm,
+    ConnectionForm: () => import(/* webpackChunkName: "connection-form" */ './ConnectionForm.vue'),
     EmptyPage,
   },
 })
@@ -69,7 +68,7 @@ export default class Connections extends Vue {
   }) => void
 
   private isEmpty = false
-  private isLoadingData = false
+  private isLoadingData = true
   private isQuickConnecting = false
   public currentConnection: ConnectionModel = { ...getDefaultRecord() }
 
@@ -130,14 +129,16 @@ export default class Connections extends Vue {
         this.isLoadingData = true
       }
       const { connectionService } = useServices()
-      const connections: ConnectionModel[] | [] = (await connectionService.getAll()) ?? []
-      this.refreshConnectionList()
+      const tree = await this.refreshConnectionList(firstLoad)
+      const hasConnection = (nodes: ConnectionModelTree[]): boolean =>
+        nodes.some((node) => !node.isCollection || hasConnection(node.children || []))
+      const hasConnections = hasConnection(tree)
       this.isLoadingData = false
-      if (connections.length && shouldLoadLatest) {
+      if (hasConnections && shouldLoadLatest) {
         const latestId = await connectionService.getLeatestId()
         this.$router.push({ path: `/recent_connections/${latestId}` })
       }
-      if (connections.length && this.connectionId !== 'create') {
+      if (hasConnections && this.connectionId !== 'create') {
         this.isEmpty = false
         await this.loadDetail(this.connectionId)
       } else {
@@ -206,10 +207,15 @@ export default class Connections extends Vue {
 
   private refreshConnectionList(firstLoad = false) {
     const connectionListRef = this.$refs.connectionList as ConnectionsList
-    connectionListRef.loadData(firstLoad)
+    if (firstLoad && connectionListRef.initialLoad) {
+      const initialLoad = connectionListRef.initialLoad
+      connectionListRef.initialLoad = null
+      return initialLoad
+    }
+    return connectionListRef.loadData(firstLoad)
   }
 
-  private created() {
+  private mounted() {
     this.loadData(false, true)
   }
 }

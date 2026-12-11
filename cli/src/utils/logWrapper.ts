@@ -1,10 +1,10 @@
-import { Signale } from 'signale'
+import type signalePackage from 'signale'
 import chalk from 'chalk'
 import { inspect } from 'util'
 import getErrorReason from './mqttErrorReason'
 import state from '../state'
-import ora from 'ora'
-import { IClientOptions, IConnackPacket } from 'mqtt'
+import type ora from 'ora'
+import type { IClientOptions, IConnackPacket } from 'mqtt'
 
 const isLogFormat = state.getConfig('output') === 'log'
 
@@ -15,17 +15,35 @@ const singaleConfig = {
   displayScope: false,
 }
 
-const signale = new Signale({
-  config: singaleConfig,
-  types: {
-    running: {
-      badge: '❯',
-      color: 'yellow',
-      label: 'Running',
-    },
+let logger: signalePackage.Signale<'running'>
+let progress: ora.Ora
+
+const backends = {
+  get Signale() {
+    return (require('signale') as typeof signalePackage).Signale
   },
-})
-const spinner = ora()
+  get signale() {
+    return (logger ??= new this.Signale({
+      config: singaleConfig,
+      types: {
+        running: {
+          badge: '❯',
+          color: 'yellow',
+          label: 'Running',
+        },
+      },
+    }))
+  },
+  get spinner() {
+    return (progress ??= (require('ora') as typeof ora)())
+  },
+}
+
+// These getters let conn, sub, and pub import logger names without loading signale or ora until first use.
+export declare const Signale: typeof backends.Signale
+export declare const signale: typeof backends.signale
+export declare const spinner: typeof backends.spinner
+Object.defineProperties(exports, Object.getOwnPropertyDescriptors(backends))
 
 const logWrapper = {
   await: (msg: string) => (isLogFormat ? signale.await(msg) : spinner.start(msg)),
@@ -282,6 +300,6 @@ const simulateLog = {
   },
 }
 
-export { Signale, signale, singaleConfig, spinner, msgLog, batchLog, basicLog, benchLog, simulateLog }
+export { singaleConfig, msgLog, batchLog, basicLog, benchLog, simulateLog }
 
 export default logWrapper

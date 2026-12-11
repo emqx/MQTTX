@@ -3,6 +3,7 @@ import { normalizeBatchStorageMode, normalizeBatchMaxItems, normalizeBatchMaxByt
 import log4js from 'log4js'
 import useServices from '@/database/useServices'
 import { getGlobal } from '@electron/remote'
+import { ipcRenderer } from 'electron'
 import { DEFAULT_MAX_PAYLOAD_DISPLAY_SIZE, normalizeMaxPayloadDisplaySize } from '@/utils/data'
 import { DEFAULT_AGENT_MAX_STEPS, normalizeAgentMaxSteps } from '@/utils/data'
 import { DEFAULT_AGENT_REASONING, migrateLegacyThinkingModel, normalizeAgentReasoning } from '@/utils/ai/reasoning'
@@ -63,18 +64,20 @@ const getEnableHardwareAcceleration = (): boolean => {
   return getEnableHardwareAccelerationSetting(electronStore)
 }
 
+// Read values in one IPC; keep the remote handle for live writes back to main.
+const initialSettings = ipcRenderer.sendSync('get-shared-data')
 const settingData = getGlobal('sharedData')
 
 const app = {
   state: {
-    currentTheme: settingData.currentTheme || 'light',
-    currentLang: settingData.currentLang || 'en',
-    autoCheck: settingData.autoCheck,
-    autoResub: settingData.autoResub,
-    syncOsTheme: settingData.syncOsTheme,
-    multiTopics: settingData.multiTopics,
-    jsonHighlight: settingData.jsonHighlight,
-    maxReconnectTimes: settingData.maxReconnectTimes || 10,
+    currentTheme: initialSettings.currentTheme || 'light',
+    currentLang: initialSettings.currentLang || 'en',
+    autoCheck: initialSettings.autoCheck,
+    autoResub: initialSettings.autoResub,
+    syncOsTheme: initialSettings.syncOsTheme,
+    multiTopics: initialSettings.multiTopics,
+    jsonHighlight: initialSettings.jsonHighlight,
+    maxReconnectTimes: initialSettings.maxReconnectTimes || 10,
     showClientInfo: {},
     unreadMessageCount: {},
     connectionTreeState: {},
@@ -83,17 +86,17 @@ const app = {
     willMessageVisible: true,
     currentScript: null,
     currentConnectionId: null,
-    enableAgent: settingData.enableAgent,
-    openAIAPIHost: settingData.openAIAPIHost || 'https://api.openai.com/v1',
-    openAIAPIKey: settingData.openAIAPIKey || '',
-    model: settingData.model || 'gpt-4o',
+    enableAgent: initialSettings.enableAgent,
+    openAIAPIHost: initialSettings.openAIAPIHost || 'https://api.openai.com/v1',
+    openAIAPIKey: initialSettings.openAIAPIKey || '',
+    model: initialSettings.model || 'gpt-4o',
     isPrismButtonAdded: false,
-    logLevel: settingData.logLevel || 'info',
+    logLevel: initialSettings.logLevel || 'info',
     showConnectionList: getShowConnectionList(),
-    connectDatabaseFailMessage: settingData.connectDatabaseFailMessage || '',
-    ignoreQoS0Message: settingData.ignoreQoS0Message || false,
-    topicWhitespaceDetection: settingData.topicWhitespaceDetection || false,
-    decompressGzip: settingData.decompressGzip || false,
+    connectDatabaseFailMessage: initialSettings.connectDatabaseFailMessage || '',
+    ignoreQoS0Message: initialSettings.ignoreQoS0Message || false,
+    topicWhitespaceDetection: initialSettings.topicWhitespaceDetection || false,
+    decompressGzip: initialSettings.decompressGzip || false,
     maxPayloadDisplaySize: normalizeMaxPayloadDisplaySize(
       electronStore.get('settings.maxPayloadDisplaySize', DEFAULT_MAX_PAYLOAD_DISPLAY_SIZE),
     ),
@@ -132,15 +135,25 @@ const app = {
       state.jsonHighlight = jsonHighlight
     },
     [CHANGE_ACTIVE_CONNECTION](state: App, payload: Client) {
-      const { id, ...connection } = payload
+      const { id, client, ...connection } = payload
+      const connected = connection.connected ?? Boolean(client.connected)
       if (state.activeConnection[id]) {
-        // already exists activeConnection
-        Object.entries(connection).forEach(([key, value]) => {
-          Vue.set(state.activeConnection[id], key, value)
+        const current = state.activeConnection[id]
+        if (current.client !== client) current.client = client as ActiveConnection[string]['client']
+        Object.entries({ ...connection, connected }).forEach(([key, value]) => {
+          Vue.set(current, key, value)
         })
       } else {
-        // new activeConnection
-        Vue.set(state.activeConnection, id, connection)
+        // Observe the replaceable holder, never the live client or its socket internals.
+        const reference = Vue.observable({ value: Object.freeze({ client }) })
+        const current = { ...connection, connected }
+        Object.defineProperty(current, 'client', {
+          get: () => reference.value.client,
+          set: (client: Partial<ActiveConnection[string]['client']>) => {
+            reference.value = Object.freeze({ client })
+          },
+        })
+        Vue.set(state.activeConnection, id, current)
       }
     },
     [REMOVE_ACTIVE_CONNECTION](state: App, id: string) {

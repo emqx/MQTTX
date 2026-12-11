@@ -138,9 +138,11 @@ describe('Cloud cloud', function () {
     const root = temp(),
       crypto = secure(),
       v = new CredentialStore(root, crypto, 'origin-A')
-    const token = { value: 'never-store-plaintext', expiresAt: Date.now() + 50000 }
+    const token = { value: 'never-store-plaintext', refreshToken: 'refresh-secret', expiresAt: Date.now() + 50000 }
     v.save(token)
-    assert.strictEqual(fs.readFileSync(v.file, 'utf8').includes(token.value), false)
+    const contents = fs.readFileSync(v.file, 'utf8')
+    assert.notInclude(contents, token.value)
+    assert.notInclude(contents, token.refreshToken)
     assert.deepEqual(new CredentialStore(root, crypto, 'origin-A').load(), token)
     assert.strictEqual(new CredentialStore(root, crypto, 'origin-B').load(), null)
     const old = fs.readFileSync(v.file)
@@ -555,8 +557,8 @@ describe('Cloud cloud', function () {
       fs.rmSync(root, { recursive: true, force: true })
     }
   })
-  it('auth supplies credentials only through its internal API and rejects stale invalidation', () => {
-    const token = { value: 'secret-token', expiresAt: Date.now() + 60000 }
+  it('keeps tokens out of Cloud state and only supplies access tokens to requests', async () => {
+    const token = { value: 'secret-token', refreshToken: 'refresh-secret', expiresAt: Date.now() + 60000 }
     let saved: typeof token | null = token
     let changes = 0
     const auth = new CloudAuth({
@@ -574,45 +576,16 @@ describe('Cloud cloud', function () {
       },
     })
     assert.strictEqual(JSON.stringify(auth.state()).includes(token.value), false)
+    assert.strictEqual(JSON.stringify(auth.state()).includes(token.refreshToken), false)
     auth.subscribeState(() => changes++)
-    const credential = auth.credential()
-    assert.strictEqual(credential.value, token.value)
-    auth.reject(credential.generation - 1)
+    const credential = await auth.credentialForRequest()
+    assert.deepEqual(credential, { value: token.value, generation: credential.generation })
     assert.strictEqual(auth.validate(credential.generation), true)
-    auth.reject(credential.generation)
+    auth.invalidate()
     assert.strictEqual(saved, null)
     assert.strictEqual(changes, 1)
     assert.strictEqual(auth.validate(credential.generation), false)
-    expectError(() => auth.credential(), { code: 'LOGIN_REQUIRED' })
+    expectError(() => auth.requireSession(), { code: 'LOGIN_REQUIRED' })
     auth.dispose()
-  })
-  it('publishes session expiry without relying on extension polling', async () => {
-    let token: { value: string; expiresAt: number } | null = { value: 'short-lived', expiresAt: Date.now() + 30 }
-    const auth = new CloudAuth({
-      getDeviceId: async () => '550e8400-e29b-41d4-a716-446655440000',
-      authURL: 'https://auth.example.com',
-      openExternal: async () => {},
-      vault: {
-        load: () => token,
-        save: (value) => {
-          token = value
-        },
-        clear: () => {
-          token = null
-        },
-      },
-    })
-    try {
-      auth.state()
-      await new Promise<void>((resolve) =>
-        auth.subscribeState(() => {
-          if (auth.state().status === 'expired') resolve()
-        }),
-      )
-      assert.isNull(token)
-      assert.strictEqual(auth.state().message!.code, 'AUTH_EXPIRED')
-    } finally {
-      auth.dispose()
-    }
   })
 })

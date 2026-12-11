@@ -18,7 +18,6 @@ import { nativeTheme } from '@electron/remote'
 import Ipc from '@/components/Ipc.vue'
 import Leftbar from '@/components/Leftbar.vue'
 import DatabaseError from '@/components/DatabaseError.vue'
-import AgentPanel from '@/components/agent/AgentPanel.vue'
 
 @Component({
   components: {
@@ -27,7 +26,7 @@ import AgentPanel from '@/components/agent/AgentPanel.vue'
     Cloud: () => import('@/views/cloud/index.vue'),
     Update: () => import('@/views/update/index.vue'),
     DatabaseError,
-    AgentPanel,
+    AgentPanel: () => import(/* webpackChunkName: "agent-panel" */ '@/components/agent/AgentPanel.vue'),
   },
 })
 export default class Home extends Vue {
