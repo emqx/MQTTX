@@ -18,7 +18,7 @@
     "electron:serve:sql_debug": "cross-env VUE_APP_SQL_DEBUG=true yarn electron:serve",
     "postinstall": "electron-builder install-app-deps && node scripts/patch-mcp-sdk.js && node scripts/patch-monaco-clipboard.js && node scripts/patch-typeorm-uml.js",
     "postuninstall": "electron-builder install-app-deps && node scripts/patch-mcp-sdk.js && node scripts/patch-monaco-clipboard.js && node scripts/patch-typeorm-uml.js",
-    "format": "prettier --write --cache --cache-location node_modules/.cache/prettier/format-cache \"src/**/*.ts\" \"src/**/*.vue\" \"src/**/*.scss\" \"web/**/*.ts\" \"web/**/*.vue\" \"web/**/*.scss\" \"cli/**/*.ts\" \"cli/**/*.js\"",
+    "format": "prettier --write --cache --cache-location node_modules/.cache/prettier/format-cache \"src/**/*.{ts,vue,scss}\" \"web/**/*.{ts,vue,scss}\" \"cli/**/*.{ts,js}\"",
     "typecheck": "node node_modules/@typescript/native/bin/tsc --noEmit -p tsconfig.json",
     "lint": "prettier --write --cache --cache-location node_modules/.cache/prettier/lint-cache \"src/**/*.{ts,vue,scss}\" && eslint --fix --ext .ts,.vue src",
     "lint:check": "prettier --check --cache --cache-location node_modules/.cache/prettier/lint-cache \"src/**/*.{ts,vue,scss}\" && eslint --ext .ts,.vue src",

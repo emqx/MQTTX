@@ -6,8 +6,8 @@ module.exports = {
     es6: true,
   },
   parser: 'vue-eslint-parser',
-  // Disable stylistic rules covered by the formatter.
-  extends: ['plugin:@typescript-eslint/recommended', 'prettier', 'prettier/vue', 'prettier/@typescript-eslint'],
+  // Disable stylistic rules covered by Prettier.
+  extends: ['plugin:@typescript-eslint/recommended', 'prettier', 'prettier/@typescript-eslint'],
   plugins: ['@typescript-eslint'],
   parserOptions: {
     parser: '@typescript-eslint/parser',
@@ -15,31 +15,11 @@ module.exports = {
   rules: {
     'no-console': process.env.NODE_ENV === 'production' ? 'error' : 'off',
     'no-debugger': process.env.NODE_ENV === 'production' ? 'error' : 'off',
-    'array-bracket-spacing': 2,
     'no-var': 2,
     'no-eval': 2,
-    'arrow-spacing': 2,
-    'block-spacing': 2,
-    'key-spacing': 2,
-    'brace-style': 2,
-    'comma-dangle': [2, 'always-multiline'],
-    'object-curly-spacing': [2, 'always'],
     // https://github.com/typescript-eslint/typescript-eslint/tree/master/packages/eslint-plugin/docs/rules
     '@typescript-eslint/camelcase': 0,
     '@typescript-eslint/no-non-null-assertion': 0,
-    '@typescript-eslint/member-delimiter-style': [
-      2,
-      {
-        multiline: {
-          delimiter: 'none',
-          requireLast: true,
-        },
-        singleline: {
-          delimiter: 'semi',
-          requireLast: false,
-        },
-      },
-    ],
     '@typescript-eslint/no-unused-vars': [
       0,
       {
