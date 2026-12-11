@@ -1,24 +1,29 @@
 <template>
-  <div class="steps" :class="{ collapsed }">
+  <div class="steps" :class="{ collapsed, 'is-running': running }">
     <button class="steps-head" type="button" :aria-expanded="String(!collapsed)" @click="toggle">
       <span class="st" :class="headState">
         <i v-if="headState === 'error'" class="el-icon-close"></i>
         <i v-else-if="headState === 'done'" class="el-icon-check"></i>
+        <span v-else-if="headState === 'awaiting'" class="st-dot-warn"></span>
         <i v-else class="el-icon-loading"></i>
       </span>
-      <span class="count">{{ headText }}</span>
+      <span class="count" :class="{ shimmer: running && !hasAwaiting }">{{ headText }}</span>
       <code v-if="collapsed" class="tool-names">{{ toolNames }}</code>
       <span class="meta">{{ metaText }}</span>
-      <i class="chev el-icon-arrow-down"></i>
+      <i class="chev el-icon-arrow-down" aria-hidden="true"></i>
     </button>
-    <div v-show="!collapsed" class="step-list">
-      <agent-step
-        v-for="step in steps"
-        :key="step.toolCallId"
-        :part="step"
-        :connection-names="connectionNames"
-        @view="$emit('view', $event)"
-      />
+    <div class="steps-collapse">
+      <div class="steps-collapse-inner">
+        <div class="step-list" :class="{ 'has-rail': steps.length > 1 }">
+          <agent-step
+            v-for="step in steps"
+            :key="step.toolCallId"
+            :part="step"
+            :connection-names="connectionNames"
+            @view="$emit('view', $event)"
+          />
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -39,6 +44,10 @@ export default class AgentStepGroup extends Vue {
   private collapsed = false
   private userToggled = false
 
+  get hasAwaiting(): boolean {
+    return this.steps.some((step) => step.state === 'awaiting-approval')
+  }
+
   get running(): boolean {
     return this.steps.some((step) => step.state === 'running' || step.state === 'awaiting-approval')
   }
@@ -52,6 +61,7 @@ export default class AgentStepGroup extends Vue {
   }
 
   get headState(): string {
+    if (this.hasAwaiting) return 'awaiting'
     if (this.running) return 'running'
     return this.errorCount > 0 || this.deniedCount > 0 ? 'error' : 'done'
   }

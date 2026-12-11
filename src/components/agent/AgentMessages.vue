@@ -1,11 +1,17 @@
 <template>
-  <div ref="scroll" class="messages" role="log" aria-live="polite" @scroll="onScroll">
+  <div
+    ref="scroll"
+    class="messages"
+    @scroll.passive="onScroll"
+    @wheel.passive="onWheel"
+    @touchstart.passive="onTouchStart"
+  >
     <agent-welcome
       v-if="messages.length === 0 && !isSending && !streamingMessage"
       @suggest="$emit('suggest', $event)"
     />
 
-    <div class="column conversation">
+    <div ref="column" class="column conversation">
       <template v-for="message in messages">
         <div v-if="message.role === 'user'" :key="message.id" class="turn-user">
           <div class="user-message">
@@ -62,6 +68,18 @@
               </template>
             </div>
             <div v-if="message.content" class="bubble">{{ message.content }}</div>
+            <div v-if="message.content" class="msg-actions user-actions">
+              <button
+                type="button"
+                class="icon-btn"
+                :class="{ copied: copiedMessageId === message.id }"
+                :data-tip="copiedMessageId === message.id ? $t('common.copied') : $t('agent.copy')"
+                :aria-label="copiedMessageId === message.id ? $t('common.copied') : $t('agent.copy')"
+                @click="copyUser(message)"
+              >
+                <i :class="copiedMessageId === message.id ? 'el-icon-check' : 'iconfont icon-copy'"></i>
+              </button>
+            </div>
           </div>
         </div>
         <div v-else-if="message.role === 'assistant'" :key="message.id" class="turn-agent">
@@ -76,17 +94,20 @@
               @continue="$emit('continue')"
               @view="$emit('view', $event)"
             />
-            <div class="msg-actions">
+            <div class="msg-actions" :class="{ always: message === lastAssistant && !streamingMessage && !isSending }">
               <button
+                type="button"
                 class="icon-btn"
-                :data-tip="$t('agent.copy')"
-                :aria-label="$t('agent.copy')"
+                :class="{ copied: copiedMessageId === message.id }"
+                :data-tip="copiedMessageId === message.id ? $t('common.copied') : $t('agent.copy')"
+                :aria-label="copiedMessageId === message.id ? $t('common.copied') : $t('agent.copy')"
                 @click="copy(message)"
               >
-                <i class="iconfont icon-copy"></i>
+                <i :class="copiedMessageId === message.id ? 'el-icon-check' : 'iconfont icon-copy'"></i>
               </button>
               <button
                 v-if="message === lastAssistant"
+                type="button"
                 class="icon-btn"
                 :data-tip="$t('agent.regenerate')"
                 :aria-label="$t('agent.regenerate')"
@@ -99,12 +120,14 @@
         </div>
         <div v-else-if="compactionOf(message)" :key="message.id" class="compaction" data-test="compaction">
           <button
+            type="button"
             class="compaction-head"
-            :aria-expanded="expandedCompaction === message.id"
+            :aria-expanded="String(expandedCompaction === message.id)"
             @click="toggleCompaction(message.id)"
           >
             <span class="rule"></span>
             <span class="label">
+              <i class="el-icon-collection-tag compaction-ico" aria-hidden="true"></i>
               {{ $t('agent.compacted') }}
               <i :class="expandedCompaction === message.id ? 'el-icon-arrow-up' : 'el-icon-arrow-down'"></i>
             </span>
@@ -119,12 +142,12 @@
         <div class="agent-content">
           <div class="thinking">
             <i class="el-icon-loading"></i>
-            <span>{{ $t('agent.compacting') }}</span>
+            <span class="shimmer">{{ $t('agent.compacting') }}</span>
           </div>
         </div>
       </div>
 
-      <div v-if="streamingMessage" class="turn-agent">
+      <div v-if="!compacting && (streamingMessage || isSending)" class="turn-agent is-streaming">
         <div class="avatar"><agent-icon :size="16" colored /></div>
         <div class="agent-content">
           <agent-thinking
@@ -132,15 +155,17 @@
             :reasoning="''"
             :is-streaming="true"
           />
-          <block-render
-            v-for="(block, index) in blocksOf(streamingMessage, true)"
-            :key="index"
-            :block="block"
-            :connection-names="connectionNames"
-            @approve="$emit('approve', $event)"
-            @continue="$emit('continue')"
-            @view="$emit('view', $event)"
-          />
+          <template v-if="streamingMessage">
+            <block-render
+              v-for="(block, index) in blocksOf(streamingMessage, true)"
+              :key="index"
+              :block="block"
+              :connection-names="connectionNames"
+              @approve="$emit('approve', $event)"
+              @continue="$emit('continue')"
+              @view="$emit('view', $event)"
+            />
+          </template>
         </div>
       </div>
 
@@ -152,23 +177,29 @@
           <b>{{ $t('agent.requestFailed') }}</b
           >{{ errorMessage }}
         </div>
-        <button class="btn" @click="$emit('retry')">{{ $t('agent.retry') }}</button>
+        <button class="btn" type="button" @click="$emit('retry')">{{ $t('agent.retry') }}</button>
       </div>
     </div>
 
-    <button v-if="showJump" class="jump" :aria-label="$t('agent.jumpToLatest')" @click="jumpToBottom">
-      <i class="el-icon-arrow-down"></i>
-    </button>
+    <transition name="agent-jump">
+      <button
+        v-if="showJump"
+        type="button"
+        class="jump"
+        :class="{ 'has-activity': Boolean(streamingMessage || isSending) }"
+        :aria-label="$t('agent.jumpToLatest')"
+        :title="$t('agent.jumpToLatest')"
+        @click="jumpToBottom"
+      >
+        <i class="el-icon-arrow-down"></i>
+      </button>
+    </transition>
   </div>
 </template>
 
 <script lang="ts">
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
-import { Action, Getter } from 'vuex-class'
-import Prism from 'prismjs'
-import 'prismjs/plugins/toolbar/prism-toolbar.min'
-import 'prismjs/plugins/copy-to-clipboard/prism-copy-to-clipboard.min'
-import { ipcRenderer } from 'electron'
+import { Getter } from 'vuex-class'
 import fs from 'fs'
 import { shell } from '@electron/remote'
 import {
@@ -190,8 +221,6 @@ import BlockRender from './BlockRender.vue'
 
 @Component({ components: { AgentWelcome, AgentThinking, AgentIcon, BlockRender } })
 export default class AgentMessages extends Vue {
-  @Action('SET_INSERT_BUTTON_ADDED') private setPrismButtonAdded!: (payload: { isPrismButtonAdded: boolean }) => void
-  @Getter('isPrismButtonAdded') private isPrismButtonAdded!: boolean
   /** Live client per connection id, for the state dot of a mentioned connection */
   @Getter('activeConnection') private activeConnection!: ActiveConnection
 
@@ -204,9 +233,15 @@ export default class AgentMessages extends Vue {
   @Prop({ default: false }) readonly compacting!: boolean
 
   private showJump = false
+  /** Stick-to-bottom lock (inspired by AI Elements Conversation / use-stick-to-bottom) */
+  private stickToBottom = true
   private imageUrls: Record<string, string> = {}
   /** Id of the compaction summary the user expanded */
   private expandedCompaction: string | null = null
+  /** Id of the message whose copy button recently succeeded */
+  private copiedMessageId: string | null = null
+  private copyTimer: number | null = null
+  private resizeObserver: ResizeObserver | null = null
 
   private compactionOf(message: AgentMessage): AgentCompactionPart | undefined {
     return compactionPartOf(message)
@@ -251,7 +286,7 @@ export default class AgentMessages extends Vue {
       blocks.push({ kind: 'reasoning', part: { text: message.reasoning }, streaming: false })
     }
     let steps: any[] = []
-    let approval: any = null
+    let pendingApprovals: any[] = []
     const flush = () => {
       if (steps.length) {
         // A finished save_files shows a file card right after its step group
@@ -260,55 +295,98 @@ export default class AgentMessages extends Vue {
         for (const part of saved) blocks.push({ kind: 'file', part })
         steps = []
       }
-      if (approval) {
-        blocks.push({ kind: 'approval', part: approval })
-        approval = null
+      if (pendingApprovals.length) {
+        blocks.push({ kind: 'approval', part: pendingApprovals[0], pendingCount: pendingApprovals.length })
+        pendingApprovals = []
       }
     }
-    for (const part of parts) {
+    for (let i = 0; i < parts.length; i += 1) {
+      const part = parts[i]
+      const isLast = i === parts.length - 1
       if (part.type === 'text') {
         flush()
-        if (part.text) blocks.push({ kind: 'text', content: part.text })
+        if (part.text) blocks.push({ kind: 'text', content: part.text, streaming: streaming && isLast })
       } else if (part.type === 'reasoning') {
         flush()
-        const isLast = part === parts[parts.length - 1]
         blocks.push({ kind: 'reasoning', part, streaming: streaming && isLast && part.finishedAt === undefined })
       } else if (part.type === 'step-limit') {
         flush()
         blocks.push({ kind: 'stepLimit', steps: part.steps })
       } else if (part.type === 'tool') {
         steps.push(part)
-        if (part.state === 'awaiting-approval' && !approval) approval = part
+        if (part.state === 'awaiting-approval') pendingApprovals.push(part)
       }
     }
     flush()
     return blocks
   }
 
+  private onWheel(event: WheelEvent) {
+    // Any deliberate upward scroll immediately releases stick-to-bottom so streaming never fights the user
+    if (event.deltaY < 0) {
+      this.stickToBottom = false
+    }
+  }
+
+  private onTouchStart() {
+    if (!this.isNearBottom(24)) {
+      this.stickToBottom = false
+    }
+  }
+
   private onScroll() {
     const el = this.scrollEl
     if (!el) return
-    this.showJump = el.scrollHeight - el.scrollTop - el.clientHeight > 200
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight
+    this.showJump = distance > 160
+    if (distance <= 24) {
+      this.stickToBottom = true
+    } else if (distance > 80) {
+      this.stickToBottom = false
+    }
     if (el.scrollTop < 40) this.$emit('load-more')
   }
 
   private jumpToBottom() {
+    this.stickToBottom = true
     this.scrollToBottom('smooth')
   }
 
   public scrollToBottom(behavior: ScrollBehavior = 'smooth') {
     const el = this.scrollEl
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior })
+    if (!el) return
+    this.stickToBottom = true
+    if (behavior === 'auto') {
+      el.scrollTop = el.scrollHeight
+    } else {
+      el.scrollTo({ top: el.scrollHeight, behavior })
+    }
     this.showJump = false
   }
 
-  public isNearBottom(): boolean {
+  public isNearBottom(threshold = 80): boolean {
     const el = this.scrollEl
-    return !el || el.scrollHeight - el.scrollTop - el.clientHeight < 80
+    return !el || el.scrollHeight - el.scrollTop - el.clientHeight < threshold
+  }
+
+  private markCopied(messageId: string) {
+    this.copiedMessageId = messageId
+    if (this.copyTimer !== null) window.clearTimeout(this.copyTimer)
+    this.copyTimer = window.setTimeout(() => {
+      this.copiedMessageId = null
+      this.copyTimer = null
+    }, 1800)
   }
 
   private copy(message: AgentMessage) {
-    this.$emit('copy', getPartsText(message.parts ?? []))
+    const text = getPartsText(message.parts ?? []) || message.content
+    this.$emit('copy', text)
+    this.markCopied(message.id)
+  }
+
+  private copyUser(message: AgentMessage) {
+    this.$emit('copy', message.content)
+    this.markCopied(message.id)
   }
 
   private attachmentsOf(message: AgentMessage): AgentAttachmentPart[] {
@@ -394,12 +472,11 @@ export default class AgentMessages extends Vue {
     }
   }
 
+  /** Follows growing content instantaneously when locked to bottom, avoiding smooth-scroll jitter during streaming */
   private followNewContent() {
-    // Only auto-follow while the user is already at the bottom
-    const follow = this.isNearBottom()
+    if (!this.stickToBottom) return
     this.$nextTick(() => {
-      this.highlightCode()
-      if (follow) this.scrollToBottom('smooth')
+      if (this.stickToBottom) this.scrollToBottom('auto')
     })
   }
 
@@ -414,36 +491,26 @@ export default class AgentMessages extends Vue {
     this.followNewContent()
   }
 
-  private highlightCode() {
-    const el = this.scrollEl
-    if (!el) return
-    // Only new blocks need highlighting; Vue keeps the DOM of unchanged v-html
-    el.querySelectorAll<HTMLElement>('code[class*="language-"]:not([data-highlighted])').forEach((code) => {
-      Prism.highlightElement(code)
-      code.dataset.highlighted = 'true'
-    })
-  }
-
-  /** Registers the toolbar button that inserts a code block into the script editor, once per app */
-  private addInsertButton() {
-    if (this.isPrismButtonAdded || !Prism.plugins?.toolbar) return
-    Prism.manual = true
-    Prism.plugins.toolbar.registerButton('insert-button', {
-      text: String(this.$t('agent.insertCodeToEditor')),
-      onClick: ({ code }: { code: string }) => {
-        ipcRenderer.send('insertCodeToEditor', code)
-      },
-    })
-    this.setPrismButtonAdded({ isPrismButtonAdded: true })
-  }
-
   mounted() {
-    this.addInsertButton()
-    this.highlightCode()
     this.syncImageUrls()
+    const column = this.$refs.column as HTMLElement | undefined
+    if (column && typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => {
+        if (this.stickToBottom) {
+          const el = this.scrollEl
+          if (el) el.scrollTop = el.scrollHeight
+        }
+      })
+      this.resizeObserver.observe(column)
+    }
   }
 
   beforeDestroy() {
+    if (this.copyTimer !== null) window.clearTimeout(this.copyTimer)
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect()
+      this.resizeObserver = null
+    }
     for (const url of Object.values(this.imageUrls)) {
       if (url) URL.revokeObjectURL(url)
     }

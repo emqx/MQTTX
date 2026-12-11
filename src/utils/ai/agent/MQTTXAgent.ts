@@ -25,8 +25,8 @@ import {
   toHistoryMessages,
   toModelMessages,
 } from '@/utils/ai/agent/messageParts'
-import { AgentMessage, AIModel } from '@/types/agent'
-import { ApprovalGate, PermissionMode, withApproval } from '@/utils/ai/agent/approval'
+import { AgentContextUsage, AgentMessage, AIModel } from '@/types/agent'
+import { ApprovalDecision, ApprovalGate, PermissionMode, withApproval } from '@/utils/ai/agent/approval'
 import { AgentToolDeps } from '@/utils/ai/agent/tools/types'
 import { AGENT_ALWAYS_ASK_TOOLS, AGENT_WRITE_TOOLS, createMQTTTools } from '@/utils/ai/agent/tools'
 import { buildAppContext, renderAppContext } from '@/utils/ai/agent/tools/appContext'
@@ -81,8 +81,8 @@ export class MQTTXAgent {
   // Callback handlers
   public onStreamStart: (() => void) | null = null
   public onUpdate: ((responseMessage: AgentMessage) => void) | null = null
-  /** Tokens of the last finished step (input + output), for the context meter */
-  public onUsage: ((tokens: number) => void) | null = null
+  /** Token usage of the last finished step, for the context meter and breakdown popover */
+  public onUsage: ((usage: AgentContextUsage) => void) | null = null
   public onError: ((error: unknown, partialMessage: AgentMessage) => void) | null = null
   public onComplete: ((responseMessage: AgentMessage) => void) | null = null
   public onAbort: ((responseMessage: AgentMessage) => void) | null = null
@@ -104,7 +104,7 @@ export class MQTTXAgent {
     reasoning: AgentReasoning
     onStreamStart?: () => void
     onUpdate?: (responseMessage: AgentMessage) => void
-    onUsage?: (tokens: number) => void
+    onUsage?: (usage: AgentContextUsage) => void
     onError?: (error: unknown, partialMessage: AgentMessage) => void
     onComplete?: (responseMessage: AgentMessage) => void
     onAbort?: (responseMessage: AgentMessage) => void
@@ -307,7 +307,14 @@ export class MQTTXAgent {
           const outputTokens = part.usage?.outputTokens
           // Providers that report nothing leave the meter to its estimate
           if (typeof inputTokens === 'number' && typeof outputTokens === 'number' && this.onUsage) {
-            this.onUsage(inputTokens + outputTokens)
+            this.onUsage({
+              totalTokens: inputTokens + outputTokens,
+              inputTokens,
+              outputTokens,
+              reasoningTokens: part.usage?.outputTokenDetails?.reasoningTokens,
+              cachedInputTokens: part.usage?.inputTokenDetails?.cacheReadTokens,
+              cacheWriteTokens: part.usage?.inputTokenDetails?.cacheWriteTokens,
+            })
           }
         }
         const parts = applyStreamPart(responseMessage.parts || [], part)
@@ -377,8 +384,14 @@ export class MQTTXAgent {
         }
       },
       // The reply keeps its own copy of the parts, so it must leave the waiting state too
-      onApproved: (toolCallId: string) => {
-        responseMessage.parts = approveToolPart(responseMessage.parts || [], toolCallId)
+      onApproved: (toolCallId: string, decision?: ApprovalDecision) => {
+        responseMessage.parts = approveToolPart(responseMessage.parts || [], toolCallId, decision ?? 'once')
+        if (this.onUpdate) {
+          this.onUpdate({ ...responseMessage })
+        }
+      },
+      onDenied: (toolCallId: string) => {
+        responseMessage.parts = setToolState(responseMessage.parts || [], toolCallId, 'denied', 'deny')
         if (this.onUpdate) {
           this.onUpdate({ ...responseMessage })
         }

@@ -8,24 +8,36 @@
     @keydown.esc.prevent="decide('deny')"
   >
     <div class="approval-head">
-      <i class="dot"></i>
+      <span class="approval-status-dot" aria-hidden="true">
+        <i class="dot"></i>
+      </span>
       <div class="text" v-html="headline"></div>
+      <span v-if="pendingCount > 1" class="approval-queue-badge" data-test="approval-queue-badge">
+        {{ $t('agent.approval.pendingQueue', { current: 1, total: pendingCount }) }}
+      </span>
     </div>
     <div v-if="meta.length" class="approval-meta">
-      <span v-for="item in meta" :key="item.label">{{ item.label }} {{ item.value }}</span>
+      <span v-for="item in meta" :key="item.label" class="approval-meta-pill">{{ item.label }} {{ item.value }}</span>
     </div>
-    <pre v-if="payloadPreview" class="code">{{ payloadPreview }}</pre>
+    <pre
+      v-if="payloadPreview"
+      class="code"
+      :class="previewLanguage ? `language-${previewLanguage}` : ''"
+    ><code :class="previewLanguage ? `language-${previewLanguage}` : ''" v-html="highlightedPreview"></code></pre>
     <div class="approval-actions">
-      <button class="btn text" title="Esc" @click="decide('deny')">{{ $t('agent.approval.deny') }}</button>
+      <button class="btn text" type="button" title="Esc" @click="decide('deny')">
+        {{ $t('agent.approval.deny') }}
+      </button>
       <button
         v-if="!isAlwaysAsk"
         class="btn"
+        type="button"
         :title="$t('agent.approval.alwaysAllowTip', { action })"
         @click="decide('always')"
       >
         {{ $t('agent.approval.alwaysAllow') }}
       </button>
-      <button class="btn primary" @click="decide('once')">
+      <button class="btn primary" type="button" @click="decide('once')">
         {{ $t('agent.approval.allowOnce') }} <span class="kbd">↵</span>
       </button>
     </div>
@@ -40,6 +52,7 @@ import { MASKED } from '@/utils/ai/agent/tools/helpers'
 import { escapeHtml } from '@/utils/highlightSearch'
 import { AGENT_ALWAYS_ASK_TOOLS } from '@/utils/ai/agent/tools'
 import { parseMCPToolName } from '@/utils/ai/mcp/MCPUtils'
+import { highlightCode } from '@/utils/ai/agent/markdown'
 
 const HEADLINE_FIELDS = new Set(['connectionId', 'topic', 'name'])
 const SECRET_FIELD = /password|secret|token|apikey|^key$|^cert$|^ca$/i
@@ -59,6 +72,7 @@ const maskSecrets = (value: unknown): unknown => {
 export default class AgentApprovalCard extends Vue {
   @Prop({ required: true }) readonly part!: Extract<AgentMessagePart, { type: 'tool' }>
   @Prop({ default: () => ({}) }) readonly connectionNames!: Record<string, string>
+  @Prop({ default: 1 }) readonly pendingCount!: number
 
   mounted() {
     ;(this.$refs.card as HTMLElement)?.focus()
@@ -118,6 +132,20 @@ export default class AgentApprovalCard extends Vue {
     return items
   }
 
+  get previewLanguage(): string {
+    if (
+      (this.part.toolName === 'test_script' || this.part.toolName === 'save_script') &&
+      typeof this.input.script === 'string'
+    ) {
+      return 'javascript'
+    }
+    if (this.part.toolName === 'publish') {
+      const payloadType = String(this.input.payloadType ?? '').toLowerCase()
+      return payloadType === 'json' ? 'json' : ''
+    }
+    return 'json'
+  }
+
   get payloadPreview(): string {
     if (this.part.toolName === 'publish') {
       const payload = this.input.payload
@@ -140,6 +168,10 @@ export default class AgentApprovalCard extends Vue {
     if (!Object.keys(detail).length) return ''
     const text = JSON.stringify(detail, null, 2)
     return text.length > PREVIEW_LIMIT ? `${text.slice(0, PREVIEW_LIMIT)}…` : text
+  }
+
+  get highlightedPreview(): string {
+    return highlightCode(this.payloadPreview, this.previewLanguage)
   }
 
   private decide(decision: ApprovalDecision) {

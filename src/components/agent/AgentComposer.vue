@@ -17,22 +17,57 @@
       </button>
     </div>
 
-    <div class="menu model-menu" :class="{ show: showModelMenu }" data-test="model-menu">
+    <div class="menu model-menu" :class="{ show: showModelMenu }" data-test="model-menu" @click.stop>
       <div v-if="modelProvider" class="menu-title">
         <ai-provider-icon :provider="modelProvider.value" />
         <span>{{ modelProvider.value }}</span>
       </div>
-      <button
-        v-for="option in modelOptions"
-        :key="option.value"
-        class="opt"
-        :class="{ sel: option.value === model }"
-        @click="chooseModel(option.value)"
-      >
-        <ai-provider-icon :provider="modelProvider ? modelProvider.value : ''" :model="option.value" />
-        <span class="t">{{ option.label }}</span>
-        <i class="check el-icon-check"></i>
-      </button>
+      <div v-if="modelOptions.length > 5" class="model-search">
+        <i class="el-icon-search" aria-hidden="true"></i>
+        <input
+          ref="modelSearchInput"
+          v-model="modelSearch"
+          type="text"
+          :placeholder="$t('agent.modelSelector.searchPlaceholder')"
+          :aria-label="$t('agent.modelSelector.searchPlaceholder')"
+          @keydown.esc.stop="closeMenus"
+        />
+      </div>
+      <div class="model-list">
+        <button
+          v-for="option in filteredModelOptions"
+          :key="option.value"
+          type="button"
+          class="opt"
+          :class="{ sel: option.value === model }"
+          @click="chooseModel(option.value)"
+        >
+          <ai-provider-icon :provider="modelProvider ? modelProvider.value : ''" :model="option.value" />
+          <span class="t">{{ option.label }}</span>
+          <span class="model-caps">
+            <span
+              v-if="option.contextWindow"
+              class="model-cap-ctx"
+              :title="$t('agent.modelSelector.contextWindow', { size: formatContextSize(option.contextWindow) })"
+              >{{ formatContextSize(option.contextWindow) }}</span
+            >
+            <i
+              v-if="option.vision !== false"
+              class="el-icon-picture-outline model-cap-ico"
+              :title="$t('agent.modelSelector.vision')"
+            ></i>
+            <i
+              v-if="option.reasoning !== false"
+              class="el-icon-cpu model-cap-ico"
+              :title="$t('agent.modelSelector.reasoning')"
+            ></i>
+          </span>
+          <i class="check el-icon-check"></i>
+        </button>
+        <div v-if="modelSearch && !filteredModelOptions.length" class="model-empty">
+          {{ $t('agent.modelSelector.noMatch') }}
+        </div>
+      </div>
       <label v-if="showReasoning" class="reasoning" @click.stop>
         <span class="t">{{ $t('agent.reasoningTitle') }}</span>
         <span class="reasoning-select">
@@ -47,7 +82,7 @@
           <i class="el-icon-arrow-down"></i>
         </span>
       </label>
-      <button class="opt settings" @click="$emit('open-settings')">
+      <button type="button" class="opt settings" @click="$emit('open-settings')">
         <span class="t">{{ $t('agent.modelSettings') }}</span>
       </button>
     </div>
@@ -114,6 +149,63 @@
       <div v-if="mentionMenuOpen && !filteredConnections.length" class="empty" data-test="mention-empty">
         {{ $t('agent.mentions.empty') }}
       </div>
+    </div>
+
+    <div v-if="queuedMessages.length" class="composer-queue" data-test="composer-queue">
+      <div class="queue-head">
+        <i class="el-icon-s-operation" aria-hidden="true"></i>
+        <span>{{ $t('agent.queue.title', { n: queuedMessages.length }) }}</span>
+        <button type="button" class="queue-clear" :title="$t('agent.queue.clear')" @click="$emit('clear-queue')">
+          {{ $t('agent.queue.clear') }}
+        </button>
+      </div>
+      <ul class="queue-list">
+        <li v-for="(item, idx) in queuedMessages" :key="idx" class="queue-item">
+          <span class="queue-dot" aria-hidden="true"></span>
+          <span class="queue-text" :title="queueItemPreview(item)">{{ queueItemPreview(item) }}</span>
+          <button
+            type="button"
+            class="queue-act"
+            :title="$t('agent.queue.edit')"
+            :aria-label="$t('agent.queue.edit')"
+            @click="editQueued(idx)"
+          >
+            <i class="el-icon-edit"></i>
+          </button>
+          <button
+            type="button"
+            class="queue-act"
+            :title="$t('agent.queue.remove')"
+            :aria-label="$t('agent.queue.remove')"
+            @click="$emit('remove-queued', idx)"
+          >
+            <i class="el-icon-close"></i>
+          </button>
+        </li>
+      </ul>
+    </div>
+
+    <div v-if="showFollowUps" class="follow-ups" role="list" data-test="follow-ups">
+      <button
+        v-for="item in followUps"
+        :key="item.id"
+        type="button"
+        class="follow-up-pill"
+        role="listitem"
+        @click="pickFollowUp(item)"
+      >
+        <i :class="item.icon" aria-hidden="true"></i>
+        <span>{{ $t(item.labelKey) }}</span>
+      </button>
+      <button
+        type="button"
+        class="follow-up-dismiss"
+        :title="$t('agent.close')"
+        :aria-label="$t('agent.close')"
+        @click="$emit('dismiss-follow-ups')"
+      >
+        <i class="el-icon-close"></i>
+      </button>
     </div>
 
     <div class="composer">
@@ -212,40 +304,36 @@
           <i class="on-dot" :class="{ off: !connected }"></i>
           <span class="ctx-name" :title="connectionName"><span class="ctx-at">@</span>{{ connectionName }}</span>
         </button>
-        <el-tooltip
-          v-if="contextTokens > 0"
-          placement="top"
-          :effect="currentTheme !== 'light' ? 'light' : 'dark'"
-          :open-delay="200"
-          popper-class="agent-context-tip"
-        >
-          <div slot="content">
-            <div>{{ contextUsageText }}</div>
-            <div class="context-tip-hint">{{ $t('agent.contextAutoCompact', { percent: compactPercent }) }}</div>
-          </div>
-          <span class="context-meter" data-test="context-meter">
-            <svg class="context-ring" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-              <circle class="ring-track" cx="7" cy="7" r="5.5"></circle>
-              <circle
-                class="ring-value"
-                :class="{ 'ring-warn': contextPercent >= compactPercent }"
-                cx="7"
-                cy="7"
-                r="5.5"
-                :stroke-dasharray="ringDash"
-              ></circle>
-            </svg>
-            <span class="context-percent">{{ contextPercent }}%</span>
-          </span>
-        </el-tooltip>
-        <button class="model" :title="$t('agent.changeModel')" @click.stop="toggleModelMenu">
+        <agent-context-meter
+          :tokens="contextTokens"
+          :window="contextWindow"
+          :estimated="contextEstimated"
+          :usage="contextUsage"
+          :can-compact="canCompact"
+          :compacting="compacting"
+          :busy="disabled || isResponseStreaming"
+          @compact-now="$emit('compact-now')"
+        />
+        <button type="button" class="model" :title="$t('agent.changeModel')" @click.stop="toggleModelMenu">
           <ai-provider-icon :provider="modelProvider ? modelProvider.value : ''" :model="model" />
           <span class="model-label">{{ modelLabel }}</span>
           <span v-if="showModelLevel" class="model-level">· {{ $t(levelLabel(currentReasoning)) }}</span>
           <i class="caret el-icon-arrow-down"></i>
         </button>
         <button
+          v-if="isResponseStreaming && hasDraft"
+          type="button"
+          class="send queue-btn"
+          :aria-label="$t('agent.queue.add')"
+          :title="$t('agent.queue.add')"
+          data-test="queue-send"
+          @click="enqueue"
+        >
+          <i class="el-icon-plus"></i>
+        </button>
+        <button
           v-if="isResponseStreaming"
+          type="button"
           class="send stop"
           :aria-label="$t('agent.stop')"
           :title="$t('agent.stop')"
@@ -255,10 +343,9 @@
         </button>
         <button
           v-else
+          type="button"
           class="send"
-          :disabled="
-            (!message.trim() && attachments.length === 0 && !selectedSkill && !selectedConnections.length) || disabled
-          "
+          :disabled="!hasDraft || disabled"
           :aria-label="$t('agent.send')"
           :title="$t('agent.send')"
           @click="send"
@@ -274,7 +361,6 @@
 
 <script lang="ts">
 import { Component, Vue, Prop, Watch, Emit } from 'vue-property-decorator'
-import { Getter } from 'vuex-class'
 import type { PermissionMode } from '@/utils/ai/agent/approval'
 import { findModelEntry, getModelLabel, getReasoningEfforts, supportsImages, supportsReasoning } from '@/utils/ai/models'
 import {
@@ -285,7 +371,7 @@ import {
   type AgentReasoning,
 } from '@/utils/ai/reasoning'
 import { formatBytes } from '@/utils/formatter'
-import { COMPACT_THRESHOLD, contextPercent as contextPercentOf, formatTokens } from '@/utils/ai/agent/contextBudget'
+import { formatTokens } from '@/utils/ai/agent/contextBudget'
 import {
   ATTACHMENT_HEAD_BYTES,
   AttachmentLimitError,
@@ -295,8 +381,10 @@ import {
   classifyAttachment,
   imageMediaType,
 } from '@/utils/ai/agent/attachments'
-import { AgentAttachmentKind } from '@/types/agent'
+import type { AgentAttachmentKind, AgentContextUsage } from '@/types/agent'
 import AiProviderIcon from '@/components/AiProviderIcon.vue'
+import AgentContextMeter from './AgentContextMeter.vue'
+import type { FollowUpSuggestion } from '@/utils/ai/agent/followUps'
 import {
   AGENT_SKILLS,
   AgentSkill,
@@ -333,11 +421,6 @@ const LIMIT_KEYS: Record<AttachmentLimitError, string> = {
   'too-large': 'agent.attachments.tooLarge',
 }
 
-/** The share of the context window the Agent compacts at, shown by the meter tooltip */
-const COMPACT_PERCENT = Math.round(COMPACT_THRESHOLD * 100)
-/** The ring is 11px across, so this is the length of one full stroke of it */
-const RING_LENGTH = 2 * Math.PI * 5.5
-
 /** Electron 39 File objects have no .path; this is the supported way to get it */
 const getFilePath = (file: File): string => {
   try {
@@ -348,7 +431,7 @@ const getFilePath = (file: File): string => {
   }
 }
 
-@Component({ components: { AiProviderIcon } })
+@Component({ components: { AiProviderIcon, AgentContextMeter } })
 export default class AgentComposer extends Vue {
   @Prop({ default: '' }) readonly value!: string
   @Prop({ default: false }) readonly disabled!: boolean
@@ -368,11 +451,16 @@ export default class AgentComposer extends Vue {
   @Prop({ default: 0 }) readonly contextWindow!: number
   /** The token count is an estimate, not what a provider reported */
   @Prop({ default: true }) readonly contextEstimated!: boolean
-
-  /** The theme decides which tooltip reads better on it */
-  @Getter('currentTheme') private currentTheme!: string
-  /** Fixed for the session; templates only reach instance properties, so the tooltip gets it here */
-  private readonly compactPercent = COMPACT_PERCENT
+  /** Detailed usage snapshot reported by the provider on the last finished step */
+  @Prop({ default: null, type: Object }) readonly contextUsage!: AgentContextUsage | null
+  /** Whether the conversation has enough turns to compact on demand */
+  @Prop({ default: false }) readonly canCompact!: boolean
+  /** A compaction summary is currently being generated */
+  @Prop({ default: false }) readonly compacting!: boolean
+  /** Contextual follow-up suggestion pills shown above the composer when idle */
+  @Prop({ default: () => [] }) readonly followUps!: FollowUpSuggestion[]
+  /** Messages queued while the agent is replying */
+  @Prop({ default: () => [] }) readonly queuedMessages!: OutgoingMessage[]
 
   private message = ''
   private composing = false
@@ -382,6 +470,7 @@ export default class AgentComposer extends Vue {
     { mode: 'auto', icon: 'el-icon-lightning', color: 'var(--agent-amber)' },
   ]
   private showModelMenu = false
+  private modelSearch = ''
   private attachments: ComposerAttachment[] = []
   private nextAttachmentId = 0
   private selectedSkill: { skill: string } | null = null
@@ -398,24 +487,20 @@ export default class AgentComposer extends Vue {
     return getModelLabel(this.model)
   }
 
-  /** Share of the context window in use: drives both the ring and the number */
-  get contextPercent(): number {
-    return contextPercentOf(this.contextTokens, this.contextWindow)
+  get hasDraft(): boolean {
+    return Boolean(
+      this.message.trim() || this.attachments.length > 0 || this.selectedSkill || this.selectedConnections.length,
+    )
   }
 
-  /** The dash of the ring: the share in use, then the rest of the stroke */
-  get ringDash(): string {
-    return `${(this.contextPercent / 100) * RING_LENGTH} ${RING_LENGTH}`
-  }
-
-  /** Tooltip line one: used / window tokens, marked as an estimate when it is one */
-  get contextUsageText(): string {
-    const approx = this.contextEstimated ? (this.$t('agent.contextApprox') as string) : ''
-    return this.$t('agent.contextUsage', {
-      used: `${approx}${formatTokens(this.contextTokens)}`,
-      total: formatTokens(this.contextWindow),
-      percent: this.contextPercent,
-    }) as string
+  get showFollowUps(): boolean {
+    return (
+      this.followUps.length > 0 &&
+      !this.isResponseStreaming &&
+      !this.disabled &&
+      !this.hasDraft &&
+      !this.queuedMessages.length
+    )
   }
 
   /** The levels the current model offers */
@@ -690,14 +775,12 @@ export default class AgentComposer extends Vue {
     this.handleInput(this.message)
   }
 
-  @Emit('send')
-  send(): OutgoingMessage | '' {
+  private buildOutgoingMessage(): OutgoingMessage | null {
     const content = this.message.replace(/\s+/g, ' ').trim()
-    if (this.disabled) return ''
-    if (!content && !this.attachments.length && !this.selectedSkill && !this.selectedConnections.length) return ''
+    if (!content && !this.attachments.length && !this.selectedSkill && !this.selectedConnections.length) return null
     if (this.attachments.some((attachment) => attachment.kind === 'image') && !supportsImages(this.model)) {
       this.warn('agent.attachments.noVision')
-      return ''
+      return null
     }
     const outgoing: OutgoingMessage = {
       content,
@@ -720,6 +803,46 @@ export default class AgentComposer extends Vue {
     this.message = ''
     this.$nextTick(() => this.resize())
     return outgoing
+  }
+
+  @Emit('send')
+  send(): OutgoingMessage | '' {
+    if (this.disabled) return ''
+    return this.buildOutgoingMessage() ?? ''
+  }
+
+  private enqueue() {
+    const outgoing = this.buildOutgoingMessage()
+    if (outgoing) this.$emit('enqueue', outgoing)
+  }
+
+  private queueItemPreview(item: OutgoingMessage): string {
+    const parts: string[] = []
+    if (item.skill) parts.push(`/${item.skill.skill}`)
+    if (item.connections?.length) parts.push(item.connections.map((c) => `@${c.name}`).join(' '))
+    if (item.content) parts.push(item.content)
+    if (!parts.length && item.attachments.length) parts.push(item.attachments.map((a) => a.name).join(', '))
+    return parts.join(' ')
+  }
+
+  private editQueued(index: number) {
+    const item = this.queuedMessages[index]
+    if (!item) return
+    this.$emit('remove-queued', index)
+    if (item.content) {
+      this.message = this.message ? `${this.message}\n${item.content}` : item.content
+      this.$nextTick(() => {
+        this.resize()
+        this.focus()
+      })
+    }
+    if (item.skill && !this.selectedSkill) this.selectedSkill = { ...item.skill }
+    for (const connection of item.connections ?? []) this.selectConnection(connection)
+  }
+
+  private pickFollowUp(item: FollowUpSuggestion) {
+    const prompt = String(this.$t(item.promptKey))
+    this.$emit('send', { content: prompt, attachments: [] } as OutgoingMessage)
   }
 
   /** Adds files from the file picker, a paste or a drop */
@@ -832,7 +955,11 @@ export default class AgentComposer extends Vue {
     if (this.composing || event.isComposing) return
     if (event.shiftKey) return
     event.preventDefault()
-    if (!this.isResponseStreaming && !this.disabled) this.send()
+    if (this.isResponseStreaming) {
+      this.enqueue()
+    } else if (!this.disabled) {
+      this.send()
+    }
   }
 
   private toggleModeMenu() {
@@ -845,6 +972,10 @@ export default class AgentComposer extends Vue {
     const open = !this.showModelMenu
     this.closeMenus()
     this.showModelMenu = open
+    if (open) {
+      this.modelSearch = ''
+      this.$nextTick(() => (this.$refs.modelSearchInput as HTMLInputElement | undefined)?.focus())
+    }
   }
 
   /** All models share one API host and key, so the menu only offers the current provider's models */
@@ -852,18 +983,38 @@ export default class AgentComposer extends Vue {
     return findModelEntry(this.model)?.provider
   }
 
-  get modelOptions(): { value: string; label: string }[] {
+  get modelOptions(): Array<{
+    value: string
+    label: string
+    vision?: boolean
+    reasoning?: boolean
+    contextWindow?: number
+  }> {
     return this.modelProvider?.children ?? []
+  }
+
+  get filteredModelOptions() {
+    const query = this.modelSearch.trim().toLowerCase()
+    if (!query) return this.modelOptions
+    return this.modelOptions.filter(
+      (option) => option.label.toLowerCase().includes(query) || option.value.toLowerCase().includes(query),
+    )
+  }
+
+  private formatContextSize(tokens: number): string {
+    return formatTokens(tokens).toUpperCase()
   }
 
   private chooseModel(model: string) {
     this.showModelMenu = false
+    this.modelSearch = ''
     this.$emit('update:model', model)
   }
 
   private closeMenus() {
     this.showModeMenu = false
     this.showModelMenu = false
+    this.modelSearch = ''
     this.skillMenuOpen = false
     this.closeMentionMenu()
   }

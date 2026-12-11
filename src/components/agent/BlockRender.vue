@@ -9,12 +9,13 @@
     v-else-if="block.kind === 'approval'"
     :part="block.part"
     :connection-names="connectionNames"
+    :pending-count="block.pendingCount || 1"
     @decide="$emit('approve', { toolCallId: block.part.toolCallId, decision: $event })"
   />
   <div v-else-if="block.kind === 'stepLimit'" class="notice">
     <i class="el-icon-video-pause"></i>
     {{ $t('agent.pausedAfterSteps', { n: block.steps }) }}
-    <button class="btn" @click="$emit('continue')">{{ $t('agent.continue') }}</button>
+    <button class="btn" type="button" @click="$emit('continue')">{{ $t('agent.continue') }}</button>
   </div>
   <agent-thinking
     v-else-if="block.kind === 'reasoning'"
@@ -27,6 +28,7 @@
   <message-render
     v-else
     :content="block.content"
+    :streaming="Boolean(block.streaming)"
     :copy-text="$t('common.copy')"
     :copy-failed-text="$t('common.copyFailed')"
     :copied-text="$t('common.copied')"
