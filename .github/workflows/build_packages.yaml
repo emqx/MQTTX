@@ -125,6 +125,14 @@ jobs:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ secrets.AWS_DEFAULT_REGION }}
+      - name: Upload CLI binaries to S3
+        if: ${{ !github.event.release.prerelease }}
+        working-directory: ${{ runner.temp }}
+        env:
+          AWS_S3_BUCKET: ${{ secrets.AWS_S3_BUCKET }}
+        run: |
+          gh release download "$TAG" --pattern 'mqttx-cli*' --dir cli-assets
+          aws s3 cp --recursive cli-assets "s3://$AWS_S3_BUCKET/MQTTX/$TAG/"
       - name: Upload SHA256SUMS to S3
         if: ${{ !github.event.release.prerelease }}
         env:
