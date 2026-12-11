@@ -1562,7 +1562,12 @@ export default class ConnectionsDetail extends Vue {
       }
       receivedPayload = this.convertPayloadByFunction(convertedPayload.toString(), 'received')
       if (this.scriptOption?.schema && this.receivedMsgType === 'Plaintext') {
-        receivedPayload = this.scriptOption?.config?.name + ' ' + printObjectAsString(JSON.parse(receivedPayload))
+        try {
+          receivedPayload = this.scriptOption?.config?.name + ' ' + printObjectAsString(JSON.parse(receivedPayload))
+        } catch (error) {
+          this.reportMessageError('received', 'schema', (error as Error).toString())
+          return
+        }
       }
     } else {
       receivedPayload = this.convertPayloadBySchema(payload, 'received')

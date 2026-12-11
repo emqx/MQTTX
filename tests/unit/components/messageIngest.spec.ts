@@ -2,6 +2,7 @@ import { expect } from 'chai'
 import { EventEmitter } from 'events'
 import { Observable } from 'rxjs'
 import { tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
+import { serializeProtobufToBuffer } from '@/utils/protobuf'
 
 if (typeof document.queryCommandSupported !== 'function') (document as any).queryCommandSupported = () => false
 const ConnectionsDetail = require('@/views/connections/ConnectionsDetail.vue').default
@@ -72,6 +73,64 @@ describe('Desktop message ingest', () => {
       await new Promise((resolve) => setTimeout(resolve, 1000))
       expect(errors).to.deep.equal([])
       expect(saved.flat().map((message) => message.payload)).to.deep.equal(['first good', 'later good'])
+    } finally {
+      tearDownMessagePipeline(client)
+    }
+  })
+
+  it('handles non-JSON function output with a Protobuf schema in Plaintext mode and persists both valid messages', async function () {
+    this.timeout(5000)
+    const proto = 'syntax = "proto3"; message Sensor { string name = 1; int32 value = 2; }'
+    const saved: MessageModel[][] = []
+    const rendered: MessageModel[] = []
+    const streamErrors: unknown[] = []
+    const logErrors: string[] = []
+    const toasts: string[] = []
+    const context: any = {
+      ...contextFor(),
+      sendTimeId: null,
+      receivedMsgType: 'Plaintext',
+      scriptOption: {
+        apply: 'received',
+        schema: { type: 'protobuf', script: proto },
+        config: { name: 'Sensor' },
+        function: {
+          script: 'execute(v => (JSON.parse(v).name === "bad" ? "not-json" : v))',
+        },
+      },
+      $log: { info: () => {}, error: (line: string) => logErrors.push(line), isDebugEnabled: () => false },
+      $message: { error: (line: string) => toasts.push(line) },
+      renderMessage: (_: string, message: MessageModel | MessageModel[]) => {
+        rendered.push(...(Array.isArray(message) ? message : [message]))
+      },
+      saveMessage: (_: string, messages: MessageModel[]) => saved.push(messages),
+    }
+    const client: any = new EventEmitter()
+    client.options = { protocolVersion: 5 }
+    const subscribe = Observable.prototype.subscribe
+    Observable.prototype.subscribe = function (next: any, error?: any, complete?: any): any {
+      return subscribe.call(this, next, error || ((err: unknown) => streamErrors.push(err)), complete)
+    }
+    try {
+      methods.onMessageArrived.call(context, client, 'conn')
+    } finally {
+      Observable.prototype.subscribe = subscribe
+    }
+    try {
+      const packet = { qos: 1, retain: false, properties: {} }
+      const encode = (name: string, value: number) =>
+        serializeProtobufToBuffer(JSON.stringify({ name, value }), proto, 'Sensor')
+      client.emit('message', 'topic', encode('first', 1), packet)
+      client.emit('message', 'topic', encode('bad', 2), packet)
+      client.emit('message', 'topic', encode('third', 3), packet)
+      await new Promise((resolve) => setTimeout(resolve, 1100))
+      expect(streamErrors).to.deep.equal([])
+      expect(rendered.map((m) => m.payload)).to.have.length(2)
+      expect(rendered[0].payload).to.include('name: "first"')
+      expect(rendered[1].payload).to.include('name: "third"')
+      expect(saved.flat().map((m) => m.payload)).to.deep.equal(rendered.map((m) => m.payload))
+      expect(logErrors).to.have.length(1)
+      expect(toasts).to.have.length(1)
     } finally {
       tearDownMessagePipeline(client)
     }
