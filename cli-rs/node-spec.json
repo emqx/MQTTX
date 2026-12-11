@@ -1,0 +1,3040 @@
+{
+  "": [
+    {
+      "long": "--version",
+      "short": "-v",
+      "flags": "-v, --version",
+      "description": "output the version number",
+      "default": null
+    }
+  ],
+  "check": [],
+  "update": [],
+  "init": [],
+  "conn": [
+    {
+      "long": "--mqtt-version",
+      "short": "-V",
+      "flags": "-V, --mqtt-version <5.0/3.1.1/3.1>",
+      "description": "the MQTT version",
+      "default": 5,
+      "parser": "parseMQTTVersion"
+    },
+    {
+      "long": "--hostname",
+      "short": "-h",
+      "flags": "-h, --hostname <HOST>",
+      "description": "the broker host",
+      "default": "localhost"
+    },
+    {
+      "long": "--port",
+      "short": "-p",
+      "flags": "-p, --port <PORT>",
+      "description": "the broker port",
+      "default": 1883,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--client-id",
+      "short": "-i",
+      "flags": "-i, --client-id <ID>",
+      "description": "the client id",
+      "default": null
+    },
+    {
+      "long": "--no-clean",
+      "short": null,
+      "flags": "--no-clean",
+      "description": "set the clean session flag to false",
+      "default": true
+    },
+    {
+      "long": "--keepalive",
+      "short": "-k",
+      "flags": "-k, --keepalive <SEC>",
+      "description": "send a ping every SEC seconds",
+      "default": 30,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--username",
+      "short": "-u",
+      "flags": "-u, --username <USER>",
+      "description": "the username",
+      "default": null,
+      "nullDefault": true
+    },
+    {
+      "long": "--password",
+      "short": "-P",
+      "flags": "-P, --password <PASS>",
+      "description": "the password",
+      "default": null,
+      "nullDefault": true
+    },
+    {
+      "long": "--protocol",
+      "short": "-l",
+      "flags": "-l, --protocol <PROTO>",
+      "description": "the protocol to use, mqtt, mqtts, ws, or wss",
+      "default": "mqtt",
+      "parser": "parseProtocol"
+    },
+    {
+      "long": "--path",
+      "short": null,
+      "flags": "--path <PATH>",
+      "description": "the path of websocket",
+      "default": "/mqtt"
+    },
+    {
+      "long": "--ws-headers",
+      "short": "-wh",
+      "flags": "-wh, --ws-headers <WSHEADERS...>",
+      "description": "headers for WebSocket options (only works with MQTT over WebSocket connections, e.g. -wh \"Authorization: Bearer token\")",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--key",
+      "short": null,
+      "flags": "--key <PATH>",
+      "description": "path to the key file",
+      "default": null
+    },
+    {
+      "long": "--cert",
+      "short": null,
+      "flags": "--cert <PATH>",
+      "description": "path to the cert file",
+      "default": null
+    },
+    {
+      "long": "--ca",
+      "short": null,
+      "flags": "--ca <PATH>",
+      "description": "path to the ca certificate",
+      "default": null
+    },
+    {
+      "long": "--insecure",
+      "short": null,
+      "flags": "--insecure",
+      "description": "do not verify the server certificate",
+      "default": null
+    },
+    {
+      "long": "--alpn",
+      "short": null,
+      "flags": "--alpn <PROTO...>",
+      "description": "set one or multiple ALPN (Application Layer Protocol Negotiation) protocols",
+      "default": null
+    },
+    {
+      "long": "--reconnect-period",
+      "short": "-rp",
+      "flags": "-rp, --reconnect-period <MILLISECONDS>",
+      "description": "interval between two reconnections, disable auto reconnect by setting to 0",
+      "default": 1000,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--maximum-reconnect-times",
+      "short": null,
+      "flags": "--maximum-reconnect-times <NUMBER>",
+      "description": "the maximum reconnect times",
+      "default": 10,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--session-expiry-interval",
+      "short": "-se",
+      "flags": "-se, --session-expiry-interval <SECONDS>",
+      "description": "the session expiry interval in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--receive-maximum",
+      "short": "--rcv-max",
+      "flags": "--rcv-max, --receive-maximum <NUMBER>",
+      "description": "the receive maximum value",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--maximum-packet-size",
+      "short": null,
+      "flags": "--maximum-packet-size <NUMBER>",
+      "description": "the maximum packet size the client is willing to accept",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--topic-alias-maximum",
+      "short": null,
+      "flags": "--topic-alias-maximum <NUMBER>",
+      "description": "the topic alias maximum value",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--req-response-info",
+      "short": null,
+      "flags": "--req-response-info",
+      "description": "request and display response information (MQTT 5.0)",
+      "default": null
+    },
+    {
+      "long": "--no-req-problem-info",
+      "short": null,
+      "flags": "--no-req-problem-info",
+      "description": "the client requests problem information from the server",
+      "default": null
+    },
+    {
+      "long": "--user-properties",
+      "short": "-up",
+      "flags": "-up, --user-properties <USERPROPERTIES...>",
+      "description": "the user properties of MQTT 5.0 (e.g. -up \"name: mqttx cli\")",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--will-topic",
+      "short": "-Wt",
+      "flags": "-Wt, --will-topic <TOPIC>",
+      "description": "the will topic",
+      "default": null
+    },
+    {
+      "long": "--will-message",
+      "short": "-Wm",
+      "flags": "-Wm, --will-message <BODY>",
+      "description": "the will message",
+      "default": null
+    },
+    {
+      "long": "--will-qos",
+      "short": "-Wq",
+      "flags": "-Wq, --will-qos <0/1/2>",
+      "description": "the will qos",
+      "default": null,
+      "parser": "parseQoSValue"
+    },
+    {
+      "long": "--will-retain",
+      "short": "-Wr",
+      "flags": "-Wr, --will-retain",
+      "description": "send a will retained message",
+      "default": null
+    },
+    {
+      "long": "--will-delay-interval",
+      "short": "-Wd",
+      "flags": "-Wd, --will-delay-interval <SECONDS>",
+      "description": "the will delay interval in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--will-payload-format-indicator",
+      "short": "-Wpf",
+      "flags": "-Wpf, --will-payload-format-indicator",
+      "description": "will message is UTF-8 encoded character data or not",
+      "default": null
+    },
+    {
+      "long": "--will-message-expiry-interval",
+      "short": "-We",
+      "flags": "-We, --will-message-expiry-interval <SECONDS>",
+      "description": "lifetime of the will message in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--will-content-type",
+      "short": "-Wct",
+      "flags": "-Wct, --will-content-type <CONTENTTYPE>",
+      "description": "description of the will message’s content",
+      "default": null
+    },
+    {
+      "long": "--will-response-topic",
+      "short": "-Wrt",
+      "flags": "-Wrt, --will-response-topic <TOPIC>",
+      "description": "topic name for a response message",
+      "default": null
+    },
+    {
+      "long": "--will-correlation-data",
+      "short": "-Wcd",
+      "flags": "-Wcd, --will-correlation-data <DATA>",
+      "description": "correlation data for the response message",
+      "default": null
+    },
+    {
+      "long": "--will-user-properties",
+      "short": "-Wup",
+      "flags": "-Wup, --will-user-properties <USERPROPERTIES...>",
+      "description": "the user properties of will message",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--save-options",
+      "short": "-so",
+      "flags": "-so, --save-options [PATH]",
+      "description": "save the parameters to the local configuration file, which supports json and yaml format, default path is ./mqttx-cli-options.json",
+      "default": null
+    },
+    {
+      "long": "--load-options",
+      "short": "-lo",
+      "flags": "-lo, --load-options [PATH]",
+      "description": "load the parameters from the local configuration file, which supports json and yaml format, default path is ./mqttx-cli-options.json",
+      "default": null
+    },
+    {
+      "long": "--debug",
+      "short": null,
+      "flags": "--debug",
+      "description": "enable debug mode for MQTT.js",
+      "default": false
+    },
+    {
+      "long": "--authentication-method",
+      "short": "-am",
+      "flags": "-am, --authentication-method <METHOD>",
+      "description": "authentication method for MQTT 5.0 enhanced authentication (SCRAM-SHA-1, SCRAM-SHA-256, SCRAM-SHA-512)",
+      "default": null,
+      "parser": "parseAuthenticationMethod"
+    }
+  ],
+  "pub": [
+    {
+      "long": "--topic",
+      "short": "-t",
+      "flags": "-t, --topic <TOPIC>",
+      "description": "the message topic",
+      "default": null,
+      "parser": "parsePubTopic"
+    },
+    {
+      "long": "--message",
+      "short": "-m",
+      "flags": "-m, --message <BODY>",
+      "description": "the message body (repeat -m with -b for each item)",
+      "default": "Hello From MQTTX CLI",
+      "parser": "parseMessage"
+    },
+    {
+      "long": "--qos",
+      "short": "-q",
+      "flags": "-q, --qos <0/1/2>",
+      "description": "the QoS of the message",
+      "default": 0,
+      "parser": "parseQoSValue"
+    },
+    {
+      "long": "--retain",
+      "short": "-r",
+      "flags": "-r, --retain",
+      "description": "send a retained message",
+      "default": null
+    },
+    {
+      "long": "--dup",
+      "short": "-d",
+      "flags": "-d, --dup",
+      "description": "mark as duplicate flag",
+      "default": null
+    },
+    {
+      "long": "--stdin",
+      "short": "-s",
+      "flags": "-s, --stdin",
+      "description": "read the message body from stdin",
+      "default": null
+    },
+    {
+      "long": "--multiline",
+      "short": "-M",
+      "flags": "-M, --multiline",
+      "description": "read lines from stdin as multiple messages",
+      "default": null
+    },
+    {
+      "long": "--line-mode",
+      "short": "-lm",
+      "flags": "-lm, --line-mode",
+      "description": "enter interactive mode to send messages line by line (equivalent to -s -M)",
+      "default": false
+    },
+    {
+      "long": "--payload-format-indicator",
+      "short": "-pf",
+      "flags": "-pf, --payload-format-indicator",
+      "description": "the payload format indicator of the publish message",
+      "default": null
+    },
+    {
+      "long": "--message-expiry-interval",
+      "short": "-e",
+      "flags": "-e, --message-expiry-interval <NUMBER>",
+      "description": "the lifetime of the publish message in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--topic-alias",
+      "short": "-ta",
+      "flags": "-ta, --topic-alias <NUMBER>",
+      "description": "value that is used to identify the topic instead of using the topic name",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--response-topic",
+      "short": "-rt",
+      "flags": "-rt, --response-topic <TOPIC>",
+      "description": "string which is used as the topic name for a response message",
+      "default": null
+    },
+    {
+      "long": "--correlation-data",
+      "short": "-cd",
+      "flags": "-cd, --correlation-data <DATA>",
+      "description": "used by the sender of the request message to identify which request the response message is for when it is received",
+      "default": null
+    },
+    {
+      "long": "--user-properties",
+      "short": "-up",
+      "flags": "-up, --user-properties <USERPROPERTIES...>",
+      "description": "the user properties of MQTT 5.0 (e.g. -up \"name: mqttx cli\")",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--subscription-identifier",
+      "short": "-si",
+      "flags": "-si, --subscription-identifier <NUMBER>",
+      "description": "the identifier of the subscription",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--content-type",
+      "short": "-ct",
+      "flags": "-ct, --content-type <TYPE>",
+      "description": "a description of the content of the publish message",
+      "default": null
+    },
+    {
+      "long": "--mqtt-version",
+      "short": "-V",
+      "flags": "-V, --mqtt-version <5.0/3.1.1/3.1>",
+      "description": "the MQTT version",
+      "default": 5,
+      "parser": "parseMQTTVersion"
+    },
+    {
+      "long": "--hostname",
+      "short": "-h",
+      "flags": "-h, --hostname <HOST>",
+      "description": "the broker host",
+      "default": "localhost"
+    },
+    {
+      "long": "--port",
+      "short": "-p",
+      "flags": "-p, --port <PORT>",
+      "description": "the broker port",
+      "default": 1883,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--format",
+      "short": "-f",
+      "flags": "-f, --format <TYPE>",
+      "description": "the format type of the input message, support base64, json, hex, binary, cbor and msgpack",
+      "default": null,
+      "parser": "parseFormat"
+    },
+    {
+      "long": "--client-id",
+      "short": "-i",
+      "flags": "-i, --client-id <ID>",
+      "description": "the client id",
+      "default": null
+    },
+    {
+      "long": "--no-clean",
+      "short": null,
+      "flags": "--no-clean",
+      "description": "set the clean session flag to false",
+      "default": true
+    },
+    {
+      "long": "--keepalive",
+      "short": "-k",
+      "flags": "-k, --keepalive <SEC>",
+      "description": "send a ping every SEC seconds",
+      "default": 30,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--username",
+      "short": "-u",
+      "flags": "-u, --username <USER>",
+      "description": "the username",
+      "default": null,
+      "nullDefault": true
+    },
+    {
+      "long": "--password",
+      "short": "-P",
+      "flags": "-P, --password <PASS>",
+      "description": "the password",
+      "default": null,
+      "nullDefault": true
+    },
+    {
+      "long": "--protocol",
+      "short": "-l",
+      "flags": "-l, --protocol <PROTO>",
+      "description": "the protocol to use, mqtt, mqtts, ws, or wss",
+      "default": "mqtt",
+      "parser": "parseProtocol"
+    },
+    {
+      "long": "--path",
+      "short": null,
+      "flags": "--path <PATH>",
+      "description": "the path of websocket",
+      "default": "/mqtt"
+    },
+    {
+      "long": "--ws-headers",
+      "short": "-wh",
+      "flags": "-wh, --ws-headers <WSHEADERS...>",
+      "description": "headers for WebSocket options (only works with MQTT over WebSocket connections, e.g. -wh \"Authorization: Bearer token\")",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--key",
+      "short": null,
+      "flags": "--key <PATH>",
+      "description": "path to the key file",
+      "default": null
+    },
+    {
+      "long": "--cert",
+      "short": null,
+      "flags": "--cert <PATH>",
+      "description": "path to the cert file",
+      "default": null
+    },
+    {
+      "long": "--ca",
+      "short": null,
+      "flags": "--ca <PATH>",
+      "description": "path to the ca certificate",
+      "default": null
+    },
+    {
+      "long": "--insecure",
+      "short": null,
+      "flags": "--insecure",
+      "description": "do not verify the server certificate",
+      "default": null
+    },
+    {
+      "long": "--alpn",
+      "short": null,
+      "flags": "--alpn <PROTO...>",
+      "description": "set one or multiple ALPN (Application Layer Protocol Negotiation) protocols",
+      "default": null
+    },
+    {
+      "long": "--reconnect-period",
+      "short": "-rp",
+      "flags": "-rp, --reconnect-period <MILLISECONDS>",
+      "description": "interval between two reconnections, disable auto reconnect by setting to 0",
+      "default": 1000,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--maximum-reconnect-times",
+      "short": null,
+      "flags": "--maximum-reconnect-times <NUMBER>",
+      "description": "the maximum reconnect times",
+      "default": 10,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--session-expiry-interval",
+      "short": "-se",
+      "flags": "-se, --session-expiry-interval <SECONDS>",
+      "description": "the session expiry interval in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--receive-maximum",
+      "short": "--rcv-max",
+      "flags": "--rcv-max, --receive-maximum <NUMBER>",
+      "description": "the receive maximum value",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--maximum-packet-size",
+      "short": null,
+      "flags": "--maximum-packet-size <NUMBER>",
+      "description": "the maximum packet size the client is willing to accept",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--topic-alias-maximum",
+      "short": null,
+      "flags": "--topic-alias-maximum <NUMBER>",
+      "description": "the topic alias maximum value",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--req-response-info",
+      "short": null,
+      "flags": "--req-response-info",
+      "description": "request and display response information (MQTT 5.0)",
+      "default": null
+    },
+    {
+      "long": "--no-req-problem-info",
+      "short": null,
+      "flags": "--no-req-problem-info",
+      "description": "the client requests problem information from the server",
+      "default": null
+    },
+    {
+      "long": "--conn-user-properties",
+      "short": "-Cup",
+      "flags": "-Cup, --conn-user-properties <USERPROPERTIES...>",
+      "description": "the connect user properties of MQTT 5.0 (e.g. -Cup \"name: mqttx cli\")",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--will-topic",
+      "short": "-Wt",
+      "flags": "-Wt, --will-topic <TOPIC>",
+      "description": "the will topic",
+      "default": null
+    },
+    {
+      "long": "--will-message",
+      "short": "-Wm",
+      "flags": "-Wm, --will-message <BODY>",
+      "description": "the will message",
+      "default": null
+    },
+    {
+      "long": "--will-qos",
+      "short": "-Wq",
+      "flags": "-Wq, --will-qos <0/1/2>",
+      "description": "the will qos",
+      "default": null,
+      "parser": "parseQoSValue"
+    },
+    {
+      "long": "--will-retain",
+      "short": "-Wr",
+      "flags": "-Wr, --will-retain",
+      "description": "send a will retained message",
+      "default": null
+    },
+    {
+      "long": "--will-delay-interval",
+      "short": "-Wd",
+      "flags": "-Wd, --will-delay-interval <SECONDS>",
+      "description": "the will delay interval in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--will-payload-format-indicator",
+      "short": "-Wpf",
+      "flags": "-Wpf, --will-payload-format-indicator",
+      "description": "will message is UTF-8 encoded character data or not",
+      "default": null
+    },
+    {
+      "long": "--will-message-expiry-interval",
+      "short": "-We",
+      "flags": "-We, --will-message-expiry-interval <SECONDS>",
+      "description": "lifetime of the will message in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--will-content-type",
+      "short": "-Wct",
+      "flags": "-Wct, --will-content-type <CONTENTTYPE>",
+      "description": "description of the will message’s content",
+      "default": null
+    },
+    {
+      "long": "--will-response-topic",
+      "short": "-Wrt",
+      "flags": "-Wrt, --will-response-topic <TOPIC>",
+      "description": "topic name for a response message",
+      "default": null
+    },
+    {
+      "long": "--will-correlation-data",
+      "short": "-Wcd",
+      "flags": "-Wcd, --will-correlation-data <DATA>",
+      "description": "correlation data for the response message",
+      "default": null
+    },
+    {
+      "long": "--will-user-properties",
+      "short": "-Wup",
+      "flags": "-Wup, --will-user-properties <USERPROPERTIES...>",
+      "description": "the user properties of will message",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--save-options",
+      "short": "-so",
+      "flags": "-so, --save-options [PATH]",
+      "description": "save the parameters to the local configuration file, which supports json and yaml format, default path is ./mqttx-cli-options.json",
+      "default": null
+    },
+    {
+      "long": "--load-options",
+      "short": "-lo",
+      "flags": "-lo, --load-options [PATH]",
+      "description": "load the parameters from the local configuration file, which supports json and yaml format, default path is ./mqttx-cli-options.json",
+      "default": null
+    },
+    {
+      "long": "--file-read",
+      "short": null,
+      "flags": "--file-read <PATH>",
+      "description": "read a file, one item per line with -b (pipe: --file-read /dev/stdin)",
+      "default": null,
+      "parser": "parseFileRead"
+    },
+    {
+      "long": "--split",
+      "short": null,
+      "flags": "--split [CHARACTER]",
+      "description": "split the input message in a single file by a specified character, default is \"\\n\"",
+      "default": null
+    },
+    {
+      "long": "--batch",
+      "short": "-b",
+      "flags": "-b, --batch",
+      "description": "send messages in batches (MQTT 5.0 or 3.1.1)",
+      "default": null
+    },
+    {
+      "long": "--batch-max-items",
+      "short": null,
+      "flags": "--batch-max-items <NUMBER>",
+      "description": "maximum items per batch (1-65535)",
+      "default": 256,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--batch-max-bytes",
+      "short": null,
+      "flags": "--batch-max-bytes <SIZE>",
+      "description": "maximum batch payload bytes, including length prefixes (1024-1048576)",
+      "default": 65536,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--batch-negotiate",
+      "short": null,
+      "flags": "--batch-negotiate",
+      "description": "require batch-publish=v1 from the broker (MQTT 5.0)",
+      "default": null
+    },
+    {
+      "long": "--protobuf-path",
+      "short": "-Pp",
+      "flags": "-Pp, --protobuf-path <PATH>",
+      "description": "the path to the .proto file that defines the message format for Protocol Buffers (protobuf)",
+      "default": null
+    },
+    {
+      "long": "--protobuf-message-name",
+      "short": "-Pmn",
+      "flags": "-Pmn, --protobuf-message-name <NAME>",
+      "description": "the name of the protobuf message type (must exist in the .proto file)",
+      "default": null
+    },
+    {
+      "long": "--avsc-path",
+      "short": "-Ap",
+      "flags": "-Ap, --avsc-path <PATH>",
+      "description": "the path to the .avsc file that defines the avro schema for AVRO encoding",
+      "default": null,
+      "parser": "parseFileRead"
+    },
+    {
+      "long": "--payload-size",
+      "short": "-S",
+      "flags": "-S, --payload-size <SIZE>",
+      "description": "generate a random payload of specified size (e.g., 1KB, 512B, 2MB); ignored if -m, -s, -M, or --file-read is present",
+      "default": null
+    },
+    {
+      "long": "--debug",
+      "short": null,
+      "flags": "--debug",
+      "description": "enable debug mode for MQTT.js",
+      "default": false
+    },
+    {
+      "long": "--authentication-method",
+      "short": "-am",
+      "flags": "-am, --authentication-method <METHOD>",
+      "description": "authentication method for MQTT 5.0 enhanced authentication (SCRAM-SHA-1, SCRAM-SHA-256, SCRAM-SHA-512)",
+      "default": null,
+      "parser": "parseAuthenticationMethod"
+    }
+  ],
+  "sub": [
+    {
+      "long": "--topic",
+      "short": "-t",
+      "flags": "-t, --topic <TOPIC...>",
+      "description": "the message topic",
+      "default": null
+    },
+    {
+      "long": "--qos",
+      "short": "-q",
+      "flags": "-q, --qos <0/1/2...>",
+      "description": "the QoS of the message",
+      "default": null,
+      "parser": "parseQoS"
+    },
+    {
+      "long": "--no_local",
+      "short": "-nl",
+      "flags": "-nl, --no_local [FLAG...]",
+      "description": "the no local MQTT 5.0 flag",
+      "default": null,
+      "parser": "parseVariadicOfBooleanType"
+    },
+    {
+      "long": "--retain-as-published",
+      "short": "-rap",
+      "flags": "-rap, --retain-as-published [FLAG...]",
+      "description": "the retain as published MQTT 5.0 flag",
+      "default": null,
+      "parser": "parseVariadicOfBooleanType"
+    },
+    {
+      "long": "--retain-handling",
+      "short": "-rh",
+      "flags": "-rh, --retain-handling <0/1/2...>",
+      "description": "the retain handling MQTT 5.0",
+      "default": null,
+      "parser": "parseQoS"
+    },
+    {
+      "long": "--subscription-identifier",
+      "short": "-si",
+      "flags": "-si, --subscription-identifier <NUMBER...>",
+      "description": "the identifier of the subscription",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--user-properties",
+      "short": "-up",
+      "flags": "-up, --user-properties <USERPROPERTIES...>",
+      "description": "the user properties of MQTT 5.0 (e.g. -up \"name: mqttx cli\")",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--format",
+      "short": "-f",
+      "flags": "-f, --format <TYPE>",
+      "description": "format the message body, support base64, json, hex, binary, cbor and msgpack",
+      "default": null,
+      "parser": "parseFormat"
+    },
+    {
+      "long": "--verbose",
+      "short": "-v",
+      "flags": "-v, --verbose",
+      "description": "turn on verbose mode to display incoming MQTT packets",
+      "default": null
+    },
+    {
+      "long": "--output-mode",
+      "short": null,
+      "flags": "--output-mode <default/clean>",
+      "description": "choose between the default and clean mode, which outputs the complete MQTT packet data, allowing users to pipe the output as they wish",
+      "default": "default",
+      "parser": "parseOutputMode"
+    },
+    {
+      "long": "--mqtt-version",
+      "short": "-V",
+      "flags": "-V, --mqtt-version <5.0/3.1.1/3.1>",
+      "description": "the MQTT version",
+      "default": 5,
+      "parser": "parseMQTTVersion"
+    },
+    {
+      "long": "--hostname",
+      "short": "-h",
+      "flags": "-h, --hostname <HOST>",
+      "description": "the broker host",
+      "default": "localhost"
+    },
+    {
+      "long": "--port",
+      "short": "-p",
+      "flags": "-p, --port <PORT>",
+      "description": "the broker port",
+      "default": 1883,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--client-id",
+      "short": "-i",
+      "flags": "-i, --client-id <ID>",
+      "description": "the client id",
+      "default": null
+    },
+    {
+      "long": "--no-clean",
+      "short": null,
+      "flags": "--no-clean",
+      "description": "set the clean session flag to false",
+      "default": true
+    },
+    {
+      "long": "--username",
+      "short": "-u",
+      "flags": "-u, --username <USER>",
+      "description": "the username",
+      "default": null,
+      "nullDefault": true
+    },
+    {
+      "long": "--password",
+      "short": "-P",
+      "flags": "-P, --password <PASS>",
+      "description": "the password",
+      "default": null,
+      "nullDefault": true
+    },
+    {
+      "long": "--protocol",
+      "short": "-l",
+      "flags": "-l, --protocol <PROTO>",
+      "description": "the protocol to use, mqtt, mqtts, ws, or wss",
+      "default": "mqtt",
+      "parser": "parseProtocol"
+    },
+    {
+      "long": "--path",
+      "short": null,
+      "flags": "--path <PATH>",
+      "description": "the path of websocket",
+      "default": "/mqtt"
+    },
+    {
+      "long": "--ws-headers",
+      "short": "-wh",
+      "flags": "-wh, --ws-headers <WSHEADERS...>",
+      "description": "headers for WebSocket options (only works with MQTT over WebSocket connections, e.g. -wh \"Authorization: Bearer token\")",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--key",
+      "short": null,
+      "flags": "--key <PATH>",
+      "description": "path to the key file",
+      "default": null
+    },
+    {
+      "long": "--cert",
+      "short": null,
+      "flags": "--cert <PATH>",
+      "description": "path to the cert file",
+      "default": null
+    },
+    {
+      "long": "--ca",
+      "short": null,
+      "flags": "--ca <PATH>",
+      "description": "path to the ca certificate",
+      "default": null
+    },
+    {
+      "long": "--insecure",
+      "short": null,
+      "flags": "--insecure",
+      "description": "do not verify the server certificate",
+      "default": null
+    },
+    {
+      "long": "--alpn",
+      "short": null,
+      "flags": "--alpn <PROTO...>",
+      "description": "set one or multiple ALPN (Application Layer Protocol Negotiation) protocols",
+      "default": null
+    },
+    {
+      "long": "--reconnect-period",
+      "short": "-rp",
+      "flags": "-rp, --reconnect-period <MILLISECONDS>",
+      "description": "interval between two reconnections, disable auto reconnect by setting to 0",
+      "default": 1000,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--maximum-reconnect-times",
+      "short": null,
+      "flags": "--maximum-reconnect-times <NUMBER>",
+      "description": "the maximum reconnect times",
+      "default": 10,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--session-expiry-interval",
+      "short": "-se",
+      "flags": "-se, --session-expiry-interval <SECONDS>",
+      "description": "the session expiry interval in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--receive-maximum",
+      "short": "--rcv-max",
+      "flags": "--rcv-max, --receive-maximum <NUMBER>",
+      "description": "the receive maximum value",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--maximum-packet-size",
+      "short": null,
+      "flags": "--maximum-packet-size <NUMBER>",
+      "description": "the maximum packet size the client is willing to accept",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--topic-alias-maximum",
+      "short": null,
+      "flags": "--topic-alias-maximum <NUMBER>",
+      "description": "the topic alias maximum value",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--req-response-info",
+      "short": null,
+      "flags": "--req-response-info",
+      "description": "request and display response information (MQTT 5.0)",
+      "default": null
+    },
+    {
+      "long": "--no-req-problem-info",
+      "short": null,
+      "flags": "--no-req-problem-info",
+      "description": "the client requests problem information from the server",
+      "default": null
+    },
+    {
+      "long": "--conn-user-properties",
+      "short": "-Cup",
+      "flags": "-Cup, --conn-user-properties <USERPROPERTIES...>",
+      "description": "the connect user properties of MQTT 5.0 (e.g. -Cup \"name: mqttx cli\")",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--will-topic",
+      "short": "-Wt",
+      "flags": "-Wt, --will-topic <TOPIC>",
+      "description": "the will topic",
+      "default": null
+    },
+    {
+      "long": "--will-message",
+      "short": "-Wm",
+      "flags": "-Wm, --will-message <BODY>",
+      "description": "the will message",
+      "default": null
+    },
+    {
+      "long": "--will-qos",
+      "short": "-Wq",
+      "flags": "-Wq, --will-qos <0/1/2>",
+      "description": "the will qos",
+      "default": null,
+      "parser": "parseQoSValue"
+    },
+    {
+      "long": "--will-retain",
+      "short": "-Wr",
+      "flags": "-Wr, --will-retain",
+      "description": "send a will retained message",
+      "default": null
+    },
+    {
+      "long": "--will-delay-interval",
+      "short": "-Wd",
+      "flags": "-Wd, --will-delay-interval <SECONDS>",
+      "description": "the will delay interval in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--will-payload-format-indicator",
+      "short": "-Wpf",
+      "flags": "-Wpf, --will-payload-format-indicator",
+      "description": "will message is UTF-8 encoded character data or not",
+      "default": null
+    },
+    {
+      "long": "--will-message-expiry-interval",
+      "short": "-We",
+      "flags": "-We, --will-message-expiry-interval <SECONDS>",
+      "description": "lifetime of the will message in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--will-content-type",
+      "short": "-Wct",
+      "flags": "-Wct, --will-content-type <CONTENTTYPE>",
+      "description": "description of the will message’s content",
+      "default": null
+    },
+    {
+      "long": "--will-response-topic",
+      "short": "-Wrt",
+      "flags": "-Wrt, --will-response-topic <TOPIC>",
+      "description": "topic name for a response message",
+      "default": null
+    },
+    {
+      "long": "--will-correlation-data",
+      "short": "-Wcd",
+      "flags": "-Wcd, --will-correlation-data <DATA>",
+      "description": "correlation data for the response message",
+      "default": null
+    },
+    {
+      "long": "--will-user-properties",
+      "short": "-Wup",
+      "flags": "-Wup, --will-user-properties <USERPROPERTIES...>",
+      "description": "the user properties of will message",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--save-options",
+      "short": "-so",
+      "flags": "-so, --save-options [PATH]",
+      "description": "save the parameters to the local configuration file, which supports json and yaml format, default path is ./mqttx-cli-options.json",
+      "default": null
+    },
+    {
+      "long": "--load-options",
+      "short": "-lo",
+      "flags": "-lo, --load-options [PATH]",
+      "description": "load the parameters from the local configuration file, which supports json and yaml format, default path is ./mqttx-cli-options.json",
+      "default": null
+    },
+    {
+      "long": "--file-write",
+      "short": null,
+      "flags": "--file-write <PATH>",
+      "description": "append received messages to a specified file",
+      "default": null,
+      "parser": "parseFileWrite"
+    },
+    {
+      "long": "--file-save",
+      "short": null,
+      "flags": "--file-save <PATH>",
+      "description": "save each received message to a new file",
+      "default": null,
+      "parser": "parseFileSave"
+    },
+    {
+      "long": "--delimiter",
+      "short": null,
+      "flags": "--delimiter [CHARACTER]",
+      "description": "append a delimiter to the end of each message, default is \"\\n\"",
+      "default": null
+    },
+    {
+      "long": "--batch",
+      "short": "-b",
+      "flags": "-b, --batch",
+      "description": "decode batch messages",
+      "default": null
+    },
+    {
+      "long": "--batch-max-items",
+      "short": null,
+      "flags": "--batch-max-items <NUMBER>",
+      "description": "maximum items per batch (1-65535)",
+      "default": 256,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--batch-max-bytes",
+      "short": null,
+      "flags": "--batch-max-bytes <SIZE>",
+      "description": "maximum batch payload bytes, including length prefixes (1024-1048576)",
+      "default": 65536,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--protobuf-path",
+      "short": "-Pp",
+      "flags": "-Pp, --protobuf-path <PATH>",
+      "description": "the path to the .proto file that defines the message format for Protocol Buffers (protobuf)",
+      "default": null
+    },
+    {
+      "long": "--protobuf-message-name",
+      "short": "-Pmn",
+      "flags": "-Pmn, --protobuf-message-name <NAME>",
+      "description": "the name of the protobuf message type (must exist in the .proto file)",
+      "default": null
+    },
+    {
+      "long": "--avsc-path",
+      "short": "-Ap",
+      "flags": "-Ap, --avsc-path <PATH>",
+      "description": "the path to the .avsc file that defines the avro schema for AVRO decoding",
+      "default": null,
+      "parser": "parseFileRead"
+    },
+    {
+      "long": "--debug",
+      "short": null,
+      "flags": "--debug",
+      "description": "enable debug mode for MQTT.js",
+      "default": false
+    },
+    {
+      "long": "--authentication-method",
+      "short": "-am",
+      "flags": "-am, --authentication-method <METHOD>",
+      "description": "authentication method for MQTT 5.0 enhanced authentication (SCRAM-SHA-1, SCRAM-SHA-256, SCRAM-SHA-512)",
+      "default": null,
+      "parser": "parseAuthenticationMethod"
+    }
+  ],
+  "bench": [],
+  "bench conn": [
+    {
+      "long": "--count",
+      "short": "-c",
+      "flags": "-c, --count <NUMBER>",
+      "description": "the number of connections",
+      "default": 1000,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--interval",
+      "short": "-i",
+      "flags": "-i, --interval <MILLISECONDS>",
+      "description": "interval of connecting to the broker",
+      "default": 10,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--mqtt-version",
+      "short": "-V",
+      "flags": "-V, --mqtt-version <5.0/3.1.1/3.1>",
+      "description": "the MQTT version",
+      "default": 5,
+      "parser": "parseMQTTVersion"
+    },
+    {
+      "long": "--hostname",
+      "short": "-h",
+      "flags": "-h, --hostname <HOST>",
+      "description": "the broker host",
+      "default": "localhost"
+    },
+    {
+      "long": "--port",
+      "short": "-p",
+      "flags": "-p, --port <PORT>",
+      "description": "the broker port",
+      "default": 1883,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--client-id",
+      "short": "-I",
+      "flags": "-I, --client-id <ID>",
+      "description": "the client id, support %i (index) variable",
+      "default": null
+    },
+    {
+      "long": "--no-clean",
+      "short": null,
+      "flags": "--no-clean",
+      "description": "set the clean session flag to false",
+      "default": true
+    },
+    {
+      "long": "--keepalive",
+      "short": "-k",
+      "flags": "-k, --keepalive <SEC>",
+      "description": "send a ping every SEC seconds",
+      "default": 30,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--username",
+      "short": "-u",
+      "flags": "-u, --username <USER>",
+      "description": "the username",
+      "default": null,
+      "nullDefault": true
+    },
+    {
+      "long": "--password",
+      "short": "-P",
+      "flags": "-P, --password <PASS>",
+      "description": "the password",
+      "default": null,
+      "nullDefault": true
+    },
+    {
+      "long": "--protocol",
+      "short": "-l",
+      "flags": "-l, --protocol <PROTO>",
+      "description": "the protocol to use, mqtt, mqtts, ws, or wss",
+      "default": "mqtt",
+      "parser": "parseProtocol"
+    },
+    {
+      "long": "--path",
+      "short": null,
+      "flags": "--path <PATH>",
+      "description": "the path of websocket",
+      "default": "/mqtt"
+    },
+    {
+      "long": "--ws-headers",
+      "short": "-wh",
+      "flags": "-wh, --ws-headers <WSHEADERS...>",
+      "description": "headers for WebSocket options (only works with MQTT over WebSocket connections, e.g. -wh \"Authorization: Bearer token\")",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--key",
+      "short": null,
+      "flags": "--key <PATH>",
+      "description": "path to the key file",
+      "default": null
+    },
+    {
+      "long": "--cert",
+      "short": null,
+      "flags": "--cert <PATH>",
+      "description": "path to the cert file",
+      "default": null
+    },
+    {
+      "long": "--ca",
+      "short": null,
+      "flags": "--ca <PATH>",
+      "description": "path to the ca certificate",
+      "default": null
+    },
+    {
+      "long": "--insecure",
+      "short": null,
+      "flags": "--insecure",
+      "description": "do not verify the server certificate",
+      "default": null
+    },
+    {
+      "long": "--alpn",
+      "short": null,
+      "flags": "--alpn <PROTO...>",
+      "description": "set one or multiple ALPN (Application Layer Protocol Negotiation) protocols",
+      "default": null
+    },
+    {
+      "long": "--reconnect-period",
+      "short": "-rp",
+      "flags": "-rp, --reconnect-period <MILLISECONDS>",
+      "description": "interval between two reconnections, disable auto reconnect by setting to 0",
+      "default": 1000,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--maximum-reconnect-times",
+      "short": null,
+      "flags": "--maximum-reconnect-times <NUMBER>",
+      "description": "the maximum reconnect times",
+      "default": 10,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--session-expiry-interval",
+      "short": "-se",
+      "flags": "-se, --session-expiry-interval <SECONDS>",
+      "description": "the session expiry interval in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--receive-maximum",
+      "short": "--rcv-max",
+      "flags": "--rcv-max, --receive-maximum <NUMBER>",
+      "description": "the receive maximum value",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--maximum-packet-size",
+      "short": null,
+      "flags": "--maximum-packet-size <NUMBER>",
+      "description": "the maximum packet size the client is willing to accept",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--topic-alias-maximum",
+      "short": null,
+      "flags": "--topic-alias-maximum <NUMBER>",
+      "description": "the topic alias maximum value",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--req-response-info",
+      "short": null,
+      "flags": "--req-response-info",
+      "description": "the client requests response information from the server",
+      "default": null
+    },
+    {
+      "long": "--no-req-problem-info",
+      "short": null,
+      "flags": "--no-req-problem-info",
+      "description": "the client requests problem information from the server",
+      "default": null
+    },
+    {
+      "long": "--user-properties",
+      "short": "-up",
+      "flags": "-up, --user-properties <USERPROPERTIES...>",
+      "description": "the user properties of MQTT 5.0 (e.g. -up \"name: mqttx cli\")",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--will-topic",
+      "short": "-Wt",
+      "flags": "-Wt, --will-topic <TOPIC>",
+      "description": "the will topic",
+      "default": null
+    },
+    {
+      "long": "--will-message",
+      "short": "-Wm",
+      "flags": "-Wm, --will-message <BODY>",
+      "description": "the will message",
+      "default": null
+    },
+    {
+      "long": "--will-qos",
+      "short": "-Wq",
+      "flags": "-Wq, --will-qos <0/1/2>",
+      "description": "the will qos",
+      "default": null,
+      "parser": "parseQoSValue"
+    },
+    {
+      "long": "--will-retain",
+      "short": "-Wr",
+      "flags": "-Wr, --will-retain",
+      "description": "send a will retained message",
+      "default": null
+    },
+    {
+      "long": "--will-delay-interval",
+      "short": "-Wd",
+      "flags": "-Wd, --will-delay-interval <SECONDS>",
+      "description": "the will delay interval in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--will-payload-format-indicator",
+      "short": "-Wpf",
+      "flags": "-Wpf, --will-payload-format-indicator",
+      "description": "will message is UTF-8 encoded character data or not",
+      "default": null
+    },
+    {
+      "long": "--will-message-expiry-interval",
+      "short": "-We",
+      "flags": "-We, --will-message-expiry-interval <SECONDS>",
+      "description": "lifetime of the will message in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--will-content-type",
+      "short": "-Wct",
+      "flags": "-Wct, --will-content-type <CONTENTTYPE>",
+      "description": "description of the will message’s content",
+      "default": null
+    },
+    {
+      "long": "--will-response-topic",
+      "short": "-Wrt",
+      "flags": "-Wrt, --will-response-topic <TOPIC>",
+      "description": "topic name for a response message",
+      "default": null
+    },
+    {
+      "long": "--will-correlation-data",
+      "short": "-Wcd",
+      "flags": "-Wcd, --will-correlation-data <DATA>",
+      "description": "correlation data for the response message",
+      "default": null
+    },
+    {
+      "long": "--will-user-properties",
+      "short": "-Wup",
+      "flags": "-Wup, --will-user-properties <USERPROPERTIES...>",
+      "description": "the user properties of will message",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--save-options",
+      "short": "-so",
+      "flags": "-so, --save-options [PATH]",
+      "description": "save the parameters to the local configuration file, which supports json and yaml format, default path is ./mqttx-cli-options.json",
+      "default": null
+    },
+    {
+      "long": "--load-options",
+      "short": "-lo",
+      "flags": "-lo, --load-options [PATH]",
+      "description": "load the parameters from the local configuration file, which supports json and yaml format, default path is ./mqttx-cli-options.json",
+      "default": null
+    },
+    {
+      "long": "--authentication-method",
+      "short": "-am",
+      "flags": "-am, --authentication-method <METHOD>",
+      "description": "authentication method for MQTT 5.0 enhanced authentication (SCRAM-SHA-1, SCRAM-SHA-256, SCRAM-SHA-512)",
+      "default": null,
+      "parser": "parseAuthenticationMethod"
+    }
+  ],
+  "bench pub": [
+    {
+      "long": "--count",
+      "short": "-c",
+      "flags": "-c, --count <NUMBER>",
+      "description": "the number of connections",
+      "default": 1000,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--interval",
+      "short": "-i",
+      "flags": "-i, --interval <MILLISECONDS>",
+      "description": "interval of connecting to the broker",
+      "default": 10,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--message-interval",
+      "short": "-im",
+      "flags": "-im, --message-interval <MILLISECONDS>",
+      "description": "interval of publishing messages",
+      "default": 1000,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--max-inflight",
+      "short": null,
+      "flags": "--max-inflight <NUMBER>",
+      "description": "the maximum number of unacknowledged messages per connection (1-65535)",
+      "default": 1000,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--limit",
+      "short": "-L",
+      "flags": "-L, --limit <NUMBER>",
+      "description": "the maximum number of messages to publish. a value of 0 means no limit on the number of messages",
+      "default": 0,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--topic",
+      "short": "-t",
+      "flags": "-t, --topic <TOPIC>",
+      "description": "the message topic, support %u (username), %c (client id), %i (index) variables",
+      "default": null,
+      "parser": "parsePubTopic"
+    },
+    {
+      "long": "--message",
+      "short": "-m",
+      "flags": "-m, --message <BODY>",
+      "description": "the message body",
+      "default": "Hello From MQTTX CLI"
+    },
+    {
+      "long": "--qos",
+      "short": "-q",
+      "flags": "-q, --qos <0/1/2>",
+      "description": "the QoS of the message",
+      "default": 0,
+      "parser": "parseQoSValue"
+    },
+    {
+      "long": "--retain",
+      "short": "-r",
+      "flags": "-r, --retain",
+      "description": "send a retained message",
+      "default": null
+    },
+    {
+      "long": "--dup",
+      "short": "-d",
+      "flags": "-d, --dup",
+      "description": "mark as duplicate flag",
+      "default": null
+    },
+    {
+      "long": "--payload-format-indicator",
+      "short": "-pf",
+      "flags": "-pf, --payload-format-indicator",
+      "description": "the payload format indicator of the publish message",
+      "default": null
+    },
+    {
+      "long": "--message-expiry-interval",
+      "short": "-e",
+      "flags": "-e, --message-expiry-interval <NUMBER>",
+      "description": "the lifetime of the publish message in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--topic-alias",
+      "short": "-ta",
+      "flags": "-ta, --topic-alias <NUMBER>",
+      "description": "value that is used to identify the topic instead of using the topic name",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--response-topic",
+      "short": "-rt",
+      "flags": "-rt, --response-topic <TOPIC>",
+      "description": "string which is used as the topic name for a response message",
+      "default": null
+    },
+    {
+      "long": "--correlation-data",
+      "short": "-cd",
+      "flags": "-cd, --correlation-data <DATA>",
+      "description": "used by the sender of the request message to identify which request the response message is for when it is received",
+      "default": null
+    },
+    {
+      "long": "--user-properties",
+      "short": "-up",
+      "flags": "-up, --user-properties <USERPROPERTIES...>",
+      "description": "the user properties of MQTT 5.0 (e.g. -up \"name: mqttx cli\")",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--subscription-identifier",
+      "short": "-si",
+      "flags": "-si, --subscription-identifier <NUMBER>",
+      "description": "the identifier of the subscription",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--content-type",
+      "short": "-ct",
+      "flags": "-ct, --content-type <TYPE>",
+      "description": "a description of the content of the publish message",
+      "default": null
+    },
+    {
+      "long": "--verbose",
+      "short": "-v",
+      "flags": "-v, --verbose",
+      "description": "print history published total and message rate",
+      "default": null
+    },
+    {
+      "long": "--mqtt-version",
+      "short": "-V",
+      "flags": "-V, --mqtt-version <5.0/3.1.1/3.1>",
+      "description": "the MQTT version",
+      "default": 5,
+      "parser": "parseMQTTVersion"
+    },
+    {
+      "long": "--hostname",
+      "short": "-h",
+      "flags": "-h, --hostname <HOST>",
+      "description": "the broker host",
+      "default": "localhost"
+    },
+    {
+      "long": "--port",
+      "short": "-p",
+      "flags": "-p, --port <PORT>",
+      "description": "the broker port",
+      "default": 1883,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--client-id",
+      "short": "-I",
+      "flags": "-I, --client-id <ID>",
+      "description": "the client id, support %i (index) variable",
+      "default": null
+    },
+    {
+      "long": "--no-clean",
+      "short": null,
+      "flags": "--no-clean",
+      "description": "set the clean session flag to false",
+      "default": true
+    },
+    {
+      "long": "--keepalive",
+      "short": "-k",
+      "flags": "-k, --keepalive <SEC>",
+      "description": "send a ping every SEC seconds",
+      "default": 30,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--username",
+      "short": "-u",
+      "flags": "-u, --username <USER>",
+      "description": "the username",
+      "default": null,
+      "nullDefault": true
+    },
+    {
+      "long": "--password",
+      "short": "-P",
+      "flags": "-P, --password <PASS>",
+      "description": "the password",
+      "default": null,
+      "nullDefault": true
+    },
+    {
+      "long": "--protocol",
+      "short": "-l",
+      "flags": "-l, --protocol <PROTO>",
+      "description": "the protocol to use, mqtt, mqtts, ws, or wss",
+      "default": "mqtt",
+      "parser": "parseProtocol"
+    },
+    {
+      "long": "--path",
+      "short": null,
+      "flags": "--path <PATH>",
+      "description": "the path of websocket",
+      "default": "/mqtt"
+    },
+    {
+      "long": "--ws-headers",
+      "short": "-wh",
+      "flags": "-wh, --ws-headers <WSHEADERS...>",
+      "description": "headers for WebSocket options (only works with MQTT over WebSocket connections, e.g. -wh \"Authorization: Bearer token\")",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--key",
+      "short": null,
+      "flags": "--key <PATH>",
+      "description": "path to the key file",
+      "default": null
+    },
+    {
+      "long": "--cert",
+      "short": null,
+      "flags": "--cert <PATH>",
+      "description": "path to the cert file",
+      "default": null
+    },
+    {
+      "long": "--ca",
+      "short": null,
+      "flags": "--ca <PATH>",
+      "description": "path to the ca certificate",
+      "default": null
+    },
+    {
+      "long": "--insecure",
+      "short": null,
+      "flags": "--insecure",
+      "description": "do not verify the server certificate",
+      "default": null
+    },
+    {
+      "long": "--alpn",
+      "short": null,
+      "flags": "--alpn <PROTO...>",
+      "description": "set one or multiple ALPN (Application Layer Protocol Negotiation) protocols",
+      "default": null
+    },
+    {
+      "long": "--reconnect-period",
+      "short": "-rp",
+      "flags": "-rp, --reconnect-period <MILLISECONDS>",
+      "description": "interval between two reconnections, disable auto reconnect by setting to 0",
+      "default": 1000,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--maximum-reconnect-times",
+      "short": null,
+      "flags": "--maximum-reconnect-times <NUMBER>",
+      "description": "the maximum reconnect times",
+      "default": 10,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--session-expiry-interval",
+      "short": "-se",
+      "flags": "-se, --session-expiry-interval <SECONDS>",
+      "description": "the session expiry interval in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--receive-maximum",
+      "short": "--rcv-max",
+      "flags": "--rcv-max, --receive-maximum <NUMBER>",
+      "description": "the receive maximum value",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--maximum-packet-size",
+      "short": null,
+      "flags": "--maximum-packet-size <NUMBER>",
+      "description": "the maximum packet size the client is willing to accept",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--topic-alias-maximum",
+      "short": null,
+      "flags": "--topic-alias-maximum <NUMBER>",
+      "description": "the topic alias maximum value",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--req-response-info",
+      "short": null,
+      "flags": "--req-response-info",
+      "description": "the client requests response information from the server",
+      "default": null
+    },
+    {
+      "long": "--no-req-problem-info",
+      "short": null,
+      "flags": "--no-req-problem-info",
+      "description": "the client requests problem information from the server",
+      "default": null
+    },
+    {
+      "long": "--conn-user-properties",
+      "short": "-Cup",
+      "flags": "-Cup, --conn-user-properties <USERPROPERTIES...>",
+      "description": "the connect user properties of MQTT 5.0 (e.g. -up \"name: mqttx cli\")",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--will-topic",
+      "short": "-Wt",
+      "flags": "-Wt, --will-topic <TOPIC>",
+      "description": "the will topic",
+      "default": null
+    },
+    {
+      "long": "--will-message",
+      "short": "-Wm",
+      "flags": "-Wm, --will-message <BODY>",
+      "description": "the will message",
+      "default": null
+    },
+    {
+      "long": "--will-qos",
+      "short": "-Wq",
+      "flags": "-Wq, --will-qos <0/1/2>",
+      "description": "the will qos",
+      "default": null,
+      "parser": "parseQoSValue"
+    },
+    {
+      "long": "--will-retain",
+      "short": "-Wr",
+      "flags": "-Wr, --will-retain",
+      "description": "send a will retained message",
+      "default": null
+    },
+    {
+      "long": "--will-delay-interval",
+      "short": "-Wd",
+      "flags": "-Wd, --will-delay-interval <SECONDS>",
+      "description": "the will delay interval in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--will-payload-format-indicator",
+      "short": "-Wpf",
+      "flags": "-Wpf, --will-payload-format-indicator",
+      "description": "will message is UTF-8 encoded character data or not",
+      "default": null
+    },
+    {
+      "long": "--will-message-expiry-interval",
+      "short": "-We",
+      "flags": "-We, --will-message-expiry-interval <SECONDS>",
+      "description": "lifetime of the will message in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--will-content-type",
+      "short": "-Wct",
+      "flags": "-Wct, --will-content-type <CONTENTTYPE>",
+      "description": "description of the will message’s content",
+      "default": null
+    },
+    {
+      "long": "--will-response-topic",
+      "short": "-Wrt",
+      "flags": "-Wrt, --will-response-topic <TOPIC>",
+      "description": "topic name for a response message",
+      "default": null
+    },
+    {
+      "long": "--will-correlation-data",
+      "short": "-Wcd",
+      "flags": "-Wcd, --will-correlation-data <DATA>",
+      "description": "correlation data for the response message",
+      "default": null
+    },
+    {
+      "long": "--will-user-properties",
+      "short": "-Wup",
+      "flags": "-Wup, --will-user-properties <USERPROPERTIES...>",
+      "description": "the user properties of will message",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--save-options",
+      "short": "-so",
+      "flags": "-so, --save-options [PATH]",
+      "description": "save the parameters to the local configuration file, which supports json and yaml format, default path is ./mqttx-cli-options.json",
+      "default": null
+    },
+    {
+      "long": "--load-options",
+      "short": "-lo",
+      "flags": "-lo, --load-options [PATH]",
+      "description": "load the parameters from the local configuration file, which supports json and yaml format, default path is ./mqttx-cli-options.json",
+      "default": null
+    },
+    {
+      "long": "--file-read",
+      "short": null,
+      "flags": "--file-read <PATH>",
+      "description": "read the message body from the file",
+      "default": null,
+      "parser": "parseFileRead"
+    },
+    {
+      "long": "--split",
+      "short": null,
+      "flags": "--split [CHARACTER]",
+      "description": "split the input message in a single file by a specified character, default is \"\\n\"",
+      "default": null
+    },
+    {
+      "long": "--batch",
+      "short": "-b",
+      "flags": "-b, --batch",
+      "description": "send batches of 256 items by default",
+      "default": null
+    },
+    {
+      "long": "--batch-items",
+      "short": "-bi",
+      "flags": "-bi, --batch-items <NUMBER>",
+      "description": "items per batch (1-65535, requires -b, -L counts packets)",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--batch-negotiate",
+      "short": null,
+      "flags": "--batch-negotiate",
+      "description": "require batch-publish=v1 from the broker (MQTT 5.0)",
+      "default": null
+    },
+    {
+      "long": "--payload-size",
+      "short": "-S",
+      "flags": "-S, --payload-size <SIZE>",
+      "description": "generate a random payload of specified size (e.g., 1KB, 512B, 2MB); ignored if -m, -s, -M, or --file-read is present",
+      "default": null
+    },
+    {
+      "long": "--authentication-method",
+      "short": "-am",
+      "flags": "-am, --authentication-method <METHOD>",
+      "description": "authentication method for MQTT 5.0 enhanced authentication (SCRAM-SHA-1, SCRAM-SHA-256, SCRAM-SHA-512)",
+      "default": null,
+      "parser": "parseAuthenticationMethod"
+    }
+  ],
+  "bench sub": [
+    {
+      "long": "--count",
+      "short": "-c",
+      "flags": "-c, --count <NUMBER>",
+      "description": "the number of connections",
+      "default": 1000,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--interval",
+      "short": "-i",
+      "flags": "-i, --interval <MILLISECONDS>",
+      "description": "interval of connecting to the broker",
+      "default": 10,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--topic",
+      "short": "-t",
+      "flags": "-t, --topic <TOPIC...>",
+      "description": "the message topic, support %u (username), %c (client id), %i (index) variables",
+      "default": null
+    },
+    {
+      "long": "--qos",
+      "short": "-q",
+      "flags": "-q, --qos <0/1/2...>",
+      "description": "the QoS of the message",
+      "default": null,
+      "parser": "parseQoS"
+    },
+    {
+      "long": "--no_local",
+      "short": "-nl",
+      "flags": "-nl, --no_local [FLAG...]",
+      "description": "the no local MQTT 5.0 flag",
+      "default": null,
+      "parser": "parseVariadicOfBooleanType"
+    },
+    {
+      "long": "--retain-as-published",
+      "short": "-rap",
+      "flags": "-rap, --retain-as-published [FLAG...]",
+      "description": "the retain as published MQTT 5.0 flag",
+      "default": null,
+      "parser": "parseVariadicOfBooleanType"
+    },
+    {
+      "long": "--retain-handling",
+      "short": "-rh",
+      "flags": "-rh, --retain-handling <0/1/2...>",
+      "description": "the retain handling MQTT 5.0",
+      "default": null,
+      "parser": "parseQoS"
+    },
+    {
+      "long": "--subscription-identifier",
+      "short": "-si",
+      "flags": "-si, --subscription-identifier <NUMBER...>",
+      "description": "the identifier of the subscription",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--user-properties",
+      "short": "-up",
+      "flags": "-up, --user-properties <USERPROPERTIES...>",
+      "description": "the user properties of MQTT 5.0 (e.g. -up \"name: mqttx cli\")",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--verbose",
+      "short": "-v",
+      "flags": "-v, --verbose",
+      "description": "print history received messages and rate",
+      "default": null
+    },
+    {
+      "long": "--mqtt-version",
+      "short": "-V",
+      "flags": "-V, --mqtt-version <5.0/3.1.1/3.1>",
+      "description": "the MQTT version",
+      "default": 5,
+      "parser": "parseMQTTVersion"
+    },
+    {
+      "long": "--hostname",
+      "short": "-h",
+      "flags": "-h, --hostname <HOST>",
+      "description": "the broker host",
+      "default": "localhost"
+    },
+    {
+      "long": "--port",
+      "short": "-p",
+      "flags": "-p, --port <PORT>",
+      "description": "the broker port",
+      "default": 1883,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--client-id",
+      "short": "-I",
+      "flags": "-I, --client-id <ID>",
+      "description": "the client id, support %i (index) variable",
+      "default": null
+    },
+    {
+      "long": "--no-clean",
+      "short": null,
+      "flags": "--no-clean",
+      "description": "set the clean session flag to false",
+      "default": true
+    },
+    {
+      "long": "--username",
+      "short": "-u",
+      "flags": "-u, --username <USER>",
+      "description": "the username",
+      "default": null,
+      "nullDefault": true
+    },
+    {
+      "long": "--password",
+      "short": "-P",
+      "flags": "-P, --password <PASS>",
+      "description": "the password",
+      "default": null,
+      "nullDefault": true
+    },
+    {
+      "long": "--protocol",
+      "short": "-l",
+      "flags": "-l, --protocol <PROTO>",
+      "description": "the protocol to use, mqtt, mqtts, ws, or wss",
+      "default": "mqtt",
+      "parser": "parseProtocol"
+    },
+    {
+      "long": "--path",
+      "short": null,
+      "flags": "--path <PATH>",
+      "description": "the path of websocket",
+      "default": "/mqtt"
+    },
+    {
+      "long": "--ws-headers",
+      "short": "-wh",
+      "flags": "-wh, --ws-headers <WSHEADERS...>",
+      "description": "headers for WebSocket options (only works with MQTT over WebSocket connections, e.g. -wh \"Authorization: Bearer token\")",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--key",
+      "short": null,
+      "flags": "--key <PATH>",
+      "description": "path to the key file",
+      "default": null
+    },
+    {
+      "long": "--cert",
+      "short": null,
+      "flags": "--cert <PATH>",
+      "description": "path to the cert file",
+      "default": null
+    },
+    {
+      "long": "--ca",
+      "short": null,
+      "flags": "--ca <PATH>",
+      "description": "path to the ca certificate",
+      "default": null
+    },
+    {
+      "long": "--insecure",
+      "short": null,
+      "flags": "--insecure",
+      "description": "do not verify the server certificate",
+      "default": null
+    },
+    {
+      "long": "--alpn",
+      "short": null,
+      "flags": "--alpn <PROTO...>",
+      "description": "set one or multiple ALPN (Application Layer Protocol Negotiation) protocols",
+      "default": null
+    },
+    {
+      "long": "--reconnect-period",
+      "short": "-rp",
+      "flags": "-rp, --reconnect-period <MILLISECONDS>",
+      "description": "interval between two reconnections, disable auto reconnect by setting to 0",
+      "default": 1000,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--maximum-reconnect-times",
+      "short": null,
+      "flags": "--maximum-reconnect-times <NUMBER>",
+      "description": "the maximum reconnect times",
+      "default": 10,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--session-expiry-interval",
+      "short": "-se",
+      "flags": "-se, --session-expiry-interval <SECONDS>",
+      "description": "the session expiry interval in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--receive-maximum",
+      "short": "--rcv-max",
+      "flags": "--rcv-max, --receive-maximum <NUMBER>",
+      "description": "the receive maximum value",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--maximum-packet-size",
+      "short": null,
+      "flags": "--maximum-packet-size <NUMBER>",
+      "description": "the maximum packet size the client is willing to accept",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--topic-alias-maximum",
+      "short": null,
+      "flags": "--topic-alias-maximum <NUMBER>",
+      "description": "the topic alias maximum value",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--req-response-info",
+      "short": null,
+      "flags": "--req-response-info",
+      "description": "the client requests response information from the server",
+      "default": null
+    },
+    {
+      "long": "--no-req-problem-info",
+      "short": null,
+      "flags": "--no-req-problem-info",
+      "description": "the client requests problem information from the server",
+      "default": null
+    },
+    {
+      "long": "--conn-user-properties",
+      "short": "-Cup",
+      "flags": "-Cup, --conn-user-properties <USERPROPERTIES...>",
+      "description": "the connect user properties of MQTT 5.0 (e.g. -up \"name: mqttx cli\")",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--will-topic",
+      "short": "-Wt",
+      "flags": "-Wt, --will-topic <TOPIC>",
+      "description": "the will topic",
+      "default": null
+    },
+    {
+      "long": "--will-message",
+      "short": "-Wm",
+      "flags": "-Wm, --will-message <BODY>",
+      "description": "the will message",
+      "default": null
+    },
+    {
+      "long": "--will-qos",
+      "short": "-Wq",
+      "flags": "-Wq, --will-qos <0/1/2>",
+      "description": "the will qos",
+      "default": null,
+      "parser": "parseQoSValue"
+    },
+    {
+      "long": "--will-retain",
+      "short": "-Wr",
+      "flags": "-Wr, --will-retain",
+      "description": "send a will retained message",
+      "default": null
+    },
+    {
+      "long": "--will-delay-interval",
+      "short": "-Wd",
+      "flags": "-Wd, --will-delay-interval <SECONDS>",
+      "description": "the will delay interval in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--will-payload-format-indicator",
+      "short": "-Wpf",
+      "flags": "-Wpf, --will-payload-format-indicator",
+      "description": "will message is UTF-8 encoded character data or not",
+      "default": null
+    },
+    {
+      "long": "--will-message-expiry-interval",
+      "short": "-We",
+      "flags": "-We, --will-message-expiry-interval <SECONDS>",
+      "description": "lifetime of the will message in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--will-content-type",
+      "short": "-Wct",
+      "flags": "-Wct, --will-content-type <CONTENTTYPE>",
+      "description": "description of the will message’s content",
+      "default": null
+    },
+    {
+      "long": "--will-response-topic",
+      "short": "-Wrt",
+      "flags": "-Wrt, --will-response-topic <TOPIC>",
+      "description": "topic name for a response message",
+      "default": null
+    },
+    {
+      "long": "--will-correlation-data",
+      "short": "-Wcd",
+      "flags": "-Wcd, --will-correlation-data <DATA>",
+      "description": "correlation data for the response message",
+      "default": null
+    },
+    {
+      "long": "--will-user-properties",
+      "short": "-Wup",
+      "flags": "-Wup, --will-user-properties <USERPROPERTIES...>",
+      "description": "the user properties of will message",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--save-options",
+      "short": "-so",
+      "flags": "-so, --save-options [PATH]",
+      "description": "save the parameters to the local configuration file, which supports json and yaml format, default path is ./mqttx-cli-options.json",
+      "default": null
+    },
+    {
+      "long": "--load-options",
+      "short": "-lo",
+      "flags": "-lo, --load-options [PATH]",
+      "description": "load the parameters from the local configuration file, which supports json and yaml format, default path is ./mqttx-cli-options.json",
+      "default": null
+    },
+    {
+      "long": "--batch",
+      "short": "-b",
+      "flags": "-b, --batch",
+      "description": "count batch items and failed packets",
+      "default": null
+    },
+    {
+      "long": "--authentication-method",
+      "short": "-am",
+      "flags": "-am, --authentication-method <METHOD>",
+      "description": "authentication method for MQTT 5.0 enhanced authentication (SCRAM-SHA-1, SCRAM-SHA-256, SCRAM-SHA-512)",
+      "default": null,
+      "parser": "parseAuthenticationMethod"
+    }
+  ],
+  "simulate": [
+    {
+      "long": "--scenario",
+      "short": "-sc",
+      "flags": "-sc, --scenario <SCENARIO>",
+      "description": "the name of the built-in scenario to execute",
+      "default": null
+    },
+    {
+      "long": "--file",
+      "short": "-f",
+      "flags": "-f, --file <SCENARIO FILE PATH>",
+      "description": "the path of the custom script file to simulate",
+      "default": null
+    },
+    {
+      "long": "--count",
+      "short": "-c",
+      "flags": "-c, --count <NUMBER>",
+      "description": "the number of connections",
+      "default": 1000,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--interval",
+      "short": "-i",
+      "flags": "-i, --interval <MILLISECONDS>",
+      "description": "interval of connecting to the broker",
+      "default": 10,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--message-interval",
+      "short": "-im",
+      "flags": "-im, --message-interval <MILLISECONDS>",
+      "description": "interval of publishing messages",
+      "default": 1000,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--max-inflight",
+      "short": null,
+      "flags": "--max-inflight <NUMBER>",
+      "description": "the maximum number of unacknowledged messages per connection (1-65535)",
+      "default": 1000,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--limit",
+      "short": "-L",
+      "flags": "-L, --limit <NUMBER>",
+      "description": "the maximum number of messages to publish. a value of 0 means no limit on the number of messages",
+      "default": 0,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--topic",
+      "short": "-t",
+      "flags": "-t, --topic <TOPIC>",
+      "description": "the message topic, support %u (username), %c (client id), %i (index), %sc (scenario) variables",
+      "default": "mqttx/simulate/%sc/%c",
+      "parser": "parsePubTopic"
+    },
+    {
+      "long": "--qos",
+      "short": "-q",
+      "flags": "-q, --qos <0/1/2>",
+      "description": "the QoS of the message",
+      "default": 0,
+      "parser": "parseQoSValue"
+    },
+    {
+      "long": "--retain",
+      "short": "-r",
+      "flags": "-r, --retain",
+      "description": "send a retained message",
+      "default": null
+    },
+    {
+      "long": "--dup",
+      "short": "-d",
+      "flags": "-d, --dup",
+      "description": "mark as duplicate flag",
+      "default": null
+    },
+    {
+      "long": "--payload-format-indicator",
+      "short": "-pf",
+      "flags": "-pf, --payload-format-indicator",
+      "description": "the payload format indicator of the publish message",
+      "default": null
+    },
+    {
+      "long": "--message-expiry-interval",
+      "short": "-e",
+      "flags": "-e, --message-expiry-interval <NUMBER>",
+      "description": "the lifetime of the publish message in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--topic-alias",
+      "short": "-ta",
+      "flags": "-ta, --topic-alias <NUMBER>",
+      "description": "value that is used to identify the topic instead of using the topic name",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--response-topic",
+      "short": "-rt",
+      "flags": "-rt, --response-topic <TOPIC>",
+      "description": "string which is used as the topic name for a response message",
+      "default": null
+    },
+    {
+      "long": "--correlation-data",
+      "short": "-cd",
+      "flags": "-cd, --correlation-data <DATA>",
+      "description": "used by the sender of the request message to identify which request the response message is for when it is received",
+      "default": null
+    },
+    {
+      "long": "--user-properties",
+      "short": "-up",
+      "flags": "-up, --user-properties <USERPROPERTIES...>",
+      "description": "the user properties of MQTT 5.0 (e.g. -up \"name: mqttx cli\")",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--subscription-identifier",
+      "short": "-si",
+      "flags": "-si, --subscription-identifier <NUMBER>",
+      "description": "the identifier of the subscription",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--content-type",
+      "short": "-ct",
+      "flags": "-ct, --content-type <TYPE>",
+      "description": "a description of the content of the publish message",
+      "default": null
+    },
+    {
+      "long": "--verbose",
+      "short": "-v",
+      "flags": "-v, --verbose",
+      "description": "print history published total and message rate",
+      "default": null
+    },
+    {
+      "long": "--mqtt-version",
+      "short": "-V",
+      "flags": "-V, --mqtt-version <5.0/3.1.1/3.1>",
+      "description": "the MQTT version",
+      "default": 5,
+      "parser": "parseMQTTVersion"
+    },
+    {
+      "long": "--hostname",
+      "short": "-h",
+      "flags": "-h, --hostname <HOST>",
+      "description": "the broker host",
+      "default": "localhost"
+    },
+    {
+      "long": "--port",
+      "short": "-p",
+      "flags": "-p, --port <PORT>",
+      "description": "the broker port",
+      "default": 1883,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--client-id",
+      "short": "-I",
+      "flags": "-I, --client-id <ID>",
+      "description": "the client id, support %i (index) variable",
+      "default": null
+    },
+    {
+      "long": "--no-clean",
+      "short": null,
+      "flags": "--no-clean",
+      "description": "set the clean session flag to false",
+      "default": true
+    },
+    {
+      "long": "--keepalive",
+      "short": "-k",
+      "flags": "-k, --keepalive <SEC>",
+      "description": "send a ping every SEC seconds",
+      "default": 30,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--username",
+      "short": "-u",
+      "flags": "-u, --username <USER>",
+      "description": "the username",
+      "default": null,
+      "nullDefault": true
+    },
+    {
+      "long": "--password",
+      "short": "-P",
+      "flags": "-P, --password <PASS>",
+      "description": "the password",
+      "default": null,
+      "nullDefault": true
+    },
+    {
+      "long": "--protocol",
+      "short": "-l",
+      "flags": "-l, --protocol <PROTO>",
+      "description": "the protocol to use, mqtt, mqtts, ws, or wss",
+      "default": "mqtt",
+      "parser": "parseProtocol"
+    },
+    {
+      "long": "--path",
+      "short": null,
+      "flags": "--path <PATH>",
+      "description": "the path of websocket",
+      "default": "/mqtt"
+    },
+    {
+      "long": "--ws-headers",
+      "short": "-wh",
+      "flags": "-wh, --ws-headers <WSHEADERS...>",
+      "description": "headers for WebSocket options (only works with MQTT over WebSocket connections, e.g. -wh \"Authorization: Bearer token\")",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--key",
+      "short": null,
+      "flags": "--key <PATH>",
+      "description": "path to the key file",
+      "default": null
+    },
+    {
+      "long": "--cert",
+      "short": null,
+      "flags": "--cert <PATH>",
+      "description": "path to the cert file",
+      "default": null
+    },
+    {
+      "long": "--ca",
+      "short": null,
+      "flags": "--ca <PATH>",
+      "description": "path to the ca certificate",
+      "default": null
+    },
+    {
+      "long": "--insecure",
+      "short": null,
+      "flags": "--insecure",
+      "description": "do not verify the server certificate",
+      "default": null
+    },
+    {
+      "long": "--alpn",
+      "short": null,
+      "flags": "--alpn <PROTO...>",
+      "description": "set one or multiple ALPN (Application Layer Protocol Negotiation) protocols",
+      "default": null
+    },
+    {
+      "long": "--reconnect-period",
+      "short": "-rp",
+      "flags": "-rp, --reconnect-period <MILLISECONDS>",
+      "description": "interval between two reconnections, disable auto reconnect by setting to 0",
+      "default": 1000,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--maximum-reconnect-times",
+      "short": null,
+      "flags": "--maximum-reconnect-times <NUMBER>",
+      "description": "the maximum reconnect times",
+      "default": 10,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--session-expiry-interval",
+      "short": "-se",
+      "flags": "-se, --session-expiry-interval <SECONDS>",
+      "description": "the session expiry interval in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--receive-maximum",
+      "short": "--rcv-max",
+      "flags": "--rcv-max, --receive-maximum <NUMBER>",
+      "description": "the receive maximum value",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--maximum-packet-size",
+      "short": null,
+      "flags": "--maximum-packet-size <NUMBER>",
+      "description": "the maximum packet size the client is willing to accept",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--topic-alias-maximum",
+      "short": null,
+      "flags": "--topic-alias-maximum <NUMBER>",
+      "description": "the topic alias maximum value",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--req-response-info",
+      "short": null,
+      "flags": "--req-response-info",
+      "description": "the client requests response information from the server",
+      "default": null
+    },
+    {
+      "long": "--no-req-problem-info",
+      "short": null,
+      "flags": "--no-req-problem-info",
+      "description": "the client requests problem information from the server",
+      "default": null
+    },
+    {
+      "long": "--conn-user-properties",
+      "short": "-Cup",
+      "flags": "-Cup, --conn-user-properties <USERPROPERTIES...>",
+      "description": "the connect user properties of MQTT 5.0 (e.g. -up \"name: mqttx cli\")",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--will-topic",
+      "short": "-Wt",
+      "flags": "-Wt, --will-topic <TOPIC>",
+      "description": "the will topic",
+      "default": null
+    },
+    {
+      "long": "--will-message",
+      "short": "-Wm",
+      "flags": "-Wm, --will-message <BODY>",
+      "description": "the will message",
+      "default": null
+    },
+    {
+      "long": "--will-qos",
+      "short": "-Wq",
+      "flags": "-Wq, --will-qos <0/1/2>",
+      "description": "the will qos",
+      "default": null,
+      "parser": "parseQoSValue"
+    },
+    {
+      "long": "--will-retain",
+      "short": "-Wr",
+      "flags": "-Wr, --will-retain",
+      "description": "send a will retained message",
+      "default": null
+    },
+    {
+      "long": "--will-delay-interval",
+      "short": "-Wd",
+      "flags": "-Wd, --will-delay-interval <SECONDS>",
+      "description": "the will delay interval in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--will-payload-format-indicator",
+      "short": "-Wpf",
+      "flags": "-Wpf, --will-payload-format-indicator",
+      "description": "will message is UTF-8 encoded character data or not",
+      "default": null
+    },
+    {
+      "long": "--will-message-expiry-interval",
+      "short": "-We",
+      "flags": "-We, --will-message-expiry-interval <SECONDS>",
+      "description": "lifetime of the will message in seconds",
+      "default": null,
+      "parser": "parseNumber"
+    },
+    {
+      "long": "--will-content-type",
+      "short": "-Wct",
+      "flags": "-Wct, --will-content-type <CONTENTTYPE>",
+      "description": "description of the will message’s content",
+      "default": null
+    },
+    {
+      "long": "--will-response-topic",
+      "short": "-Wrt",
+      "flags": "-Wrt, --will-response-topic <TOPIC>",
+      "description": "topic name for a response message",
+      "default": null
+    },
+    {
+      "long": "--will-correlation-data",
+      "short": "-Wcd",
+      "flags": "-Wcd, --will-correlation-data <DATA>",
+      "description": "correlation data for the response message",
+      "default": null
+    },
+    {
+      "long": "--will-user-properties",
+      "short": "-Wup",
+      "flags": "-Wup, --will-user-properties <USERPROPERTIES...>",
+      "description": "the user properties of will message",
+      "default": null,
+      "parser": "parseKeyValues"
+    },
+    {
+      "long": "--save-options",
+      "short": "-so",
+      "flags": "-so, --save-options [PATH]",
+      "description": "save the parameters to the local configuration file, which supports json and yaml format, default path is ./mqttx-cli-options.json",
+      "default": null
+    },
+    {
+      "long": "--load-options",
+      "short": "-lo",
+      "flags": "-lo, --load-options [PATH]",
+      "description": "load the parameters from the local configuration file, which supports json and yaml format, default path is ./mqttx-cli-options.json",
+      "default": null
+    },
+    {
+      "long": "--authentication-method",
+      "short": "-am",
+      "flags": "-am, --authentication-method <METHOD>",
+      "description": "authentication method for MQTT 5.0 enhanced authentication (SCRAM-SHA-1, SCRAM-SHA-256, SCRAM-SHA-512)",
+      "default": null,
+      "parser": "parseAuthenticationMethod"
+    }
+  ],
+  "ls": [
+    {
+      "long": "--scenarios",
+      "short": "-sc",
+      "flags": "-sc, --scenarios",
+      "description": "List all built-in scenarios",
+      "default": null
+    }
+  ],
+  "$help": {
+    "": {
+      "usage": "mqttx [options] [command]",
+      "description": "An MQTT client for the command line",
+      "helpFlag": "-h, --help",
+      "helpDescription": "display help for command",
+      "commands": [
+        {
+          "name": "check",
+          "term": "check",
+          "description": "Check for updates."
+        },
+        {
+          "name": "update",
+          "term": "update",
+          "description": "Update MQTTX CLI to the latest version."
+        },
+        {
+          "name": "init",
+          "term": "init",
+          "description": "Initialize the configuration file."
+        },
+        {
+          "name": "conn",
+          "term": "conn [options]",
+          "description": "Create a connection and connect to MQTT Broker."
+        },
+        {
+          "name": "pub",
+          "term": "pub [options]",
+          "description": "Publish a message to a topic."
+        },
+        {
+          "name": "sub",
+          "term": "sub [options]",
+          "description": "Subscribes to one or more topics."
+        },
+        {
+          "name": "bench",
+          "term": "bench",
+          "description": "MQTT Benchmark in performance testing."
+        },
+        {
+          "name": "simulate",
+          "term": "simulate [options]",
+          "description": "Publish scenario-specific simulation messages at a custom rate and a number of connections."
+        },
+        {
+          "name": "ls",
+          "term": "ls [options]",
+          "description": "List information based on the provided options."
+        },
+        {
+          "name": "help",
+          "term": "help [command]",
+          "description": "display help for command"
+        }
+      ],
+      "after": "\nLearn more:\n  Docs           https://mqttx.app/docs/cli\n  EMQX Platform  https://www.emqx.com/en/platform?utm_source=mqttx-cli&utm_medium=referral&utm_campaign=mqttx-cli-to-platform\n  EMQX Cloud     https://www.emqx.com/en/cloud?utm_source=mqttx-cli&utm_medium=referral&utm_campaign=mqttx-cli-to-cloud\n  Device Agent   https://www.emqx.com/en/device-agent?utm_source=mqttx-cli&utm_medium=referral&utm_campaign=mqttx-cli-to-device-agent\n                 Connect your devices to your AI brain over MQTT.\n"
+    },
+    "check": {
+      "usage": "mqttx check [options]",
+      "description": "Check for updates.",
+      "helpFlag": "-h, --help",
+      "helpDescription": "display help for command",
+      "commands": []
+    },
+    "update": {
+      "usage": "mqttx update [options]",
+      "description": "Update MQTTX CLI to the latest version.",
+      "helpFlag": "-h, --help",
+      "helpDescription": "display help for command",
+      "commands": []
+    },
+    "init": {
+      "usage": "mqttx init [options]",
+      "description": "Initialize the configuration file.",
+      "helpFlag": "-h, --help",
+      "helpDescription": "display help for command",
+      "commands": []
+    },
+    "conn": {
+      "usage": "mqttx conn [options]",
+      "description": "Create a connection and connect to MQTT Broker.",
+      "helpFlag": "--help",
+      "helpDescription": "display help for command",
+      "commands": []
+    },
+    "pub": {
+      "usage": "mqttx pub [options]",
+      "description": "Publish a message to a topic.",
+      "helpFlag": "--help",
+      "helpDescription": "display help for command",
+      "commands": []
+    },
+    "sub": {
+      "usage": "mqttx sub [options]",
+      "description": "Subscribes to one or more topics.",
+      "helpFlag": "--help",
+      "helpDescription": "display help for command",
+      "commands": []
+    },
+    "bench": {
+      "usage": "mqttx bench [options] [command]",
+      "description": "MQTT Benchmark in performance testing.",
+      "helpFlag": "-h, --help",
+      "helpDescription": "display help for command",
+      "commands": [
+        {
+          "name": "conn",
+          "term": "conn [options]",
+          "description": "Create a custom number of connections."
+        },
+        {
+          "name": "pub",
+          "term": "pub [options]",
+          "description": "Publish a custom number of messages at a custom rate."
+        },
+        {
+          "name": "sub",
+          "term": "sub [options]",
+          "description": "Create a custom number of connections then subscribe to one or multiple topics."
+        },
+        {
+          "name": "help",
+          "term": "help [command]",
+          "description": "display help for command"
+        }
+      ]
+    },
+    "bench conn": {
+      "usage": "mqttx bench conn [options]",
+      "description": "Create a custom number of connections.",
+      "helpFlag": "--help",
+      "helpDescription": "display help for command",
+      "commands": []
+    },
+    "bench pub": {
+      "usage": "mqttx bench pub [options]",
+      "description": "Publish a custom number of messages at a custom rate.",
+      "helpFlag": "--help",
+      "helpDescription": "display help for command",
+      "commands": []
+    },
+    "bench sub": {
+      "usage": "mqttx bench sub [options]",
+      "description": "Create a custom number of connections then subscribe to one or multiple topics.",
+      "helpFlag": "--help",
+      "helpDescription": "display help for command",
+      "commands": []
+    },
+    "simulate": {
+      "usage": "mqttx simulate [options]",
+      "description": "Publish scenario-specific simulation messages at a custom rate and a number of connections.",
+      "helpFlag": "--help",
+      "helpDescription": "display help for command",
+      "commands": []
+    },
+    "ls": {
+      "usage": "mqttx ls [options]",
+      "description": "List information based on the provided options.",
+      "helpFlag": "-h, --help",
+      "helpDescription": "display help for command",
+      "commands": []
+    }
+  }
+}
