@@ -22,7 +22,7 @@ jobs:
       - name: test and build
         run: |
           cd web
-          yarn && yarn test:unit && yarn build:online
+          yarn && yarn lint:check && yarn typecheck && yarn test:unit && yarn build:online
 
       - name: upload dist
         if: github.event_name == 'release' && !github.event.release.prerelease
