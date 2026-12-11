@@ -51,8 +51,17 @@ jobs:
         with:
           node-version-file: 'cli/.nvmrc'
           architecture: ${{ endsWith(matrix.target, '-arm64') && 'arm64' || 'x64' }}
-          cache: yarn
-          cache-dependency-path: cli/yarn.lock
+      - name: Ensure Yarn is installed
+        run: command -v yarn >/dev/null 2>&1 || npm install -g yarn@1
+      - name: Get Yarn cache directory
+        id: yarn-cache-dir
+        run: echo "dir=$(yarn cache dir)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.yarn-cache-dir.outputs.dir }}
+          key: ${{ runner.os }}-${{ matrix.target }}-yarn-${{ hashFiles('cli/yarn.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.target }}-yarn-
       - name: Build binary
         run: |
           yarn install --frozen-lockfile
@@ -235,6 +244,7 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
       - name: build
         run: |
+          command -v yarn >/dev/null 2>&1 || npm install -g yarn@1
           cd cli
           yarn install --frozen-lockfile && yarn build
       - name: verify trusted publishing
