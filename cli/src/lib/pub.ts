@@ -536,6 +536,9 @@ const pub = (input: PublishInputOptions) => {
   }
 }
 
+// Give short catch-up batches time to finish while keeping SIGINT responsive.
+const CATCH_UP_BUDGET_MS = 10
+
 const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPublishOptions | SimulatePubOptions) => {
   const { saveOptions, loadOptions } = options
 
@@ -733,6 +736,7 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
               // Discard unused time if a guard stops this tick partway through.
               remainderNs = 0
             }
+            const tickStart = due > 1 ? performance.now() : 0
             do {
               const scheduled = stats.total + stats.failed + inFlightMessageCount
               if (
@@ -794,6 +798,7 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
                 packet.opts,
                 onPublish,
               )
+              if (due > 1 && performance.now() - tickStart > CATCH_UP_BUDGET_MS) return
             } while (--due > 0)
             if (intervalNs > 0) remainderNs = availableNs % intervalNs
           }, messageInterval)
