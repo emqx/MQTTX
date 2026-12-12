@@ -262,7 +262,8 @@ export default class LineChart extends Vue {
           const data = params[0]
           const time = this.formatTooltipTime(data.data[0])
           const value = this.formatReadableValue(data.data[1])
-          return `${time}<br/>${data.seriesName}: ${value}`
+          const label = echarts.format.encodeHTML(`${data.seriesName}: ${value}`)
+          return `${time}<br/>${label}`
         },
       },
       grid: {
