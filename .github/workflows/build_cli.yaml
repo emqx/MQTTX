@@ -178,6 +178,8 @@ jobs:
     if: github.event_name == 'release'
     needs: build_packages
     runs-on: ubuntu-24.04
+    # Share the lock with publish-checksums, including on independent re-runs.
+    concurrency: mqttx-cli-release-${{ github.event.release.tag_name }}
     permissions:
       contents: write
     steps:
@@ -193,7 +195,32 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           cd release
-          gh release upload "$TAG" --clobber *
+          gh api "repos/$GH_REPO/releases/tags/$TAG" > ../release.json
+          # Keep successful uploads on retry. Rebuilds need not be byte-identical.
+          jq -r --slurpfile event "$GITHUB_EVENT_PATH" '
+            ($event[0].release.assets // [] | map(.id)) as $draft |
+            .published_at as $published | .assets[] |
+            select(.state == "uploaded" and .digest and .created_at >= $published) |
+            select(.id as $id | $draft | index($id) == null) |
+            "\(.digest | ltrimstr("sha256:"))  \(.name)"' ../release.json > ../uploaded
+          if jq -e 'any(.assets[]; .name == "SHA256SUMS" and .state == "uploaded")' ../release.json; then
+            gh release download "$TAG" --pattern SHA256SUMS --output ../SHA256SUMS
+          fi
+          pending=()
+          for file in mqttx-cli*; do
+            entry=$(awk -v name="$file" '$2 == name {print}' ../uploaded)
+            if [[ -f ../SHA256SUMS ]]; then
+              if [[ -z $entry ]] || ! grep -Fxq "$entry" ../SHA256SUMS; then
+                echo "::error::$file is missing or does not match SHA256SUMS. Restore the original asset or publish a new tag."
+                exit 1
+              fi
+            elif [[ -z $entry ]]; then
+              pending+=("$file")
+            fi
+          done
+          if (( ${#pending[@]} )); then
+            gh release upload "$TAG" --clobber "${pending[@]}"
+          fi
 
   publish_docker:
     if: github.event_name == 'release' && !github.event.release.prerelease
