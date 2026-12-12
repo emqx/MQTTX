@@ -54,6 +54,10 @@ Homebrew, npm, Docker and standalone binaries: see the [installation docs](https
 
 From v1.13.3, run `mqttx update` to update an existing binary, npm or Homebrew installation in place.
 
+**Installing or upgrading with npm**
+
+This version requires Node.js 24 or later. Check `node --version` and `npm view mqttx-cli@latest version engines` before updating. If you use an older Node.js version, switch to a compatible runtime first. For a new installation or a version manager with separate global packages, run `npm install --global mqttx-cli@latest` under the selected runtime. Verify with `mqttx --version`. Standalone binaries include their own runtime.
+
 ## AI Agent Support
 
 ### Install or update MQTTX CLI
@@ -123,7 +127,7 @@ MQTTX is designed to connect to test MQTT Brokers such as EMQX, The one-click co
 
 Recommended version for Node environment:
 
-- v18.\*.\*
+- Node.js 24 LTS
 
 ``` shell
 # Clone
@@ -142,17 +146,11 @@ yarn run build
 
 After a successful build, the corresponding file for the successful build will appear in the `dist` directory and will need to be used in a Node.js environment.
 
-If you need to package a binary executable, please refer to the following command.
+After building, use the project's pinned `@yao-pkg/pkg` to package the CLI binaries into `release/`.
 
 ```shell
-# Install pkg lib
-npm install pkg -g
-
-# Build binary
-pkg package.json
+yarn package
 ```
-
-After a successful build, you will see the binary executable for each system in the `release` directory.
 
 ## Contributing
 
@@ -162,7 +160,7 @@ Please make sure to read the [Contributing Guide](https://github.com/emqx/MQTTX/
 
 - [TypeScript](https://www.typescriptlang.org/)
 - [Node.js](https://nodejs.org/en/)
-- [pkg](https://github.com/vercel/pkg)
+- [@yao-pkg/pkg](https://github.com/yao-pkg/pkg)
 - [MQTT.js](https://github.com/mqttjs/MQTT.js)
 
 ## License
