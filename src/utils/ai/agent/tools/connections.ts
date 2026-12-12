@@ -1,8 +1,8 @@
 import { z } from 'zod/v4'
 import { tool, ToolSet } from 'ai'
-import { getDefaultRecord } from '@/utils/mqttUtils'
+import { getDefaultRecord, getMQTTProtocol, getUrl } from '@/utils/mqttUtils'
 import { AgentToolDeps } from './types'
-import { assertReadableFile, now, sanitizeConnection } from './helpers'
+import { hasCredentials, now, sanitizeConnection } from './helpers'
 import { findGroup } from './groups'
 import { emitAgentDataChanged } from '../agentEvents'
 import { provisionZeroEmqx } from '../zeroEmqx'
@@ -12,95 +12,53 @@ const DEFAULT_PORTS: Record<(typeof PROTOCOLS)[number], number> = { mqtt: 1883, 
 
 const connectionFields = {
   name: z.string().describe('Display name of the connection'),
-  host: z.string().describe('Broker host, for example broker.emqx.io'),
+  host: z
+    .string()
+    .regex(/^[^/\\?#@\s]+$/)
+    .describe('Broker hostname or IP address, without a URL or credentials'),
   port: z.number().int().min(1).max(65535).optional().describe('Broker port; defaults depend on the protocol'),
   protocol: z.enum(PROTOCOLS).optional().describe('Transport protocol, default mqtt'),
-  path: z.string().optional().describe('WebSocket path, only used by ws and wss'),
+  path: z
+    .string()
+    .regex(/^[^?#]*$/)
+    .optional()
+    .describe('WebSocket path without query parameters, only for ws and wss'),
   clientId: z.string().optional(),
-  username: z.string().optional(),
-  password: z.string().optional(),
+  requestCredentials: z
+    .boolean()
+    .optional()
+    .describe('Open the private MQTTX form for authentication or TLS. Never ask for credentials in chat.'),
   mqttVersion: z.enum(['3.1.1', '5.0']).optional().describe('MQTT protocol version, default 5.0'),
   clean: z.boolean().optional().describe('Clean session / clean start'),
   keepalive: z.number().int().min(0).optional().describe('Keep alive in seconds'),
-  rejectUnauthorized: z.boolean().optional().describe('Verify the server certificate for mqtts/wss'),
   groupId: z
     .string()
     .nullable()
     .optional()
     .describe('Move the connection into this group; null moves it to the top level'),
-  certType: z
-    .enum(['server', 'self'])
-    .optional()
-    .describe("'server' trusts the system CA; 'self' uses the ca/cert/key files"),
-  ca: z.string().optional().describe('Absolute path of the CA certificate file (certType self)'),
-  cert: z.string().optional().describe('Absolute path of the client certificate file (certType self)'),
-  key: z.string().optional().describe('Absolute path of the client private key file (certType self)'),
-  ALPNProtocols: z.array(z.string()).optional().describe("ALPN protocol names, for example ['mqtt']"),
 }
 
-const TLS_FIELDS = ['certType', 'ca', 'cert', 'key', 'ALPNProtocols'] as const
-const TLS_PROTOCOLS: string[] = ['mqtts', 'wss']
+const createSchema = z.strictObject(connectionFields)
+const updateSchema = z.strictObject({
+  connectionId: z.string(),
+  changes: createSchema.partial(),
+})
+const isTlsProtocol = (protocol: Protocol): boolean => protocol === 'mqtts' || protocol === 'wss'
+const cancelled = { denied: true, message: 'The private form was cancelled. No changes were saved. Do not retry.' }
 
-interface TlsFields {
-  protocol?: string
-  certType?: string
-  ca?: string
-  cert?: string
-  key?: string
-  ALPNProtocols?: string | string[] | null
+/** The dialog edits a local draft, never the tool arguments or the saved connection. */
+const confirmCredentials = async (
+  deps: AgentToolDeps,
+  draft: ConnectionModel,
+  changedBroker: boolean,
+  signal?: AbortSignal,
+): Promise<boolean> => {
+  if (signal?.aborted || !deps.requestCredentials) return false
+  const confirmed = await deps.requestCredentials(draft, changedBroker).catch(() => false)
+  if (!confirmed || signal?.aborted) return false
+  assertNotEditing(deps)
+  return true
 }
-
-interface NormalizedTls {
-  certType?: CertType
-  ca?: string
-  cert?: string
-  key?: string
-  ALPNProtocols?: string
-}
-
-const hasTlsValue = (value: unknown): boolean =>
-  value !== undefined && value !== '' && !(Array.isArray(value) && value.length === 0)
-
-const providedTlsFields = (fields: TlsFields): string[] => TLS_FIELDS.filter((key) => hasTlsValue(fields[key]))
-
-type TlsFieldKey = (typeof TLS_FIELDS)[number]
-
-/** Everything except the TLS fields, so the normalized values are the only ones written */
-const omitTlsFields = <T extends Record<string, unknown>>(fields: T): Omit<T, TlsFieldKey> => {
-  const result: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(fields)) {
-    if (!(TLS_FIELDS as readonly string[]).includes(key)) result[key] = value
-  }
-  return result as Omit<T, TlsFieldKey>
-}
-
-/** Validates the TLS settings of a connection; returns the fields to store, or {} when none were given */
-const normalizeTls = (fields: TlsFields, provided: string[]): NormalizedTls => {
-  if (!provided.length) return {}
-  if (!TLS_PROTOCOLS.includes(fields.protocol ?? '')) {
-    throw new Error(
-      `TLS settings (${provided.join(', ')}) need the protocol "mqtts" or "wss", but the protocol is "${
-        fields.protocol
-      }". Set the protocol first.`,
-    )
-  }
-  const ca = typeof fields.ca === 'string' ? fields.ca.trim() : ''
-  const cert = typeof fields.cert === 'string' ? fields.cert.trim() : ''
-  const key = typeof fields.key === 'string' ? fields.key.trim() : ''
-  if (Boolean(cert) !== Boolean(key)) {
-    throw new Error('Provide both "cert" and "key", or neither of them.')
-  }
-  if (ca) assertReadableFile('TLS ca', ca)
-  if (cert) assertReadableFile('TLS cert', cert)
-  if (key) assertReadableFile('TLS key', key)
-  let certType: CertType | undefined =
-    fields.certType === 'server' || fields.certType === 'self' ? fields.certType : undefined
-  if (!certType && (ca || cert || key)) certType = 'self'
-  const alpn = Array.isArray(fields.ALPNProtocols) ? fields.ALPNProtocols.join(',') : fields.ALPNProtocols
-  return { certType, ca, cert, key, ALPNProtocols: typeof alpn === 'string' ? alpn : '' }
-}
-
-const isTlsProtocol = (protocol: string | undefined): boolean => TLS_PROTOCOLS.includes(protocol ?? '')
 
 /** The user is in the connection form; the agent must not touch connections then */
 const assertNotEditing = (deps: AgentToolDeps): void => {
@@ -122,10 +80,13 @@ const isConnected = (deps: AgentToolDeps, id: string | undefined): boolean =>
 /** Saves a new connection with a unique name, shows it in the window and refreshes the connection list */
 const saveConnection = async (deps: AgentToolDeps, record: ConnectionModel): Promise<ConnectionModel> => {
   const existing = (await deps.services.connectionService.getAll()) ?? []
-  const created = await deps.services.connectionService.create({
-    ...record,
-    name: uniqueName(record.name, new Set(existing.map((connection) => connection.name))),
-  })
+  // Storage errors may include the record. Keep their details out of the tool result.
+  const created = await deps.services.connectionService
+    .create({
+      ...record,
+      name: uniqueName(record.name, new Set(existing.map((connection) => connection.name))),
+    })
+    .catch(() => undefined)
   if (!created?.id) throw new Error('The connection could not be created')
   await deps.bridge.open(created.id)
   emitAgentDataChanged('connections')
@@ -175,7 +136,7 @@ export const createConnectionTools = (deps: AgentToolDeps): ToolSet => ({
   get_connection: tool({
     title: 'Read connection',
     description:
-      'Read one connection configuration, including its subscriptions. Secrets are masked. ' +
+      'Read one connection configuration, including its subscriptions. Credentials and TLS settings stay in MQTTX. ' +
       'Use list_connections first if you only know the connection name.',
     inputSchema: z.object({ connectionId: z.string().describe('Connection id from list_connections') }),
     execute: async ({ connectionId }) => {
@@ -202,29 +163,29 @@ export const createConnectionTools = (deps: AgentToolDeps): ToolSet => ({
     title: 'Create connection',
     description:
       'Create a new MQTT connection configuration and open it in MQTTX. The connection is not connected; call connect afterwards. ' +
-      'If the name already exists, a number is appended.',
-    inputSchema: z.object(connectionFields),
-    execute: async (input) => {
+      'Use requestCredentials for sign-in. TLS connections always open the local form.',
+    inputSchema: createSchema,
+    execute: async (input, { abortSignal }) => {
       assertNotEditing(deps)
-      const protocol = input.protocol ?? 'mqtt'
-      const { certType, ca, cert, key, ALPNProtocols, groupId, ...rest } = input
+      const { requestCredentials, groupId, ...fields } = createSchema.parse(input)
+      const protocol = fields.protocol ?? 'mqtt'
       if (groupId) {
         const groups = (await deps.services.collectionService.getAll()) ?? []
         if (!findGroup(groups, groupId)) throw new Error(`Group ${groupId} not found`)
       }
-      const tls = normalizeTls({ protocol, certType, ca, cert, key, ALPNProtocols }, providedTlsFields(input))
       const record: ConnectionModel = {
         ...getDefaultRecord(),
-        ...rest,
-        ...tls,
+        ...fields,
         protocol,
-        port: input.port ?? DEFAULT_PORTS[protocol],
+        port: fields.port ?? DEFAULT_PORTS[protocol],
         ssl: isTlsProtocol(protocol),
-        name: input.name,
         // ConnectionService stores the group as parentId; the model keeps no groupId field
         parentId: groupId ?? null,
         createAt: now(),
         updateAt: now(),
+      }
+      if ((requestCredentials || record.ssl) && !(await confirmCredentials(deps, record, false, abortSignal))) {
+        return cancelled
       }
       const created = await saveConnection(deps, record)
       return { connectionId: created.id, name: created.name }
@@ -254,14 +215,13 @@ export const createConnectionTools = (deps: AgentToolDeps): ToolSet => ({
         password: instance.password,
       }
       const created = await saveConnection(deps, record)
-      // The password is stored in the connection only and never returned to the model
+      // Provisioned credentials stay in the connection.
       return {
         connectionId: created.id,
         name: created.name,
         host: instance.host,
         port: instance.port,
         protocol: 'mqtts' as const,
-        username: instance.username,
         lifecycle: instance.lifecycle,
         expiresAt: instance.expiresAt,
         idleTtlSeconds: instance.idleTtlSeconds,
@@ -272,39 +232,57 @@ export const createConnectionTools = (deps: AgentToolDeps): ToolSet => ({
   update_connection: tool({
     title: 'Update connection',
     description:
-      'Update an existing connection configuration. Changes to a connected connection take effect the next time it connects. ' +
-      'The user must not be editing the connection.',
-    inputSchema: z.object({
-      connectionId: z.string(),
-      changes: z.object(connectionFields).partial(),
-    }),
-    execute: async ({ connectionId, changes }) => {
+      'Update a connection while the user is not editing it. Changes take effect the next time it connects. ' +
+      'Set changes.requestCredentials to open the private form for authentication or TLS.',
+    inputSchema: updateSchema,
+    execute: async (input, { abortSignal }) => {
       assertNotEditing(deps)
+      const { connectionId, changes } = updateSchema.parse(input)
       const current = await deps.services.connectionService.get(connectionId)
       if (!current) throw new Error(`Connection ${connectionId} not found`)
-      const merged = { ...current, ...changes }
-      const protocol = merged.protocol ?? current.protocol
-      const { groupId, ...recordChanges } = omitTlsFields(changes)
-      const tls = normalizeTls(
-        {
-          protocol,
-          certType: merged.certType,
-          ca: merged.ca,
-          cert: merged.cert,
-          key: merged.key,
-          ALPNProtocols: merged.ALPNProtocols,
-        },
-        providedTlsFields(changes),
-      )
-      const updated = await deps.services.connectionService.update(connectionId, {
+      const currentProtocol = getMQTTProtocol(current)
+      const protocol = changes.protocol ?? currentProtocol
+      const { requestCredentials, groupId, ...recordChanges } = changes
+      const next: ConnectionModel = {
         ...current,
         ...recordChanges,
-        ...tls,
         protocol,
-        port: changes.port ?? (changes.protocol ? DEFAULT_PORTS[protocol as keyof typeof DEFAULT_PORTS] : current.port),
+        port: changes.port ?? (protocol === currentProtocol ? current.port : DEFAULT_PORTS[protocol]),
         ssl: isTlsProtocol(protocol),
         updateAt: now(),
-      })
+      }
+      const changedBroker = getUrl(current) !== getUrl(next)
+      // Query parameters and enhanced authentication can carry secrets the dialog cannot edit.
+      if (
+        changedBroker &&
+        (/[?#]/.test(current.path) ||
+          current.properties?.authenticationMethod ||
+          current.properties?.authenticationData?.length)
+      ) {
+        throw new Error('Change the broker for this connection in the MQTTX connection editor.')
+      }
+      const needsReview = changedBroker && (current.ssl || next.ssl || hasCredentials(current))
+      if (needsReview) {
+        Object.assign(next, {
+          username: '',
+          password: '',
+          rejectUnauthorized: true,
+          certType: next.ssl ? 'server' : '',
+          ca: '',
+          cert: '',
+          key: '',
+          ALPNProtocols: '',
+        })
+      }
+      if (requestCredentials || needsReview) {
+        if (!(await confirmCredentials(deps, next, changedBroker, abortSignal))) return cancelled
+        const latest = await deps.services.connectionService.get(connectionId)
+        if (abortSignal?.aborted) return cancelled
+        if (!latest || getUrl(latest) !== getUrl(current) || String(latest.updateAt) !== String(current.updateAt)) {
+          throw new Error('The connection changed while the form was open. Review the connection first.')
+        }
+      }
+      const updated = await deps.services.connectionService.update(connectionId, next).catch(() => undefined)
       if (!updated) throw new Error(`Connection ${connectionId} could not be updated`)
       if (groupId !== undefined) {
         await deps.services.connectionService.updateCollectionId(connectionId, groupId ?? null)

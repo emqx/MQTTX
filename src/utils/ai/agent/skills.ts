@@ -94,7 +94,7 @@ const SAVE_SCRIPT_NOTE =
 /** Put the connection the user is on into the code; ask once if the language or platform is unclear */
 const CLIENT_CODE_NOTE =
   'Read the connection the user refers to with get_connection (or get_app_context) and use its host, port, protocol, ' +
-  'WebSocket path, clientId, MQTT version, keepalive, clean session and certificate paths. Never print its password. ' +
+  'WebSocket path, clientId, MQTT version, keepalive and clean session. Use environment variables for credentials and TLS file paths. ' +
   'If the user did not say which programming language, hardware platform or framework they want, ask for it in one short ' +
   'question before writing code; do not guess.'
 
@@ -108,9 +108,9 @@ const PAYLOAD_SCENARIO_GUIDANCE = [
 ].join('\n- ')
 
 /** MQTTX-Agent specific preamble for the published MQTTX CLI skill */
-const CLI_PREAMBLE = `You are running inside the MQTTX Desktop app, so you cannot execute shell commands. The MQTTX CLI skill below is written for an agent that can run commands: when it says to run \`mqttx ...\` (for example \`mqttx --version\` or \`mqttx <command> --help\`), or to manage a process and its timeout, do not try to execute it. Instead give the user the exact command to copy and run, ask them to paste the output back, and continue from that output.
+const CLI_PREAMBLE = `You are running inside the MQTTX Desktop app, so you cannot execute shell commands. The MQTTX CLI skill below is written for an agent that can run commands: when it says to run \`mqttx ...\` (for example \`mqttx --version\` or \`mqttx <command> --help\`), or to manage a process and its timeout, do not try to execute it. Instead give the user the exact command to copy and run, ask them to share only non-sensitive output, and continue from that output.
 
-You can turn a connection the user already has in MQTTX into an equivalent CLI command: read it with \`get_connection\` and map host, port, protocol, path, clientId, MQTT version and certificate paths to the matching flags. Never put the password in the command; use a placeholder such as \`<PASSWORD>\` or a shell environment variable.
+You can turn a connection the user already has in MQTTX into an equivalent CLI command: read it with \`get_connection\` and map host, port, protocol, path, clientId and MQTT version to the matching flags. For credentials and TLS file paths use a placeholder such as \`<PASSWORD>\` or a shell environment variable.
 
 Give the commands for macOS/Linux and for Windows separately when quoting, line continuation or environment variables differ.`
 

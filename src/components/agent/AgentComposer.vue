@@ -151,7 +151,7 @@
               :alt="attachment.name"
             />
             <span v-else class="attachment-ico">
-              <i :class="attachmentIcon(attachment.kind)"></i>
+              <i class="el-icon-document"></i>
             </span>
             <span class="attachment-text">
               <span class="attachment-name" :title="attachment.name">{{ attachment.name }}</span>
@@ -293,12 +293,13 @@ import {
 import { formatBytes } from '@/utils/formatter'
 import { COMPACT_THRESHOLD, contextPercent as contextPercentOf, formatTokens } from '@/utils/ai/agent/contextBudget'
 import {
-  ATTACHMENT_HEAD_BYTES,
+  MAX_TEXT_BYTES,
   AttachmentLimitError,
   OutgoingMessage,
   PendingAttachment,
   attachmentLimitError,
   classifyAttachment,
+  containsPem,
   imageMediaType,
 } from '@/utils/ai/agent/attachments'
 import { AgentAttachmentKind } from '@/types/agent'
@@ -343,16 +344,6 @@ const LIMIT_KEYS: Record<AttachmentLimitError, string> = {
 const COMPACT_PERCENT = Math.round(COMPACT_THRESHOLD * 100)
 /** The ring is 11px across, so this is the length of one full stroke of it */
 const RING_LENGTH = 2 * Math.PI * 5.5
-
-/** Electron 39 File objects have no .path; this is the supported way to get it */
-const getFilePath = (file: File): string => {
-  try {
-    const { webUtils } = require('electron')
-    return webUtils?.getPathForFile(file) || ''
-  } catch {
-    return ''
-  }
-}
 
 @Component({ components: { AiProviderIcon } })
 export default class AgentComposer extends Vue {
@@ -701,19 +692,22 @@ export default class AgentComposer extends Vue {
     const content = this.message.replace(/\s+/g, ' ').trim()
     if (this.disabled) return ''
     if (!content && !this.attachments.length && !this.selectedSkill && !this.selectedConnections.length) return ''
+    if (containsPem(content)) {
+      this.warn('agent.attachments.needsFile')
+      return ''
+    }
     if (this.attachments.some((attachment) => attachment.kind === 'image') && !supportsImages(this.model)) {
       this.warn('agent.attachments.noVision')
       return ''
     }
     const outgoing: OutgoingMessage = {
       content,
-      attachments: this.attachments.map(({ kind, name, size, mediaType, file, path }) => ({
+      attachments: this.attachments.map(({ kind, name, size, mediaType, file }) => ({
         kind,
         name,
         size,
         mediaType,
         file,
-        path,
       })),
       skill: this.selectedSkill ?? undefined,
       connections: this.selectedConnections.map((connection) => ({ ...connection })),
@@ -738,7 +732,8 @@ export default class AgentComposer extends Vue {
   private async addFile(file: File) {
     let kind: AgentAttachmentKind | null
     try {
-      const head = Buffer.from(await file.slice(0, ATTACHMENT_HEAD_BYTES).arrayBuffer())
+      // A PEM block may follow a preamble anywhere in an otherwise valid text attachment.
+      const head = Buffer.from(await file.slice(0, MAX_TEXT_BYTES).arrayBuffer())
       kind = classifyAttachment(file.name, head)
     } catch {
       kind = null
@@ -749,6 +744,10 @@ export default class AgentComposer extends Vue {
     }
     if (kind === 'bundle') {
       this.warn('agent.attachments.bundle')
+      return
+    }
+    if (kind === 'certificate' || kind === 'private-key') {
+      this.warn('agent.attachments.needsFile')
       return
     }
     if (kind === 'image' && !supportsImages(this.model)) {
@@ -771,14 +770,6 @@ export default class AgentComposer extends Vue {
     if (kind === 'image') {
       attachment.mediaType = imageMediaType(file.name)
       attachment.previewUrl = URL.createObjectURL(file)
-    }
-    if (kind === 'certificate' || kind === 'private-key') {
-      const path = getFilePath(file)
-      if (!path) {
-        this.warn('agent.attachments.needsFile')
-        return
-      }
-      attachment.path = path
     }
     this.attachments.push(attachment)
   }
@@ -817,13 +808,6 @@ export default class AgentComposer extends Vue {
 
   private attachmentKindLabel(kind: AgentAttachmentKind): string {
     return this.$t(KIND_KEYS[kind]) as string
-  }
-
-  /** Files, certificates and keys each get a matching icon from the app's icon fonts */
-  private attachmentIcon(kind: AgentAttachmentKind): string {
-    if (kind === 'certificate') return 'el-icon-lock'
-    if (kind === 'private-key') return 'el-icon-key'
-    return 'el-icon-document'
   }
 
   private formatSize(size: number): string {

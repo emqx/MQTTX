@@ -4,6 +4,8 @@ import { AgentMessage, AgentMessagePart, AgentToolState } from '@/types/agent'
 import { resolveArchiveSync } from './files'
 import { renderSkillPrompt } from './skills'
 import { renderConnectionPrompt } from './mentions'
+import { containsPem } from './attachments'
+import { redactLogLine } from './tools/logs'
 
 type ToolPart = Extract<AgentMessagePart, { type: 'tool' }>
 type AttachmentPart = Extract<AgentMessagePart, { type: 'attachment' }>
@@ -55,21 +57,10 @@ const buildUserContent = (message: AgentMessage, readImage: (relativePath: strin
   if (text) content.push({ type: 'text', text })
 
   for (const part of attachments) {
-    if (part.kind !== 'text') continue
+    if (part.kind !== 'text' || containsPem(part.text ?? '')) continue
     const note = part.truncated ? `\n[truncated: showing the first 64 KB of ${Math.round(part.size / 1024)} KB]` : ''
     // Leading blank line: some providers join text parts without a separator, which would glue "File:" to the text before it
     content.push({ type: 'text', text: `\n\nFile: ${part.name}\n\`\`\`\n${part.text ?? ''}\n\`\`\`${note}` })
-  }
-
-  const credentials = attachments.filter((part) => part.kind !== 'image' && part.kind !== 'text')
-  if (credentials.length) {
-    const lines = credentials.map((part) => `- ${part.name} (${part.kind}): ${part.path}`)
-    content.push({
-      type: 'text',
-      text:
-        '\n\nAttached credential files (contents are never shared; use the paths in create_connection/update_connection or inspect_certificate):\n' +
-        lines.join('\n'),
-    })
   }
 
   for (const part of attachments) {
@@ -82,7 +73,65 @@ const buildUserContent = (message: AgentMessage, readImage: (relativePath: strin
     }
   }
 
-  return content
+  // A legacy message may contain only a certificate or key. Keep the turn valid without its metadata.
+  return content.length ? content : [{ type: 'text', text: '[Private attachment omitted]' }]
+}
+
+const CONNECTION_TOOLS = new Set([
+  'connect',
+  'create_connection',
+  'update_connection',
+  'get_connection',
+  'create_zero_emqx_connection',
+])
+const PRIVATE_FIELDS = new Set([
+  'username',
+  'password',
+  'authenticationData',
+  'ca',
+  'cert',
+  'key',
+  'keyPath',
+  'certPath',
+  'certType',
+  'rejectUnauthorized',
+  'ALPNProtocols',
+])
+
+/** Strip legacy private fields both when recording a step and when replaying a stored conversation. */
+const publicToolData = (name: string, value: unknown): unknown => {
+  if (!value || typeof value !== 'object') return value
+  if (CONNECTION_TOOLS.has(name)) {
+    return JSON.parse(
+      JSON.stringify(value, (key, field) => {
+        if (PRIVATE_FIELDS.has(key)) return undefined
+        if (key === 'path' && typeof field === 'string') return field.split(/[?#]/, 1)[0]
+        return field
+      }),
+    )
+  }
+  if (name === 'inspect_certificate') {
+    if ('key' in value && typeof value.key !== 'object') value = { ...value, key: undefined }
+    return JSON.parse(
+      JSON.stringify(value, [
+        'checkKey',
+        'certificates',
+        'validFrom',
+        'validTo',
+        'expired',
+        'daysLeft',
+        'isCA',
+        'key',
+        'encrypted',
+        'matchesCertificate',
+        'denied',
+      ]),
+    )
+  }
+  if (name === 'read_logs' && 'lines' in value && Array.isArray(value.lines)) {
+    return { ...value, lines: value.lines.map(redactLogLine) }
+  }
+  return value
 }
 
 /**
@@ -90,7 +139,7 @@ const buildUserContent = (message: AgentMessage, readImage: (relativePath: strin
  * the model on every turn and show them in the step details, so only the metadata is kept.
  */
 export const slimToolInput = (toolName: string, input: unknown): unknown => {
-  if (toolName !== 'save_files') return input
+  if (toolName !== 'save_files') return publicToolData(toolName, input)
   const value = (input ?? {}) as { name?: string; files?: { path?: string; content?: string }[] }
   return {
     name: value.name,
@@ -133,7 +182,7 @@ export const applyStreamPart = (parts: AgentMessagePart[], part: TextStreamPart<
       const denied = (part.output as { denied?: boolean } | undefined)?.denied === true
       return updateTool(part.toolCallId, {
         state: denied ? 'denied' : 'done',
-        output: part.output,
+        output: publicToolData(part.toolName, part.output),
         finishedAt: Date.now(),
       })
     }
@@ -266,21 +315,26 @@ export const toModelMessages = (
         type: 'tool-call',
         toolCallId: part.toolCallId,
         toolName: part.toolName,
-        input: toPlain(part.input) as any,
+        input: toPlain(publicToolData(part.toolName, part.input)) as any,
       })
 
+      const resultData = publicToolData(part.toolName, part.output)
       let output: ToolResultPart['output']
       if (part.state === 'denied') {
         output = {
           type: 'json',
-          value: toPlain(part.output ?? { denied: true, message: 'The user denied this action.' }) as any,
+          value: toPlain(resultData ?? { denied: true, message: 'The user denied this action.' }) as any,
         }
       } else if (part.state !== 'done') {
-        output = { type: 'error-text', value: part.error ?? 'The tool call was interrupted' }
-      } else if (typeof part.output === 'string') {
-        output = { type: 'text', value: part.output }
+        const privateError = CONNECTION_TOOLS.has(part.toolName) || part.toolName === 'inspect_certificate'
+        output = {
+          type: 'error-text',
+          value: privateError ? 'The tool call failed' : part.error ?? 'The tool call was interrupted',
+        }
+      } else if (typeof resultData === 'string') {
+        output = { type: 'text', value: resultData }
       } else {
-        output = { type: 'json', value: toPlain(part.output ?? null) as any }
+        output = { type: 'json', value: toPlain(resultData ?? null) as any }
       }
       toolContent.push({
         type: 'tool-result',

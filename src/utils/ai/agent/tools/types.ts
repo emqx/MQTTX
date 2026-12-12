@@ -24,6 +24,7 @@ export interface AgentToolDeps {
     push: (location: string) => Promise<any>
     currentRoute: { path: string; query: any; params: any }
   }
+  requestCredentials?: (draft: ConnectionModel, changedBroker: boolean) => Promise<boolean>
   getPermissionMode: () => PermissionMode
   getConversationId: () => string
 }

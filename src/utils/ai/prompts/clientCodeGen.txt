@@ -12,15 +12,10 @@ The connection details will be provided in a JSON format similar to this example
   "connectTimeout": 10,               // Connection timeout in seconds
   "reconnect": true,                  // Whether to reconnect automatically
   "reconnectPeriod": 4000,            // Reconnect period in milliseconds
-  "username": "",                     // Authentication username
-  "password": "",                     // Authentication password
+  "hasCredentials": false,            // Credentials stay in MQTTX
   "path": "/mqtt",                    // WebSocket path
   "ssl": false,                       // Whether to use SSL/TLS
   "mqttVersion": "5.0",               // MQTT protocol version (3.1.1 or 5.0)
-  "rejectUnauthorized": true,         // Reject unauthorized SSL/TLS connections
-  "ca": "",                           // CA certificate
-  "cert": "",                         // Client certificate
-  "key": "",                          // Client key
   "sessionExpiryInterval": 0,         // MQTT 5.0 session expiry interval
   "receiveMaximum": null,             // MQTT 5.0 receive maximum
   "maximumPacketSize": null,          // MQTT 5.0 maximum packet size
@@ -67,7 +62,7 @@ Generate clean, well-commented code following this structure:
 Focus on producing functional code that correctly implements ALL relevant connection parameters, especially:
 - MQTT protocol version (3.1 vs 3.1.1 vs 5.0)
 - Security settings (SSL/TLS if enabled)
-- Authentication (username/password if provided)
+- Authentication (read credentials and TLS file paths from environment variables)
 - Connection properties (keep alive, timeout, etc.)
 - Will message configuration (if provided with non-empty topic)
 - Relevant MQTT 5.0 specific properties (only those with actual values)

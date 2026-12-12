@@ -98,7 +98,6 @@ export default class AgentStep extends Vue {
         topic: input.topic ?? '',
         name: input.name ?? '',
         skill: input.skill ?? '',
-        file: input.path ? this.baseName(input.path) : '',
         title: input.title ?? '',
       }) as string
     }
@@ -120,10 +119,6 @@ export default class AgentStep extends Vue {
         ? `${withTitle} <span class="conn">· ${escapeHtml(this.connectionName)}</span>`
         : withTitle
     return withConnection + suffix
-  }
-
-  private baseName(value: string): string {
-    return value.split(/[\\/]/).pop() ?? value
   }
 
   private format(value: unknown): string {

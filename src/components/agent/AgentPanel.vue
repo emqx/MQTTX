@@ -12,6 +12,7 @@
       @dragleave="onDragLeave"
       @drop.prevent="onDrop"
     >
+      <agent-connection-dialog ref="connectionDialog" />
       <div v-if="fileDropActive" class="drop-overlay">
         <div class="drop-overlay-text">{{ $t('agent.attachments.dropHere') }}</div>
       </div>
@@ -125,7 +126,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Watch } from 'vue-property-decorator'
+import { Component, Ref, Vue, Watch } from 'vue-property-decorator'
 import { Getter } from 'vuex-class'
 import { getAgentMessageId } from '@/utils/idGenerator'
 import useServices from '@/database/useServices'
@@ -133,6 +134,7 @@ import AgentHeader from './AgentHeader.vue'
 import AgentSidebar from './AgentSidebar.vue'
 import AgentMessages from './AgentMessages.vue'
 import AgentComposer from './AgentComposer.vue'
+import AgentConnectionDialog from './AgentConnectionDialog.vue'
 import { AgentAttachmentPart, AgentMessage, AgentMessagePart } from '@/types/agent'
 import { MQTTXAgent } from '@/utils/ai/agent/MQTTXAgent'
 import {
@@ -190,7 +192,7 @@ const CONNECTION_CHANGE_TOOLS = new Set([
   'delete_connection',
 ])
 
-@Component({ components: { AgentHeader, AgentSidebar, AgentMessages, AgentComposer } })
+@Component({ components: { AgentHeader, AgentSidebar, AgentMessages, AgentComposer, AgentConnectionDialog } })
 export default class AgentPanel extends Vue {
   @Getter('openAIAPIHost') private openAIAPIHost!: string
   @Getter('openAIAPIKey') private openAIAPIKey!: string
@@ -239,8 +241,8 @@ export default class AgentPanel extends Vue {
   private estimatedTokens = 0
   /** What the last reply reported, per conversation; only in memory, never stored */
   private usageByConversation: Record<string, number> = {}
-  /** Full records of the connections, for the `@` mention menu and the labels of tool steps */
-  private connections: ConnectionModel[] = []
+  @Ref('connectionDialog') private connectionDialog?: AgentConnectionDialog
+  private connections: Pick<ConnectionModel, 'id' | 'name' | 'host' | 'port'>[] = []
   private permissionMode: PermissionMode = 'ask'
   private autoConfirmed = false
   private showHistory = false
@@ -355,6 +357,8 @@ export default class AgentPanel extends Vue {
   private buildDeps(): AgentToolDeps {
     return {
       bridge: connectionBridge,
+      requestCredentials: async (draft, changedBroker) =>
+        this.showAgent && (this.connectionDialog?.open(draft, changedBroker) ?? false),
       services: useServices(),
       store: this.$store as any,
       router: this.$router as any,
@@ -1007,6 +1011,7 @@ export default class AgentPanel extends Vue {
   }
 
   private async finishWithMessage(responseMessage: AgentMessage): Promise<void> {
+    this.connectionDialog?.cancel()
     if (this.updateFrame !== null) {
       window.cancelAnimationFrame(this.updateFrame)
       this.updateFrame = null
@@ -1088,7 +1093,8 @@ export default class AgentPanel extends Vue {
 
   private async refreshConnections(): Promise<void> {
     const { connectionService } = useServices()
-    this.connections = (await connectionService.getAll()) ?? []
+    const connections = (await connectionService.getAll()) ?? []
+    this.connections = connections.map(({ id, name, host, port }) => ({ id, name, host, port }))
   }
 
   /** Refreshes the `@` menu and history names; failures only warn, never throw */
@@ -1139,6 +1145,7 @@ export default class AgentPanel extends Vue {
     this.startCancelled = true
     this.aiAgent?.abort()
     this.gate.denyAll()
+    this.connectionDialog?.cancel()
   }
 
   private onGlobalKeydown(event: KeyboardEvent) {
@@ -1183,6 +1190,7 @@ export default class AgentPanel extends Vue {
     this.emitStatus()
     // Connections may have been renamed or created outside the Agent; history shows the current names
     if (this.showAgent) this.refreshConnections()
+    else this.connectionDialog?.cancel()
     this.$nextTick(() => setTimeout(() => this.scrollToBottom(), 100))
   }
 
@@ -1211,6 +1219,7 @@ export default class AgentPanel extends Vue {
   }
 
   beforeDestroy() {
+    this.abortAIResponse()
     document.removeEventListener('keydown', this.onGlobalKeydown)
     window.removeEventListener('resize', this.onWindowResize)
     this.stopDragging?.()

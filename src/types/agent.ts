@@ -22,8 +22,8 @@ export type AgentToolState = 'awaiting-approval' | 'running' | 'done' | 'error' 
 export type AgentAttachmentKind = 'image' | 'certificate' | 'private-key' | 'bundle' | 'text'
 
 /**
- * A file the user attached to their message. Credentials only keep their path; images keep a
- * relative path inside agent-files; text files keep their (possibly truncated) content.
+ * Images keep a relative path inside agent-files. Text files keep their (possibly truncated) content.
+ * Only older messages may contain credential file paths.
  */
 export interface AgentAttachmentPart {
   type: 'attachment'

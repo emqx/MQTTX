@@ -1,5 +1,4 @@
 import { expect } from 'chai'
-import path from 'path'
 import { EventEmitter } from 'events'
 import { createConnectionTools } from '@/utils/ai/agent/tools/connections'
 import { createMessagingTools } from '@/utils/ai/agent/tools/messaging'
@@ -37,6 +36,7 @@ describe('MQTT tools', () => {
   let view: ConnectionView
   let deps: AgentToolDeps
   let createCalls: ConnectionModel[]
+  let updateCalls: ConnectionModel[]
   let publishCalls: { topic: string; type: string; properties: unknown }[]
   let disconnectCalls: number
   let deleteCalls: number
@@ -52,6 +52,7 @@ describe('MQTT tools', () => {
     deleteCalls = 0
     pushCalls = []
     createCalls = []
+    updateCalls = []
     reloadCalls = 0
     updateCollectionCalls = []
 
@@ -100,7 +101,10 @@ describe('MQTT tools', () => {
             createCalls.push(created)
             return created
           },
-          update: async (id: string, data: ConnectionModel) => ({ ...data, id }),
+          update: async (id: string, data: ConnectionModel) => {
+            updateCalls.push(data)
+            return { ...data, id }
+          },
           updateCollectionId: async (id: string, groupId: string | null) => {
             updateCollectionCalls.push({ id, groupId })
           },
@@ -155,14 +159,23 @@ describe('MQTT tools', () => {
     expect(JSON.stringify(result)).to.not.contain('secret')
   })
 
-  it('masks secrets in get_connection', async () => {
+  it('only exposes the presence of credentials in get_connection', async () => {
     const tools = createConnectionTools(deps)
     const result: any = await tools.get_connection.execute!({ connectionId: 'c1' }, {} as any)
 
-    expect(result.password).to.equal('***')
-    expect(result.ca).to.equal('CA')
-    expect(result.cert).to.equal('CERT')
-    expect(result.key).to.equal('KEY')
+    expect(result.hasCredentials).to.equal(true)
+    for (const field of [
+      'username',
+      'password',
+      'cert',
+      'ca',
+      'key',
+      'ALPNProtocols',
+      'certType',
+      'rejectUnauthorized',
+    ]) {
+      expect(result).not.to.have.property(field)
+    }
     expect(result.will).to.include({ hasPayload: true })
     expect(JSON.stringify(result)).to.not.contain('secret payload')
     expect(result.subscriptions).to.deep.equal([{ topic: 'a/#', qos: 0, disabled: false }])
@@ -194,10 +207,183 @@ describe('MQTT tools', () => {
   it('reports reconnectRequired when updating a connected connection', async () => {
     const tools = createConnectionTools(deps)
     const result: any = await tools.update_connection.execute!(
-      { connectionId: 'c1', changes: { host: 'example.com' } } as any,
+      { connectionId: 'c1', changes: { keepalive: 90 } } as any,
       {} as any,
     )
     expect(result.reconnectRequired).to.equal(true)
+    expect(updateCalls[0]).to.include({ keepalive: 90, password: connection.password })
+  })
+
+  describe('private connection settings', () => {
+    const secured: ConnectionModel = { ...connection, protocol: 'wss', port: 8443, ssl: true, certType: 'self' }
+    const create = async (fields: Record<string, unknown>) =>
+      createConnectionTools(deps).create_connection.execute!(
+        { name: 'Demo', host: 'test.example', ...fields },
+        {} as any,
+      )
+    const update = async (changes: Record<string, unknown>, abortSignal?: AbortSignal) =>
+      createConnectionTools(deps).update_connection.execute!({ connectionId: 'c1', changes }, { abortSignal } as any)
+
+    it('rejects private fields in both tool schemas and on direct execution', async () => {
+      const tools = createConnectionTools(deps)
+      for (const key of [
+        'username',
+        'password',
+        'ca',
+        'cert',
+        'key',
+        'rejectUnauthorized',
+        'ALPNProtocols',
+        'certType',
+      ]) {
+        const fields = { [key]: 'private' }
+        expect(
+          (tools.create_connection.inputSchema as any).safeParse({ name: 'Demo', host: 'test.example', ...fields })
+            .success,
+        ).to.equal(false)
+        expect(
+          (tools.update_connection.inputSchema as any).safeParse({ connectionId: 'c1', changes: fields }).success,
+        ).to.equal(false)
+      }
+      for (const call of [create, update]) {
+        let error: Error | undefined
+        try {
+          await call({ password: 'private' })
+        } catch (caught) {
+          error = caught as Error
+        }
+        expect(error?.message).to.include('password').and.not.include('private')
+      }
+      expect(createCalls).to.be.empty
+      expect(updateCalls).to.be.empty
+    })
+
+    it('lets the user fill in the draft without adding credentials to the tool call or result', async () => {
+      const input = { connectionId: 'c1', changes: { requestCredentials: true } }
+      deps.requestCredentials = async (draft, changedBroker) => {
+        expect(changedBroker).to.equal(false)
+        draft.password = 'local-only'
+        return true
+      }
+      const result = await createConnectionTools(deps).update_connection.execute!(input, {} as any)
+      expect(updateCalls[0].password).to.equal('local-only')
+      expect(updateCalls[0]).not.to.have.property('requestCredentials')
+      expect(JSON.stringify({ input, result })).not.to.include('local-only')
+      expect(connection.password).to.equal('secret')
+    })
+
+    it('requires local confirmation for TLS even in Auto mode', async () => {
+      deps.getPermissionMode = () => 'auto'
+      deps.requestCredentials = async (draft) => {
+        expect(draft).to.include({ host: 'test.example', port: 8883, ssl: true })
+        Object.assign(draft, { certType: 'self', ca: 'local-ca', cert: 'local-cert', key: 'local-key' })
+        return true
+      }
+      const result = await create({ protocol: 'mqtts' })
+      expect(createCalls[0]).to.include({ certType: 'self', key: 'local-key' })
+      expect(JSON.stringify(result)).not.to.include('local-')
+    })
+
+    it('does not save when cancelled, interrupted or no private form is available', async () => {
+      expect(await create({ requestCredentials: true })).to.include({ denied: true })
+      deps.requestCredentials = async () => false
+      expect(await create({ protocol: 'wss' })).to.include({ denied: true })
+      const controller = new AbortController()
+      deps.requestCredentials = async () => {
+        controller.abort()
+        return true
+      }
+      expect(await update({ requestCredentials: true, groupId: null }, controller.signal)).to.include({ denied: true })
+      expect(createCalls).to.be.empty
+      expect(updateCalls).to.be.empty
+      expect(updateCollectionCalls).to.be.empty
+      expect(reloadCalls).to.equal(0)
+    })
+
+    it('starts with empty credentials for any new broker, port, protocol or WebSocket path', async () => {
+      deps.services.connectionService.get = async () => secured
+      deps.requestCredentials = async (draft, changedBroker) => {
+        expect(changedBroker).to.equal(true)
+        expect(draft).to.include({ username: '', password: '', ca: '', cert: '', key: '', rejectUnauthorized: true })
+        draft.password = 'replacement'
+        return true
+      }
+      for (const changes of [{ host: 'other.example' }, { port: 8444 }, { protocol: 'ws' }, { path: '/other' }]) {
+        await update(changes)
+      }
+      expect(updateCalls).to.have.length(4)
+      for (const record of updateCalls) expect(record.password).to.equal('replacement')
+      expect(secured.password).to.equal('secret')
+    })
+
+    it('requires the full editor to change a broker with enhanced authentication', async () => {
+      deps.services.connectionService.get = async () => ({
+        ...secured,
+        properties: { authenticationData: Buffer.from('local') },
+      })
+      let error: Error | undefined
+      try {
+        await update({ host: 'other.example' })
+      } catch (caught) {
+        error = caught as Error
+      }
+      expect(error?.message).to.contain('connection editor')
+      expect(updateCalls).to.be.empty
+    })
+
+    it('keeps saved WebSocket query values local and scoped to their broker', async () => {
+      deps.services.connectionService.get = async () => ({ ...secured, path: '/mqtt?token=local-only' })
+      const result = await createConnectionTools(deps).get_connection.execute!({ connectionId: 'c1' }, {} as any)
+      expect(result).to.include({ path: '/mqtt' })
+      expect(JSON.stringify(result)).not.to.contain('local-only')
+      const error = await update({ host: 'other.example' }).catch((reason: Error) => reason)
+      expect(error).to.be.an('error').with.property('message').that.includes('connection editor')
+      expect(updateCalls).to.be.empty
+    })
+
+    it('discards a draft when the saved connection changes during the dialog', async () => {
+      deps.requestCredentials = async () => {
+        deps.services.connectionService.get = async () => ({ ...connection, host: 'other.example' })
+        return true
+      }
+      const error = await update({ requestCredentials: true }).catch((reason: Error) => reason)
+      expect(error).to.be.an('error').with.property('message').that.includes('changed')
+      expect(updateCalls).to.be.empty
+    })
+
+    it('keeps dialog and storage errors private', async () => {
+      const fail = async (): Promise<never> => {
+        throw new Error('local-only')
+      }
+      deps.requestCredentials = fail
+      expect(await create({ requestCredentials: true })).to.include({ denied: true })
+      deps.requestCredentials = async () => true
+      deps.services.connectionService.create = fail
+      deps.services.connectionService.update = fail
+      for (const call of [create, update]) {
+        const error = await call({ requestCredentials: true }).catch((reason: Error) => reason)
+        expect(error).to.be.an('error').with.property('message').that.does.not.include('local-only')
+      }
+    })
+
+    it('keeps the custom port when the protocol is unchanged', async () => {
+      deps.services.connectionService.get = async () => secured
+      await update({ protocol: 'wss' })
+      expect(updateCalls[0].port).to.equal(8443)
+    })
+
+    it('allows a new endpoint on an anonymous plaintext connection', async () => {
+      deps.services.connectionService.get = async () => ({
+        ...connection,
+        username: '',
+        password: '',
+        ca: '',
+        cert: '',
+        key: '',
+      })
+      await update({ host: 'other.example', protocol: 'ws' })
+      expect(updateCalls[0]).to.include({ host: 'other.example', port: 8083, ssl: false })
+    })
   })
 
   it('reloads the open connection after an update', async () => {
@@ -366,87 +552,6 @@ describe('MQTT tools', () => {
     expect(pushCalls).to.deep.equal(['/recent_connections'])
   })
 
-  describe('TLS settings', () => {
-    const fixtures = path.resolve(process.cwd(), 'tests/unit/fixtures')
-    const certPath = path.join(fixtures, 'test-cert.pem')
-    const keyPath = path.join(fixtures, 'test-key.pem')
-
-    const createExpectingError = async (input: Record<string, unknown>): Promise<Error | undefined> => {
-      const tools = createConnectionTools(deps)
-      let error: Error | undefined
-      try {
-        await tools.create_connection.execute!({ name: 'TLS', host: 'broker.example.com', ...input } as any, {} as any)
-      } catch (caught) {
-        error = caught as Error
-      }
-      return error
-    }
-
-    it('should store the certificate paths and default to a self-signed setup', async () => {
-      const tools = createConnectionTools(deps)
-      await tools.create_connection.execute!(
-        {
-          name: 'TLS',
-          host: 'broker.example.com',
-          protocol: 'mqtts',
-          ca: certPath,
-          cert: certPath,
-          key: keyPath,
-        } as any,
-        {} as any,
-      )
-
-      expect(createCalls[0]).to.include({ certType: 'self', ca: certPath, cert: certPath, key: keyPath, ssl: true })
-    })
-
-    it('should join the ALPN protocols into a comma separated string', async () => {
-      const tools = createConnectionTools(deps)
-      await tools.create_connection.execute!(
-        { name: 'TLS', host: 'broker.example.com', protocol: 'wss', ALPNProtocols: ['mqtt', 'x'] } as any,
-        {} as any,
-      )
-
-      expect(createCalls[0].ALPNProtocols).to.equal('mqtt,x')
-      expect(createCalls[0].ssl).to.equal(true)
-    })
-
-    it('should reject TLS settings on a non-TLS protocol', async () => {
-      const error = await createExpectingError({ ca: certPath })
-      expect(error?.message).to.contain('need the protocol')
-    })
-
-    it('should reject a relative certificate path', async () => {
-      const error = await createExpectingError({ protocol: 'mqtts', ca: 'ca.crt' })
-      expect(error?.message).to.contain('absolute path')
-    })
-
-    it('should reject a certificate file that does not exist', async () => {
-      const error = await createExpectingError({ protocol: 'mqtts', ca: path.join(fixtures, 'nope.pem') })
-      expect(error?.message).to.contain('not found')
-    })
-
-    it('should require the certificate and the key together', async () => {
-      const error = await createExpectingError({ protocol: 'mqtts', cert: certPath })
-      expect(error?.message).to.contain('both "cert" and "key"')
-    })
-
-    it('should check the merged values when updating', async () => {
-      deps.services.connectionService.get = async () =>
-        ({ ...connection, ca: '', cert: certPath, key: '', certType: 'self' } as any)
-      const tools = createConnectionTools(deps)
-      let error: Error | undefined
-      try {
-        await tools.update_connection.execute!(
-          { connectionId: 'c1', changes: { protocol: 'mqtts', ALPNProtocols: ['mqtt'] } } as any,
-          {} as any,
-        )
-      } catch (caught) {
-        error = caught as Error
-      }
-      expect(error?.message).to.contain('both "cert" and "key"')
-    })
-  })
-
   describe('create_zero_emqx_connection', () => {
     const originalFetch = global.fetch
     const instanceBody = {
@@ -491,7 +596,6 @@ describe('MQTT tools', () => {
         host: 'mqtt.example.com',
         port: 8883,
         protocol: 'mqtts',
-        username: 'emqx-3a7f9c2b1d4e5678',
         lifecycle: 'fixed_ttl',
         expiresAt: '2026-05-02T03:24:11Z',
         idleTtlSeconds: null,
