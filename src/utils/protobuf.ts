@@ -2,6 +2,21 @@ import protobuf from 'protobufjs'
 import { convertObject } from './schemaUtils'
 import { transformPBJSError } from './protobufErrors'
 
+const messageTypes = new Map<string, Map<string, protobuf.Type>>()
+
+const getMessageType = (schema: string, name: string): protobuf.Type => {
+  const typesByName = messageTypes.get(schema) ?? new Map<string, protobuf.Type>()
+  let type = typesByName.get(name)
+  if (!type) {
+    type = protobuf.parse(schema, { keepCase: true }).root.lookupType(name)
+    typesByName.set(name, type)
+  }
+  messageTypes.delete(schema)
+  messageTypes.set(schema, typesByName)
+  if (messageTypes.size > 20) messageTypes.delete(messageTypes.keys().next().value!)
+  return type
+}
+
 export const printObjectAsString = (obj: any, indent = 2) => {
   const indentation = ' '.repeat(indent)
   let str = `{\n`
@@ -30,8 +45,7 @@ export const printObjectAsString = (obj: any, indent = 2) => {
 
 export const checkProtobufInput = (proto: string, input: string, name: string, format?: PayloadType): string => {
   try {
-    const root = protobuf.parse(proto, { keepCase: true }).root
-    const Message = root.lookupType(name)
+    const Message = getMessageType(proto, name)
     const content = JSON.parse(convertObject(input, format))
     const validationResult = Message.verify(content)
     if (validationResult) {
@@ -67,8 +81,7 @@ export const serializeProtobufToBuffer = (
 
   let bufferMessage = Buffer.from(rawData)
   try {
-    const root = protobuf.parse(proto, { keepCase: true }).root
-    const Message = root.lookupType(protobufMessageName)
+    const Message = getMessageType(proto, protobufMessageName)
     const err = Message.verify(JSON.parse(rawData))
     if (err) {
       throw new SyntaxError(`Message serialization error: ${err}`)
@@ -89,8 +102,7 @@ export const deserializeBufferToProtobuf = (
   to?: PayloadType,
 ): Buffer | string => {
   try {
-    const root = protobuf.parse(proto, { keepCase: true }).root
-    const Message = root.lookupType(protobufMessageName)
+    const Message = getMessageType(proto, protobufMessageName)
     const MessageData = Message.decode(Buffer.from(payload))
     const err = Message.verify(MessageData)
     if (err) {

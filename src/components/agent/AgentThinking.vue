@@ -34,9 +34,7 @@
 <script lang="ts">
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import { renderSafeMarkdown } from '@/utils/ai/agent/markdown'
-
-/** Matches Shadcn AI Elements Reasoning: pause briefly after thinking finishes before auto-collapsing */
-export const REASONING_AUTO_CLOSE_DELAY = 1000
+import { REASONING_AUTO_CLOSE_DELAY } from '@/utils/ai/agent/timing'
 
 @Component
 export default class AgentThinking extends Vue {

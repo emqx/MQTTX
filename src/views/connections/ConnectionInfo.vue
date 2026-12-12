@@ -119,7 +119,6 @@
 <script lang="ts">
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import { getClientId } from '@/utils/idGenerator'
-import { MqttClient } from 'mqtt'
 import { Getter } from 'vuex-class'
 import { formatBytes } from '@/utils/formatter'
 import useServices from '@/database/useServices'
@@ -128,7 +127,7 @@ import useServices from '@/database/useServices'
 export default class ConnectionInfo extends Vue {
   @Prop({ required: true }) public connection!: ConnectionModel
   @Prop({ required: true }) public btnLoading!: boolean
-  @Prop({ required: true }) public client!: Pick<MqttClient, 'connected'>
+  @Prop({ required: true }) public clientConnected!: boolean
   @Prop({ required: true }) public titleName!: string
 
   @Prop() public batchNegotiation?: string
@@ -145,7 +144,7 @@ export default class ConnectionInfo extends Vue {
 
   // Return the status of client connection
   get isClientConnected() {
-    return this.client.connected
+    return this.clientConnected
   }
 
   get maximumPacketSizeLabel(): string {

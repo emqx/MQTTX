@@ -48,9 +48,9 @@ export default class MessageList extends Vue {
   @Prop({ required: true }) receivedMsgType!: string
 
   public showMessages: MessageModel[] = []
-  private scrollTop: number = -1
-  private showLoadingIcon: boolean = false
-  private onceAddMessagesMaxNum: number = 20
+  private scrollTop = -1
+  private showLoadingIcon = false
+  private onceAddMessagesMaxNum = 20
   private isScrolling = false
   private timeout: undefined | number = undefined
 

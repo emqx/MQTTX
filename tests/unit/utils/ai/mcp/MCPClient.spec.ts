@@ -13,7 +13,7 @@ const source = ts.transpileModule(readFileSync(resolve('src/utils/ai/mcp/MCPClie
 const sdk = '@modelcontextprotocol/sdk/client/'
 const tools = [{ name: 'echo', description: 'Echo input', inputSchema: { type: 'object' } }]
 
-function loadClient(failHTTP = false) {
+function loadClient(failHTTP = false, pathReady = Promise.resolve()) {
   const requests: string[] = []
   const events: string[] = []
   const connections: { client: unknown; transport: any }[] = []
@@ -54,6 +54,7 @@ function loadClient(failHTTP = false) {
     URL,
     console: { log() {}, error() {} },
     require(id: string) {
+      if (id === '@/main/pathReady') return { pathReady }
       if (id.startsWith('@modelcontextprotocol/sdk/')) {
         requests.push(id)
         if (!(id in modules)) {
@@ -75,6 +76,17 @@ describe('MCPClient lazy SDK loading', () => {
     expect(requests).to.deep.equal([])
     expect(client.isConnected()).to.equal(false)
     expect(client.getTools()).to.deep.equal([])
+  })
+
+  it('waits for the shell PATH before starting a stdio server', async () => {
+    let ready!: () => void
+    const pathReady = new Promise<void>((resolve) => (ready = resolve))
+    const { client, requests } = loadClient(false, pathReady)
+    const connection = client.connectToServer({ command: 'node', args: ['server.js'] })
+    expect(requests).to.deep.equal([])
+    ready()
+    expect(await connection).to.equal(true)
+    expect(requests).to.include(`${sdk}stdio.js`)
   })
 
   it('loads only HTTP and Client for a successful HTTP connection', async () => {

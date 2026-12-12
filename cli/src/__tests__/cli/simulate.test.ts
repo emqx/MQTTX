@@ -1,53 +1,53 @@
-import { execFile } from 'child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { execFileSync } from 'child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
-import { join } from 'path'
-import { promisify } from 'util'
+import { join, resolve } from 'path'
 
-const execFileAsync = promisify(execFile)
-jest.setTimeout(20000)
-
-describe('CLI faker loading', () => {
-  let directory: string
-  let hook: string
-  let loadLog: string
-
-  beforeEach(() => {
-    directory = mkdtempSync(join(tmpdir(), 'mqttx-faker-test-'))
-    hook = join(directory, 'track-faker.cjs')
-    loadLog = join(directory, 'faker-loads.json')
-    writeFileSync(
-      hook,
-      `
-        const Module = require('module');
-        const fs = require('fs');
-        const load = Module._load;
-        const requests = [];
-        Module._load = function (request, ...args) {
-          if (request === '@faker-js/faker' || request.startsWith('@faker-js/faker/')) requests.push(request);
-          return load.call(this, request, ...args);
-        };
-        process.on('exit', () => fs.writeFileSync(${JSON.stringify(loadLog)}, JSON.stringify(requests)));
-      `,
+describe('simulate scenario loading', () => {
+  it('loads only the English faker entry for a built-in scenario', () => {
+    const output = execFileSync(
+      process.execPath,
+      [
+        '-e',
+        `require('./dist/src/utils/simulate').loadSimulator('weather')
+         console.log(JSON.stringify({
+           english: !!require.cache[require.resolve('@faker-js/faker/locale/en')],
+           main: !!require.cache[require.resolve('@faker-js/faker')],
+         }))`,
+      ],
+      { encoding: 'utf8' },
     )
+    expect(JSON.parse(output)).toEqual({ english: true, main: false })
   })
 
-  afterEach(() => {
-    rmSync(directory, { recursive: true, force: true })
-  })
-
-  const run = (args: string[]) =>
-    execFileAsync(process.execPath, ['--require', hook, 'bin/index.js', ...args], {
-      timeout: 15000,
-      env: { ...process.env, HOME: directory },
-    })
-
-  it.each([
-    { args: ['--version'], output: 'https://mqttx.app/changelogs/' },
-    { args: ['bench', 'pub', '--help'], output: 'Usage: mqttx bench pub [options]' },
-  ])('does not load faker for $args', async ({ args, output }) => {
-    const { stdout } = await run(args)
-    expect(stdout).toContain(output)
-    expect(JSON.parse(readFileSync(loadLog, 'utf8'))).toEqual([])
+  it('provides polyfills at file load and shares the faker seeded by a user scenario', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'mqttx-user-scenario-'))
+    const file = join(directory, 'scenario.js')
+    try {
+      writeFileSync(
+        file,
+        `const sorted = [2, 1].toSorted()
+         const { faker } = require('@faker-js/faker')
+         faker.seed(42)
+         const expected = faker.string.uuid()
+         faker.seed(42)
+         exports.generator = injected => ({
+           message: JSON.stringify({ sorted, shared: injected === faker, seeded: injected.string.uuid() === expected }),
+         })`,
+      )
+      const output = execFileSync(
+        process.execPath,
+        [
+          '-e',
+          `const scenario = require('./dist/src/utils/simulate').loadSimulator(undefined, process.argv[1])
+           console.log(scenario.generator({}).message)`,
+          file,
+        ],
+        { encoding: 'utf8', env: { ...process.env, NODE_PATH: resolve('node_modules') } },
+      )
+      expect(JSON.parse(output)).toEqual({ sorted: [1, 2], shared: true, seeded: true })
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
   })
 })

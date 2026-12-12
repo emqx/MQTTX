@@ -137,6 +137,7 @@
 <script lang="ts">
 import { Component, Vue, Watch, Prop } from 'vue-property-decorator'
 import { Getter } from 'vuex-class'
+// Element styles come from the shared customized theme.
 import { Tree } from 'element-ui'
 import { ComponentOptions, CreateElement, VNode, VueConstructor } from 'vue'
 import { getAllIDs, isPayloadEmpty } from '@/utils/topicTree'

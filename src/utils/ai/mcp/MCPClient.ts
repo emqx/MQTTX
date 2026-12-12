@@ -1,6 +1,7 @@
 // Used on main process
 import { MCPServer, ToolCallResult } from '@/types/mcp'
 import { EventEmitter } from 'events'
+import { pathReady } from '@/main/pathReady'
 
 /**
  * MCPClient class implements communication with MCP server
@@ -39,6 +40,7 @@ export class MCPClient extends EventEmitter {
             await this.connectTransport(new SSEClientTransport(url))
           }
         } else if (config.command && config.args) {
+          await pathReady
           console.log(`[MCP] Connecting to MCP command server: ${config.command} ${config.args.join(' ')}`)
           const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js')
           await this.connectTransport(

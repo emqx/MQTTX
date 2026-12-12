@@ -3,7 +3,7 @@ import _ from 'lodash'
 import time from '@/utils/time'
 
 class HistoryMessagePayloadService {
-  public static MAX_REMAIN_COUNT: number = 10
+  public static MAX_REMAIN_COUNT = 10
 
   public getAll = (): HistoryMessagePayloadModel[] => {
     const query = db.get<HistoryMessagePayloadModel[] | undefined>('payloadsHistory')

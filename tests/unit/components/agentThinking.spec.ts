@@ -1,6 +1,7 @@
 import { expect } from 'chai'
 import { createLocalVue, mount } from '@vue/test-utils'
-import AgentThinking, { REASONING_AUTO_CLOSE_DELAY } from '@/components/agent/AgentThinking.vue'
+import AgentThinking from '@/components/agent/AgentThinking.vue'
+import { REASONING_AUTO_CLOSE_DELAY } from '@/utils/ai/agent/timing'
 
 describe('AgentThinking', () => {
   it('opens automatically with shimmer while streaming and collapses after the delay', async () => {

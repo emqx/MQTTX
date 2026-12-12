@@ -9,6 +9,9 @@ declare module 'monaco-proto-lint'
 declare module 'markdown-it'
 declare module 'crypto-js'
 
+declare module '*.css'
+declare module '*.scss'
+
 declare module '*.vue' {
   import Vue from 'vue'
   export default Vue

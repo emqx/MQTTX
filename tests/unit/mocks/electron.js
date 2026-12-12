@@ -1,9 +1,10 @@
 // Simple Electron mock for testing environment
+const sharedData = {}
 module.exports = {
   BrowserWindow: {
     fromWebContents: () => null,
   },
-  getGlobal: () => ({}),
+  getGlobal: () => sharedData,
   nativeTheme: {
     shouldUseDarkColors: false,
     on: () => {},
@@ -17,6 +18,7 @@ module.exports = {
     once: () => {},
     invoke: () => Promise.resolve({}),
     send: () => {},
+    sendSync: () => ({ ...sharedData }),
     removeListener: () => {},
     removeAllListeners: () => {},
   },

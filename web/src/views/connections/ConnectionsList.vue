@@ -71,7 +71,7 @@ export default class ConnectionsList extends Vue {
   @Getter('unreadMessageCount') private unreadMessageCount: UnreadMessage | undefined
   @Getter('currentTheme') private theme!: Theme
 
-  private showContextmenu: boolean = false
+  private showContextmenu = false
   private selectedConnection: ConnectionModel | null = null
   private contextmenuConfig: ContextmenuModel = {
     top: 0,

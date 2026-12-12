@@ -610,7 +610,7 @@ export const getModelProvider = (opts: {
   model: AIModel
   baseURL: string
   apiKey: string
-  providerType: typeof AImodelsOptions[number]['value']
+  providerType: (typeof AImodelsOptions)[number]['value']
 }): LanguageModelV4 => {
   const { model, baseURL, apiKey, providerType } = opts
 

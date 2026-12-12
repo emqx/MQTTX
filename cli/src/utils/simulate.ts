@@ -40,13 +40,17 @@ const loadSimulator = function (name?: string, file?: string): Simulator {
       throw new Error(`Invalid file type: ${filePath}. Only .js files are allowed.`)
     }
 
+    require('core-js')
     const simulatorModule = require(filePath)
 
     if (typeof simulatorModule.generator !== 'function') {
       throw new Error('Not a valid simulator module')
     }
 
-    const { faker } = require('@faker-js/faker')
+    // Share a scenario's own faker instance if it loaded the main entry.
+    const { faker }: typeof import('@faker-js/faker/locale/en') = require.cache[require.resolve('@faker-js/faker')]
+      ? require('@faker-js/faker')
+      : require('@faker-js/faker/locale/en')
 
     // Rewrite generator to auto inject faker
     const generator = (options: SimulatePubOptions) => {
