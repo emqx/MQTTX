@@ -1,144 +1,56 @@
 <template>
   <div class="message-render">
-    <div v-for="(part, index) in parsedContent" :key="index">
-      <MCP-call-card v-if="part.type === 'mcp'" :content="part.content" />
-      <vue-markdown
-        v-else
-        class="chat-content"
-        :data-prismjs-copy="copyText"
-        :data-prismjs-copy-error="copyFailedText"
-        :data-prismjs-copy-success="copiedText"
-        :data-prismjs-line-numbers="true"
-        data-download-link
-        data-download-link-label="Download this file"
-        :html="false"
-        :source="part.content"
-        :anchor-attributes="{ target: '_blank' }"
-        :postrender="postrender"
+    <template v-for="(block, index) in blocks">
+      <MCP-call-card v-if="block.type === 'mcp'" :key="`mcp-${index}`" :content="block.content" />
+      <agent-code-block
+        v-else-if="block.type === 'code'"
+        :key="`code-${index}`"
+        :code="block.content"
+        :language="block.language"
+        :closed="block.closed || !streaming"
+        :copy-text="copyText"
+        :copied-text="copiedText"
       />
-    </div>
+      <div
+        v-else
+        :key="`md-${index}`"
+        class="chat-content"
+        v-html="renderMarkdownBlock(block.content, streaming && index === blocks.length - 1 && !block.closed)"
+      ></div>
+    </template>
   </div>
 </template>
 
 <script lang="ts">
 import { Component, Vue, Prop } from 'vue-property-decorator'
-import VueMarkdown from 'vue-markdown'
+import { MarkdownBlock, renderSafeMarkdown, splitMarkdownBlocks } from '@/utils/ai/agent/markdown'
+import AgentCodeBlock from './AgentCodeBlock.vue'
 import MCPCallCard from './MCPCallCard.vue'
-
-type ContentPart = { type: 'text' | 'mcp'; content: string }
 
 @Component({
   components: {
-    VueMarkdown,
+    AgentCodeBlock,
     MCPCallCard,
   },
 })
 export default class MessageRender extends Vue {
   @Prop({ required: true }) readonly content!: string
+  @Prop({ default: false }) readonly streaming!: boolean
   @Prop({ default: 'Copy' }) readonly copyText!: string
-  @Prop({ default: 'Copy failed' }) readonly copyFailedText!: string
   @Prop({ default: 'Copied' }) readonly copiedText!: string
 
-  /** Shows remote Markdown images as text so a reply never makes the app fetch a URL */
-  postrender(html: string): string {
-    // Skip parsing when the HTML has no <img>
-    if (!/<im/i.test(html)) return html
-
-    const doc = new window.DOMParser().parseFromString(html, 'text/html')
-
-    doc.querySelectorAll('img').forEach((img) => {
-      const src = img.getAttribute('src') || ''
-      if (/^(blob|data):/i.test(src)) {
-        return
-      }
-      const placeholder = doc.createElement('span')
-      placeholder.textContent = `[image: ${img.getAttribute('alt') || 'no alt'}] ${src}`
-      img.replaceWith(placeholder)
-    })
-
-    return doc.body.innerHTML
+  get blocks(): MarkdownBlock[] {
+    return splitMarkdownBlocks(this.content)
   }
 
-  get parsedContent(): ContentPart[] {
-    const parts: ContentPart[] = []
-    const text = this.content
-
-    // If there are no MCP calls, process the entire text
-    if (!text.includes('<mcp-call>')) {
-      if (text.length > 0) {
-        parts.push({ type: 'text', content: text })
-      }
-    } else {
-      // Process text with MCP calls
-      this.parseTextWithMCPCalls(text, parts)
-    }
-
-    return parts
-  }
-
-  parseTextWithMCPCalls(text: string, parts: ContentPart[]) {
-    const startTag = '<mcp-call>'
-    const endTag = '</mcp-call>'
-    let startIndex = text.indexOf(startTag)
-
-    // Process the text before the first MCP call
-    if (startIndex > 0) {
-      parts.push({
-        type: 'text',
-        content: text.substring(0, startIndex),
-      })
-    }
-
-    // Process all MCP calls and text between them
-    while (startIndex !== -1) {
-      const contentStart = startIndex + startTag.length
-      const endIndex = text.indexOf(endTag, contentStart)
-
-      if (endIndex === -1) {
-        // No end tag yet, so the MCP call is still streaming
-        parts.push({
-          type: 'mcp',
-          content: text.substring(contentStart),
-        })
-        break
-      }
-
-      // Extract the MCP call content
-      parts.push({
-        type: 'mcp',
-        content: text.substring(contentStart, endIndex),
-      })
-
-      // Look for the next MCP call
-      startIndex = text.indexOf(startTag, endIndex + endTag.length)
-
-      // Add text between MCP calls
-      this.addTextBetweenMCPCalls(text, endIndex, endTag, startIndex, parts)
-    }
-  }
-
-  addTextBetweenMCPCalls(text: string, endIndex: number, endTag: string, nextStartIndex: number, parts: ContentPart[]) {
-    if (nextStartIndex === -1) {
-      // No more MCP calls, so process the rest as text
-      if (endIndex + endTag.length < text.length) {
-        parts.push({
-          type: 'text',
-          content: text.substring(endIndex + endTag.length),
-        })
-      }
-    } else {
-      // There's another MCP call, so process the text between them
-      parts.push({
-        type: 'text',
-        content: text.substring(endIndex + endTag.length, nextStartIndex),
-      })
-    }
+  private renderMarkdownBlock(source: string, isStreamingTail: boolean): string {
+    return renderSafeMarkdown(source, isStreamingTail)
   }
 }
 </script>
 
 <style lang="scss">
-/* MCP Tool Call result styles */
+/* Legacy MCP Tool Call result styles kept for historical messages */
 mcp-result {
   display: block;
   background-color: var(--color-bg-primary);
@@ -147,7 +59,7 @@ mcp-result {
   margin: 12px 0;
   border: 1px solid var(--color-border-default);
   max-height: 320px;
-  overflow: scroll;
+  overflow: auto;
 }
 
 mcp-result[success='true'] {

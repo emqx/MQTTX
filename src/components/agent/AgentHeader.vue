@@ -3,6 +3,7 @@
     <div class="title">
       <button
         v-if="mode === 'full'"
+        type="button"
         class="icon-btn"
         :data-tip="sidebarCollapsed ? $t('agent.showSidebar') : $t('agent.hideSidebar')"
         :aria-label="sidebarCollapsed ? $t('agent.showSidebar') : $t('agent.hideSidebar')"
@@ -21,7 +22,19 @@
     </div>
     <div class="actions">
       <button
+        v-if="canExport"
+        type="button"
+        class="icon-btn"
+        :data-tip="$t('agent.exportMarkdown')"
+        :aria-label="$t('agent.exportMarkdown')"
+        data-test="export-markdown"
+        @click="$emit('export')"
+      >
+        <i class="el-icon-download"></i>
+      </button>
+      <button
         v-if="mode === 'float'"
+        type="button"
         class="icon-btn"
         :data-tip="$t('agent.history')"
         :aria-label="$t('agent.history')"
@@ -31,6 +44,7 @@
       </button>
       <button
         v-if="mode === 'float' || sidebarCollapsed"
+        type="button"
         class="icon-btn"
         :data-tip="$t('agent.newChat')"
         :aria-label="$t('agent.newChat')"
@@ -39,6 +53,7 @@
         <i class="el-icon-chat-dot-square"></i>
       </button>
       <button
+        type="button"
         class="icon-btn"
         :data-tip="mode === 'full' ? $t('agent.exitFullScreen') : $t('agent.fullScreen')"
         :aria-label="mode === 'full' ? $t('agent.exitFullScreen') : $t('agent.fullScreen')"
@@ -58,7 +73,13 @@
           />
         </svg>
       </button>
-      <button class="icon-btn" :data-tip="$t('agent.close')" :aria-label="$t('agent.close')" @click="$emit('close')">
+      <button
+        type="button"
+        class="icon-btn"
+        :data-tip="$t('agent.close')"
+        :aria-label="$t('agent.close')"
+        @click="$emit('close')"
+      >
         <i class="el-icon-close"></i>
       </button>
     </div>
@@ -73,5 +94,6 @@ export default class AgentHeader extends Vue {
   @Prop({ default: 'float' }) readonly mode!: 'float' | 'full'
   @Prop({ default: '' }) readonly conversationTitle!: string
   @Prop({ default: false }) readonly sidebarCollapsed!: boolean
+  @Prop({ default: false }) readonly canExport!: boolean
 }
 </script>

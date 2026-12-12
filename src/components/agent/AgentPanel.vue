@@ -48,9 +48,11 @@
             :mode="mode"
             :conversation-title="currentTitle"
             :sidebar-collapsed="historyCollapsed"
+            :can-export="messages.length > 0"
             @mousedown.native="startFloatDrag"
             @history="toggleHistory"
             @new-chat="newConversation"
+            @export="exportConversation"
             @toggle-full="toggleFull"
             @toggle-sidebar="toggleSidebar"
             @close="closePanel"
@@ -98,7 +100,7 @@
           <agent-composer
             ref="composer"
             v-model="currentPublishMsg"
-            :disabled="isSending || isResponseStream"
+            :disabled="isSending || isResponseStream || compacting"
             :is-response-streaming="isResponseStream"
             :permission-mode="permissionMode"
             :connection-name="currentConnectionName"
@@ -110,8 +112,20 @@
             :context-tokens="contextTokens"
             :context-window="contextWindow"
             :context-estimated="contextEstimated"
+            :context-usage="reportedUsage || null"
+            :can-compact="canCompact"
+            :compacting="compacting"
+            :follow-ups="followUpSuggestions"
+            :queued-messages="queuedMessages"
+            :queue-paused="!!activeQueue && activeQueue.paused"
             @mention-open="refreshConnectionsQuietly"
             @send="sendMessage"
+            @enqueue="enqueueMessage"
+            @resume-queue="resumeQueue"
+            @remove-queued="removeQueuedMessage"
+            @clear-queue="clearQueuedMessages"
+            @dismiss-follow-ups="followUpsDismissed = true"
+            @compact-now="compactNow"
             @abort-response="abortAIResponse"
             @update:permissionMode="setPermissionMode"
             @update:model="setModel"
@@ -127,25 +141,31 @@
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { Getter } from 'vuex-class'
+import fs from 'fs'
+import path from 'path'
+import { app, dialog, getCurrentWindow } from '@electron/remote'
 import { getAgentMessageId } from '@/utils/idGenerator'
 import useServices from '@/database/useServices'
 import AgentHeader from './AgentHeader.vue'
 import AgentSidebar from './AgentSidebar.vue'
 import AgentMessages from './AgentMessages.vue'
 import AgentComposer from './AgentComposer.vue'
-import { AgentAttachmentPart, AgentMessage, AgentMessagePart } from '@/types/agent'
+import { AgentAttachmentPart, AgentContextUsage, AgentMessage, AgentMessagePart } from '@/types/agent'
 import { MQTTXAgent } from '@/utils/ai/agent/MQTTXAgent'
 import {
   compactHistory,
   estimateTokens,
   getContextWindow,
   isContextOverflowError,
+  KEEP_RECENT_TURNS,
   readImageForEstimate,
 } from '@/utils/ai/agent/contextBudget'
 import { loadSystemPrompt } from '@/utils/ai/models'
 import { compactionPartOf, setToolState, toHistoryMessages } from '@/utils/ai/agent/messageParts'
 import { describeAgentError } from '@/utils/ai/agent/errors'
 import { deleteConversationFiles } from '@/utils/ai/agent/files'
+import { conversationToMarkdown, sanitizeExportFilename } from '@/utils/ai/agent/exportMarkdown'
+import { buildFollowUpSuggestions, FollowUpSuggestion } from '@/utils/ai/agent/followUps'
 import { materializeAttachments, OutgoingMessage } from '@/utils/ai/agent/attachments'
 import { ApprovalGate } from '@/utils/ai/agent/approval'
 import type { ApprovalDecision, PermissionMode } from '@/utils/ai/agent/approval'
@@ -182,6 +202,7 @@ import {
 import { trackDrag } from '@/utils/trackDrag'
 
 type Conversation = { id: string; title: string; updateAt: string }
+type MessageQueue = { items: OutgoingMessage[]; paused: boolean }
 
 const CONNECTION_CHANGE_TOOLS = new Set([
   'create_connection',
@@ -238,7 +259,12 @@ export default class AgentPanel extends Vue {
   /** Estimated tokens of the conversation on screen, until one of its replies reports its own count */
   private estimatedTokens = 0
   /** What the last reply reported, per conversation; only in memory, never stored */
-  private usageByConversation: Record<string, number> = {}
+  private usageByConversation: Record<string, AgentContextUsage> = {}
+  /** Unsent files and drafts stay in memory and belong to their original chat. */
+  private drafts = new Map<string, OutgoingMessage>()
+  private queues: Record<string, MessageQueue> = {}
+  /** Whether the user dismissed the contextual follow-up bar for the latest reply */
+  private followUpsDismissed = false
   /** Full records of the connections, for the `@` mention menu and the labels of tool steps */
   private connections: ConnectionModel[] = []
   private permissionMode: PermissionMode = 'ask'
@@ -273,7 +299,7 @@ export default class AgentPanel extends Vue {
 
   /** Tokens in the context of the conversation on screen, for the meter in the composer */
   get contextTokens(): number {
-    return this.reportedUsage ?? this.estimatedTokens
+    return this.reportedUsage?.totalTokens ?? this.estimatedTokens
   }
 
   /** Whether the count is an estimate instead of what a provider reported */
@@ -282,8 +308,24 @@ export default class AgentPanel extends Vue {
   }
 
   /** What the last reply of the conversation on screen reported, when it reported anything */
-  private get reportedUsage(): number | undefined {
+  private get reportedUsage(): AgentContextUsage | undefined {
     return this.conversationId ? this.usageByConversation[this.conversationId] : undefined
+  }
+
+  /** Manual compaction makes sense once there are turns beyond the kept window */
+  get canCompact(): boolean {
+    const userTurns = this.messages.filter((message) => message.role === 'user').length
+    return userTurns > KEEP_RECENT_TURNS || this.hasMore
+  }
+
+  /** Contextual follow-up suggestions based on the latest completed reply */
+  get followUpSuggestions(): FollowUpSuggestion[] {
+    if (this.followUpsDismissed || this.isSending || this.isResponseStream || this.errorMessage) return []
+    return buildFollowUpSuggestions({
+      messages: this.messages,
+      hasConnection: Boolean(this.currentConnectionName),
+      connected: this.currentConnected,
+    })
   }
 
   /** The route is the only source of full screen; the float window is a local flag */
@@ -353,13 +395,14 @@ export default class AgentPanel extends Vue {
   }
 
   private buildDeps(): AgentToolDeps {
+    const conversationId = this.conversationId
     return {
       bridge: connectionBridge,
       services: useServices(),
       store: this.$store as any,
       router: this.$router as any,
       getPermissionMode: () => this.permissionMode,
-      getConversationId: () => this.conversationId ?? '',
+      getConversationId: () => conversationId ?? '',
     }
   }
 
@@ -600,9 +643,9 @@ export default class AgentPanel extends Vue {
     // A reload or a deep link on /agent/<id> asks for one specific conversation
     const requested = this.isFullRoute ? (this.$route.params.conversationId as string | undefined) : undefined
     if (requested && this.conversations.some((c) => c.id === requested)) {
-      this.conversationId = requested
+      this.activateConversation(requested)
     } else if (!this.conversationId || !this.conversations.some((c) => c.id === this.conversationId)) {
-      this.conversationId = this.conversations[0].id
+      this.activateConversation(this.conversations[0].id)
     }
     this.updateRouteConversation()
     await this.loadMessages({ reset: true })
@@ -639,27 +682,39 @@ export default class AgentPanel extends Vue {
     }
   }
 
+  private activateConversation(id: string) {
+    if (this.conversationId === id) return
+    const composer = this.$refs.composer as AgentComposer | undefined
+    if (this.conversationId) {
+      this.stopRun()
+      const draft = composer?.snapshotDraft()
+      if (draft) this.drafts.set(this.conversationId, draft)
+      composer?.restoreDraft(this.drafts.get(id) ?? null)
+      this.drafts.delete(id)
+    }
+    this.conversationId = id
+    this.followUpsDismissed = false
+    this.errorMessage = null
+    this.showHistory = false
+    this.estimatedTokens = 0
+  }
+
   private async newConversation() {
     this.stopRun()
     const { agentConversationService } = useServices()
     const created = (await agentConversationService.create('')) as Conversation
     this.conversations.unshift(created)
-    this.conversationId = created.id
+    this.activateConversation(created.id)
     this.messages = []
     this.page = 1
     this.hasMore = true
-    this.errorMessage = null
-    this.showHistory = false
     void this.refreshContextUsage()
     this.updateRouteConversation()
   }
 
   private async selectConversation(id: string) {
     if (id === this.conversationId) return
-    this.stopRun()
-    this.conversationId = id
-    this.errorMessage = null
-    this.showHistory = false
+    this.activateConversation(id)
     await this.loadMessages({ reset: true })
     this.updateRouteConversation()
   }
@@ -672,6 +727,7 @@ export default class AgentPanel extends Vue {
     } catch {
       return
     }
+    if (this.conversationId === id) this.stopRun()
     const { agentConversationService } = useServices()
     await agentConversationService.delete(id)
     await deleteConversationFiles(id)
@@ -679,10 +735,11 @@ export default class AgentPanel extends Vue {
     if (!this.conversations.length) {
       await this.newConversation()
     } else if (this.conversationId === id) {
-      this.conversationId = this.conversations[0].id
-      await this.loadMessages({ reset: true })
-      this.updateRouteConversation()
+      await this.selectConversation(this.conversations[0].id)
     }
+    this.drafts.delete(id)
+    this.$delete(this.queues, id)
+    this.$delete(this.usageByConversation, id)
   }
 
   private async renameConversation(id: string) {
@@ -710,11 +767,12 @@ export default class AgentPanel extends Vue {
 
   private stopRun() {
     this.abortAIResponse()
-    this.allowedTools.clear()
-    this.isSending = false
-    this.isResponseStream = false
-    this.streamingMessage = null
-    this.emitStatus()
+    this.aiAgent = null
+    this.gate = new ApprovalGate()
+    this.allowedTools = new Set<string>()
+    this.isLoading = false
+    this.compacting = false
+    this.resetResponseState()
   }
 
   private setPermissionMode(mode: PermissionMode) {
@@ -768,32 +826,140 @@ export default class AgentPanel extends Vue {
     this.$message.success(this.$tc('common.copied'))
   }
 
+  get activeQueue(): MessageQueue | undefined {
+    return this.conversationId ? this.queues[this.conversationId] : undefined
+  }
+
+  get queuedMessages(): OutgoingMessage[] {
+    return this.activeQueue?.items ?? []
+  }
+
+  private enqueueMessage(outgoing: OutgoingMessage) {
+    if (!this.conversationId) return
+    if (!this.activeQueue) {
+      this.$set(this.queues, this.conversationId, { items: [], paused: this.startCancelled })
+    }
+    this.queuedMessages.push(outgoing)
+  }
+
+  private pauseQueue() {
+    if (this.activeQueue) this.activeQueue.paused = true
+  }
+
+  private resumeQueue() {
+    if (!this.activeQueue || this.isSending || this.isResponseStream || this.compacting) return
+    this.activeQueue.paused = false
+    void this.sendNextQueued()
+  }
+
+  private removeQueuedMessage(index: number) {
+    this.queuedMessages.splice(index, 1)
+    if (!this.queuedMessages.length) this.clearQueuedMessages()
+  }
+
+  private clearQueuedMessages() {
+    if (this.conversationId) this.$delete(this.queues, this.conversationId)
+  }
+
+  private async sendNextQueued() {
+    const queue = this.activeQueue
+    if (!queue || queue.paused || !queue.items.length) return
+    try {
+      await this.submitMessage(queue.items[0], queue)
+    } catch (error) {
+      queue.paused = true
+      if (this.activeQueue === queue) this.$message.error(describeAgentError(error))
+    }
+  }
+
+  /** Exports the active conversation as a clean Markdown file */
+  private async exportConversation() {
+    if (!this.conversationId) return
+    const { agentMessageService } = useServices()
+    const allMessages = ((await agentMessageService.getAll(this.conversationId)) ?? this.messages) as AgentMessage[]
+    if (!allMessages.length) return
+
+    const markdown = conversationToMarkdown(this.currentTitle, allMessages, {
+      untitled: this.$t('agent.untitled') as string,
+      thinking: this.$t('agent.thought') as string,
+      compacted: this.$t('agent.compacted') as string,
+    })
+    const result = await dialog.showSaveDialog(getCurrentWindow(), {
+      defaultPath: path.join(app.getPath('downloads'), sanitizeExportFilename(this.currentTitle)),
+      filters: [{ name: 'Markdown', extensions: ['md'] }],
+    })
+    if (result.canceled || !result.filePath) return
+    let targetPath = result.filePath
+    if (!targetPath.toLowerCase().endsWith('.md')) targetPath += '.md'
+    try {
+      await fs.promises.writeFile(targetPath, markdown, 'utf8')
+      this.$message.success(this.$tc('agent.exportSuccess'))
+    } catch (error) {
+      this.$message.error(`${this.$tc('agent.exportFailed')}: ${(error as Error).message}`)
+    }
+  }
+
+  /** Lets the user manually compact earlier turns from the context popover */
+  private async compactNow() {
+    const id = this.conversationId
+    if (this.compacting || this.isSending || this.isResponseStream || !id) return
+    if (!(await this.checkAPIKey()) || id !== this.conversationId) return
+    this.initializeAgent()
+    const agent = this.aiAgent
+    this.compacting = true
+    try {
+      await this.historyForModel(true, true)
+    } catch (error) {
+      if (agent === this.aiAgent) this.$message.error(describeAgentError(error))
+    } finally {
+      if (agent === this.aiAgent) this.compacting = false
+    }
+  }
+
   // ---------- messages ----------
 
   public async sendMessage(payload?: string | OutgoingMessage) {
+    await this.submitMessage(payload)
+  }
+
+  private async submitMessage(payload?: string | OutgoingMessage, queue?: MessageQueue) {
+    if (this.isSending || this.isResponseStream || this.compacting) return
     const content = typeof payload === 'string' ? payload : payload?.content ?? ''
     const pending = typeof payload === 'string' ? [] : payload?.attachments ?? []
     const skill = typeof payload === 'string' ? undefined : payload?.skill
     const connections = typeof payload === 'string' ? [] : payload?.connections ?? []
     if (!content && !pending.length && !skill && !connections.length) return
 
-    if (!(await this.checkAPIKey())) return
-
     if (!this.conversationId) {
       await this.loadConversations()
     }
-    if (!this.conversationId) return
-
-    this.errorMessage = null
-    this.overflowRetried = false
-
-    const parts: AgentMessagePart[] = await materializeAttachments(pending, this.conversationId)
-    if (skill) parts.push({ type: 'skill', skill: skill.skill })
-    for (const connection of connections) {
-      parts.push({ type: 'connection', connectionId: connection.id, name: connection.name })
+    const id = this.conversationId
+    if (!id) return
+    this.isSending = true
+    try {
+      if (!(await this.checkAPIKey()) || id !== this.conversationId) {
+        if (queue) queue.paused = true
+        return
+      }
+      const parts: AgentMessagePart[] = await materializeAttachments(pending, id)
+      if (id !== this.conversationId) return
+      if (queue && (queue !== this.activeQueue || queue.paused || queue.items[0] !== payload)) return
+      if (skill) parts.push({ type: 'skill', skill: skill.skill })
+      for (const connection of connections) {
+        parts.push({ type: 'connection', connectionId: connection.id, name: connection.name })
+      }
+      this.errorMessage = null
+      this.followUpsDismissed = false
+      this.overflowRetried = false
+      await this.saveUserMessage(id, content, parts)
+      if (queue && queue.items[0] === payload) {
+        queue.items.shift()
+        if (!queue.items.length && queue === this.queues[id]) this.$delete(this.queues, id)
+      }
+      if (id === this.conversationId) await this.generateAIResponse()
+    } finally {
+      if (id === this.conversationId && !this.isResponseStream) this.isSending = false
     }
-    await this.saveUserMessage(content, parts)
-    await this.generateAIResponse()
   }
 
   private async checkAPIKey(): Promise<boolean> {
@@ -810,19 +976,19 @@ export default class AgentPanel extends Vue {
     return false
   }
 
-  private async saveUserMessage(content: string, parts: AgentMessagePart[] = []): Promise<void> {
+  private async saveUserMessage(conversationId: string, content: string, parts: AgentMessagePart[]): Promise<void> {
     const { agentMessageService, agentConversationService } = useServices()
     const requestMessage: AgentMessage = {
       id: getAgentMessageId(),
       role: 'user',
       content,
       parts: parts.length ? parts : undefined,
-      conversationId: this.conversationId ?? undefined,
+      conversationId,
     }
 
     await agentMessageService.create(requestMessage)
+    if (conversationId !== this.conversationId) return
     this.messages.push(requestMessage)
-    this.currentPublishMsg = ''
 
     // The first user message names the conversation
     const conversation = this.conversations.find((item) => item.id === this.conversationId)
@@ -832,14 +998,15 @@ export default class AgentPanel extends Vue {
       await agentConversationService.rename(conversation.id, title)
       conversation.title = title
     }
-    this.scrollToBottom()
+    if (conversationId === this.conversationId) this.scrollToBottom()
   }
 
   private async generateAIResponse(forceCompact = false): Promise<void> {
     // The names are only needed while rendering tool steps, so this does not block the request
     this.refreshConnections().catch((error) => this.$log.warn(`[Agent] Failed to refresh connection names: ${error}`))
     this.initializeAgent()
-    if (!this.aiAgent) throw new Error('AI Agent not initialized')
+    const agent = this.aiAgent
+    if (!agent) throw new Error('AI Agent not initialized')
 
     this.isSending = true
     this.isResponseStream = true
@@ -856,27 +1023,31 @@ export default class AgentPanel extends Vue {
       this.$log.warn(`[Agent] Failed to read the conversation history, sending the loaded messages: ${error}`)
       history = this.messages
     }
+    if (this.aiAgent !== agent) return
     if (this.startCancelled) {
       this.resetResponseState()
       return
     }
-    this.aiAgent.generateResponse(history)
+    agent.generateResponse(history)
   }
 
   /**
    * The messages to send: the whole conversation, or its newest part after the older turns were
    * compacted into a summary. `forceCompact` is used when the provider already refused the request.
    */
-  private async historyForModel(forceCompact: boolean): Promise<AgentMessage[]> {
+  private async historyForModel(forceCompact: boolean, manual = false): Promise<AgentMessage[]> {
     const agent = this.aiAgent
-    if (!this.conversationId || !agent) return this.messages
+    const conversationId = this.conversationId
+    if (!conversationId || !agent) return this.messages
+    const isCurrent = () => this.aiAgent === agent && this.conversationId === conversationId
     const { agentMessageService } = useServices()
-    const messages = ((await agentMessageService.getAll(this.conversationId)) ?? []) as AgentMessage[]
-    if (!messages.length) return this.messages
+    const messages = ((await agentMessageService.getAll(conversationId)) ?? []) as AgentMessage[]
+    if (!isCurrent()) return []
+    if (!messages.length && !manual) return this.messages
 
     const result = await compactHistory({
       messages,
-      conversationId: this.conversationId,
+      conversationId,
       window: this.contextWindow,
       systemTokens: this.systemTokens,
       force: forceCompact,
@@ -888,13 +1059,15 @@ export default class AgentPanel extends Vue {
           this.$log.warn(`[Agent] Failed to summarize the conversation: ${error}`)
           return null
         } finally {
-          this.compacting = false
+          if (!manual && isCurrent()) this.compacting = false
         }
       },
     })
 
+    if (!isCurrent()) return []
     if (result.marker) {
       await agentMessageService.create(result.marker)
+      if (!isCurrent()) return []
       this.showMarker(result.marker)
       // The history just got shorter, so the last reported size no longer describes it: the fresh
       // estimate comes from the messages at hand instead of another read
@@ -902,7 +1075,10 @@ export default class AgentPanel extends Vue {
       this.estimatedTokens =
         this.systemTokens + estimateTokens(toHistoryMessages(result.messages, readImageForEstimate))
     }
-    if (result.fitted) {
+    if (manual) {
+      if (result.marker) this.$message.success(this.$tc('agent.contextCard.compactedSuccess'))
+      else this.$message.info(this.$tc('agent.contextCard.nothingToCompact'))
+    } else if (result.fitted) {
       this.$log.warn('[Agent] Could not summarize the conversation, sending only the newest messages that fit')
     }
     return result.messages
@@ -916,9 +1092,9 @@ export default class AgentPanel extends Vue {
   }
 
   /** Records what the provider reported for the reply that is running */
-  private setUsage(tokens: number): void {
+  private setUsage(usage: AgentContextUsage): void {
     // The reply keeps its own conversation even when the user looks at another one
-    if (this.runConversationId) this.$set(this.usageByConversation, this.runConversationId, tokens)
+    if (this.runConversationId) this.$set(this.usageByConversation, this.runConversationId, usage)
   }
 
   /**
@@ -950,7 +1126,8 @@ export default class AgentPanel extends Vue {
   }
 
   private initializeAgent(): void {
-    this.aiAgent = new MQTTXAgent({
+    // Late events from a stopped stream must not act on a different conversation.
+    const agent: MQTTXAgent = new MQTTXAgent({
       openAIAPIHost: this.openAIAPIHost,
       openAIAPIKey: this.openAIAPIKey,
       model: this.model,
@@ -961,35 +1138,41 @@ export default class AgentPanel extends Vue {
       maxSteps: this.agentMaxSteps || 50,
       reasoning: this.agentReasoning,
       onStreamStart: () => {
-        this.isSending = false
+        if (agent === this.aiAgent) this.isSending = false
       },
-      onUpdate: (responseMessage) => this.scheduleStreamUpdate(responseMessage),
-      onUsage: (tokens) => this.setUsage(tokens),
+      onUpdate: (responseMessage) => {
+        if (agent === this.aiAgent) this.scheduleStreamUpdate(responseMessage)
+      },
+      onUsage: (usage) => {
+        if (agent === this.aiAgent) this.setUsage(usage)
+      },
       onError: async (error, partialMessage) => {
+        if (agent !== this.aiAgent) return
         // The provider refused the request as too long: compact now and try once more
-        if (!this.overflowRetried && isContextOverflowError(error)) {
+        if (!this.startCancelled && !this.overflowRetried && isContextOverflowError(error)) {
           this.overflowRetried = true
           this.$log.warn(
             `[Agent] The conversation is over the context window, compacting and retrying once: ${describeAgentError(
               error,
             )}`,
           )
-          await this.finishWithMessage(partialMessage)
-          await this.generateAIResponse(true)
+          await this.finishWithMessage(partialMessage, 'retry')
+          if (agent === this.aiAgent && !this.startCancelled) await this.generateAIResponse(true)
           return
         }
         this.errorMessage = describeAgentError(error)
         this.$message.error(`[Agent] API Error: ${this.errorMessage}`)
         this.$log.error(`[Agent] API Error: ${this.errorMessage}`)
-        await this.finishWithMessage(partialMessage)
+        await this.finishWithMessage(partialMessage, 'pause')
       },
       onComplete: async (responseMessage) => {
-        await this.finishWithMessage(responseMessage)
+        if (agent === this.aiAgent) await this.finishWithMessage(responseMessage, 'complete')
       },
       onAbort: async (responseMessage) => {
-        await this.finishWithMessage(responseMessage)
+        if (agent === this.aiAgent) await this.finishWithMessage(responseMessage, 'pause')
       },
     })
+    this.aiAgent = agent
     this.$log.info(`[Agent] AI Agent initialized with Model: "${this.model}" from "${this.openAIAPIHost}"`)
   }
 
@@ -1006,15 +1189,20 @@ export default class AgentPanel extends Vue {
     })
   }
 
-  private async finishWithMessage(responseMessage: AgentMessage): Promise<void> {
-    if (this.updateFrame !== null) {
-      window.cancelAnimationFrame(this.updateFrame)
-      this.updateFrame = null
+  private async finishWithMessage(
+    responseMessage: AgentMessage,
+    outcome: 'complete' | 'pause' | 'retry',
+  ): Promise<void> {
+    const agent = this.aiAgent
+    const reachedLimit = responseMessage.parts?.some((part) => part.type === 'step-limit')
+    if (outcome === 'pause' || reachedLimit) {
+      this.startCancelled = true
+      this.pauseQueue()
     }
+    const targetId = responseMessage.conversationId ?? this.runConversationId ?? this.conversationId
     const hasContent = Boolean(responseMessage.content) || (responseMessage.parts?.length ?? 0) > 0
     if (hasContent) {
       const { agentMessageService, agentConversationService } = useServices()
-      const targetId = responseMessage.conversationId ?? this.runConversationId ?? this.conversationId
       const saved: AgentMessage = {
         ...responseMessage,
         id: getAgentMessageId(),
@@ -1022,19 +1210,25 @@ export default class AgentPanel extends Vue {
       }
       await agentMessageService.create(saved)
       // Only show it if the user is still looking at the conversation it belongs to
-      if (targetId && targetId === this.conversationId) {
+      if (agent === this.aiAgent && targetId && targetId === this.conversationId) {
         this.messages.push(saved)
       }
       if (targetId) await agentConversationService.touch(targetId)
-      this.pendingStreamMessage = null
-      this.streamingMessage = null
     }
-    await this.refreshConnections()
+    if (agent !== this.aiAgent || targetId !== this.conversationId) return
+    this.refreshConnectionsQuietly()
     this.resetResponseState()
     void this.refreshContextUsage()
+
+    if (outcome === 'complete' && !this.startCancelled) await this.sendNextQueued()
   }
 
   private resetResponseState(): void {
+    if (this.updateFrame !== null) window.cancelAnimationFrame(this.updateFrame)
+    this.updateFrame = null
+    this.pendingStreamMessage = null
+    this.streamingMessage = null
+    this.runConversationId = null
     this.isSending = false
     this.isResponseStream = false
     this.emitStatus()
@@ -1046,7 +1240,7 @@ export default class AgentPanel extends Vue {
       const state = decision === 'deny' ? 'denied' : 'running'
       this.streamingMessage = {
         ...this.streamingMessage,
-        parts: setToolState(this.streamingMessage.parts || [], toolCallId, state),
+        parts: setToolState(this.streamingMessage.parts || [], toolCallId, state, decision),
       }
     }
     this.emitStatus()
@@ -1097,7 +1291,8 @@ export default class AgentPanel extends Vue {
   }
 
   private async loadMessages({ reset }: { reset?: boolean } = {}) {
-    if (!this.conversationId) return
+    const id = this.conversationId
+    if (!id) return
     if (reset === true) {
       this.messages = []
       this.page = 1
@@ -1105,13 +1300,14 @@ export default class AgentPanel extends Vue {
     this.isLoading = true
     const { agentMessageService } = useServices()
     try {
-      const { messages: newMessages, hasMore } = await agentMessageService.get(this.conversationId, this.page)
+      const { messages: newMessages, hasMore } = await agentMessageService.get(id, this.page)
+      if (id !== this.conversationId) return
       this.hasMore = hasMore
       this.messages = this.removeDuplicates([...(newMessages as AgentMessage[]), ...this.messages])
       if (this.messages.length) this.$nextTick(() => this.scrollToBottom('auto'))
       if (reset === true) void this.refreshContextUsage()
     } finally {
-      this.isLoading = false
+      if (id === this.conversationId) this.isLoading = false
     }
   }
 
@@ -1136,6 +1332,7 @@ export default class AgentPanel extends Vue {
   }
 
   private abortAIResponse(): void {
+    this.pauseQueue()
     this.startCancelled = true
     this.aiAgent?.abort()
     this.gate.denyAll()
@@ -1211,6 +1408,7 @@ export default class AgentPanel extends Vue {
   }
 
   beforeDestroy() {
+    this.stopRun()
     document.removeEventListener('keydown', this.onGlobalKeydown)
     window.removeEventListener('resize', this.onWindowResize)
     this.stopDragging?.()

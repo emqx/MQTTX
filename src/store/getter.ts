@@ -22,7 +22,6 @@ const getters = {
   openAIAPIHost: (state: State) => state.app.openAIAPIHost,
   openAIAPIKey: (state: State) => state.app.openAIAPIKey,
   model: (state: State) => state.app.model,
-  isPrismButtonAdded: (state: State) => state.app.isPrismButtonAdded,
   logLevel: (state: State) => state.app.logLevel,
   showConnectionList: (state: State) => state.app.showConnectionList,
   connectDatabaseFailMessage: (state: State) => state.app.connectDatabaseFailMessage,

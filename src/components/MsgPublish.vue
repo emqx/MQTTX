@@ -319,7 +319,7 @@
 
 <script lang="ts">
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
-import { ipcRenderer, IpcRendererEvent } from 'electron'
+import { ipcRenderer } from 'electron'
 import { Getter } from 'vuex-class'
 import ClickOutside from 'vue-click-outside'
 import type Editor from '@/components/Editor.vue'
@@ -882,19 +882,12 @@ export default class MsgPublish extends Vue {
 
   private mounted() {
     window.addEventListener('beforeunload', this.saveMsgRecord)
-    ipcRenderer.on('insertCodeToEditor', (event: IpcRendererEvent, code: string) => {
-      if (code) {
-        this.msgRecord.payload = code
-        this.$emit('onInsertedCode')
-      }
-    })
   }
 
   private beforeDestroy() {
     this.saveMsgRecord()
     window.removeEventListener('beforeunload', this.saveMsgRecord)
     ipcRenderer.removeAllListeners('sendPayload')
-    ipcRenderer.removeAllListeners('insertCodeToEditor')
   }
 }
 </script>

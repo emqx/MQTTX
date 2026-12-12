@@ -120,7 +120,6 @@ declare global {
     openAIAPIHost: string
     openAIAPIKey: string
     model: AIModel
-    isPrismButtonAdded: boolean
     logLevel: LogLevel
     showConnectionList: boolean
     connectDatabaseFailMessage: string

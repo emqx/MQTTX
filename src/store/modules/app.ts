@@ -34,7 +34,6 @@ const TOGGLE_JSON_HIGHLIGHT = 'TOGGLE_JSON_HIGHLIGHT'
 const SET_OPEN_AI_HOST = 'SET_OPEN_AI_HOST'
 const SET_OPEN_AI_API_KEY = 'SET_OPEN_AI_API_KEY'
 const SET_MODEL = 'SET_MODEL'
-const SET_INSERT_BUTTON_ADDED = 'SET_INSERT_BUTTON_ADDED'
 const TOGGLE_ENABLE_AGENT = 'TOGGLE_ENABLE_AGENT'
 const SET_LOG_LEVEL = 'SET_LOG_LEVEL'
 const TOGGLE_SHOW_CONNECTION_LIST = 'TOGGLE_SHOW_CONNECTION_LIST'
@@ -90,7 +89,6 @@ const app = {
     openAIAPIHost: initialSettings.openAIAPIHost || 'https://api.openai.com/v1',
     openAIAPIKey: initialSettings.openAIAPIKey || '',
     model: initialSettings.model || 'gpt-4o',
-    isPrismButtonAdded: false,
     logLevel: initialSettings.logLevel || 'info',
     showConnectionList: getShowConnectionList(),
     connectDatabaseFailMessage: initialSettings.connectDatabaseFailMessage || '',
@@ -208,9 +206,6 @@ const app = {
     },
     [SET_MODEL](state: App, model: App['model']) {
       state.model = model
-    },
-    [SET_INSERT_BUTTON_ADDED](state: App, isPrismButtonAdded: boolean) {
-      state.isPrismButtonAdded = isPrismButtonAdded
     },
     [TOGGLE_ENABLE_AGENT](state: App, enableAgent: boolean) {
       state.enableAgent = enableAgent
@@ -364,9 +359,6 @@ const app = {
       commit(SET_MODEL, payload.model)
       settingData.model = payload.model
       await settingService.update(payload)
-    },
-    SET_INSERT_BUTTON_ADDED({ commit }: any, payload: App) {
-      commit(SET_INSERT_BUTTON_ADDED, payload.isPrismButtonAdded)
     },
     async SET_LOG_LEVEL({ commit }: any, payload: App) {
       const { settingService } = useServices()
