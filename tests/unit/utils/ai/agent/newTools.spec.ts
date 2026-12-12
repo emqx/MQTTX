@@ -766,6 +766,28 @@ describe('agent tools — settings', () => {
 })
 
 describe('agent tools — logs', () => {
+  it('omits authentication packet bodies from legacy debug logs', () => {
+    for (const cmd of ['connect', 'auth', 'connack']) {
+      const packet = { cmd, username: 'private', properties: { authenticationData: Buffer.from('test') } }
+      const line = redactLogLine(`[DEBUG] Sent packet: ${JSON.stringify(packet)}`)
+      expect(line).to.equal(`[DEBUG] ${cmd.toUpperCase()} [redacted]`)
+    }
+    const publish = '[DEBUG] Received packet: {"cmd":"publish","topic":"test"}'
+    expect(redactLogLine(publish)).to.equal(publish)
+  })
+
+  it('redacts escaped credentials, TLS paths and serialized authentication data', () => {
+    const entry = JSON.stringify({
+      username: 'private',
+      password: 'private",value',
+      ca: '/local/ca',
+      key: '/local/key',
+    })
+    expect(JSON.parse(redactLogLine(entry))).to.deep.equal({ username: '***', password: '***', ca: '***', key: '***' })
+    expect(redactLogLine("ENOENT: no such file, open '/local/key'")).to.equal('ENOENT: no such file, open ***')
+    expect(redactLogLine('authenticationData: {"type":"Buffer","data":[1,2]}')).to.equal('authenticationData: ***')
+  })
+
   it('should redact secret values', () => {
     expect(redactLogLine('password=secret123 user=bob')).to.equal('password=***')
     expect(redactLogLine('{"password":"secret","topic":"a"}')).to.equal('{"password":"***","topic":"a"}')

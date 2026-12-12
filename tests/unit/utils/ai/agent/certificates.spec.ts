@@ -11,22 +11,28 @@ const keyPath = path.join(fixtures, 'test-key.pem')
 const otherKeyPath = path.join(fixtures, 'other-key.pem')
 
 const inspect = (input: { path: string; keyPath?: string }): Promise<any> =>
-  createCertificateTools().inspect_certificate.execute!(input as any, {} as any) as Promise<any>
+  createCertificateTools(async (kind) => (kind === 'key' ? input.keyPath : input.path)).inspect_certificate.execute!(
+    { checkKey: !!input.keyPath },
+    {} as any,
+  ) as Promise<any>
 
 describe('inspect_certificate', () => {
-  it('should return the metadata of the certificate', async () => {
+  it('returns validity checks without file paths or certificate identities', async () => {
     const result = await inspect({ path: certPath })
 
     expect(result.certificates).to.have.length(1)
     const certificate = result.certificates[0]
-    expect(certificate.subject).to.contain('mqttx-agent-test')
-    expect(certificate.issuer).to.contain('mqttx-agent-test')
-    expect(certificate.subjectAltName).to.contain('mqttx-agent-test.local')
+    expect(certificate).to.have.keys('validFrom', 'validTo', 'expired', 'daysLeft', 'isCA')
+    expect(JSON.stringify(result)).not.to.contain(certPath)
     expect(certificate.expired).to.equal(false)
     expect(certificate.daysLeft).to.be.greaterThan(0)
     expect(certificate.isCA).to.equal(true)
-    expect(certificate.fingerprint256).to.match(/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/)
-    expect(certificate.serialNumber).to.be.a('string')
+  })
+
+  it('does not accept model-selected paths and stops when the local picker is cancelled', async () => {
+    const tool = createCertificateTools(async () => undefined).inspect_certificate
+    expect((tool.inputSchema as any).safeParse({ path: certPath, keyPath }).success).to.equal(false)
+    expect(await tool.execute!({ checkKey: true }, {} as any)).to.deep.equal({ denied: true })
   })
 
   it('should parse every certificate of a PEM bundle', async () => {
@@ -43,12 +49,12 @@ describe('inspect_certificate', () => {
 
   it('should report a matching private key', async () => {
     const result = await inspect({ path: certPath, keyPath })
-    expect(result.key).to.include({ keyType: 'rsa', matchesCertificate: true })
+    expect(result.key).to.deep.equal({ matchesCertificate: true })
   })
 
   it('should report a key that does not match', async () => {
     const result = await inspect({ path: certPath, keyPath: otherKeyPath })
-    expect(result.key).to.include({ keyType: 'rsa', matchesCertificate: false })
+    expect(result.key).to.deep.equal({ matchesCertificate: false })
   })
 
   it('should report an encrypted key without asking for a password', async () => {
@@ -83,7 +89,7 @@ describe('inspect_certificate', () => {
     } catch (caught) {
       error = caught as Error
     }
-    expect(error?.message).to.contain('absolute path')
+    expect(error?.message).to.equal('Could not read the selected file.')
   })
 
   it('should reject a missing file', async () => {
@@ -93,7 +99,7 @@ describe('inspect_certificate', () => {
     } catch (caught) {
       error = caught as Error
     }
-    expect(error?.message).to.contain('not found')
+    expect(error?.message).to.equal('Could not read the selected file.')
   })
 })
 

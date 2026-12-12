@@ -404,7 +404,7 @@ import type { BatchStorageMode } from '@/utils/data'
 import MessageList from '@/components/MessageList.vue'
 import MsgPublish from '@/components/MsgPublish.vue'
 import SubscriptionsList from '@/components/SubscriptionsList.vue'
-import { connectionBridge, ConnectionView } from '@/utils/ai/agent/connectionBridge'
+import { connectionBridge, connectionErrorSummary, ConnectionView } from '@/utils/ai/agent/connectionBridge'
 import ResizeHeight from '@/components/ResizeHeight.vue'
 import ConnectionInfo from './ConnectionInfo.vue'
 import ResponseInformation from './ResponseInformation.vue'
@@ -442,6 +442,12 @@ import {
   MESSAGES_BUFFER_TIME,
   mqttVersionDict,
 } from '@/utils/constant'
+
+/** Keep handshake diagnostics without logging credentials, authentication data or the will payload. */
+const packetForLog = (packet: Packet) =>
+  ['connect', 'connack', 'auth', 'disconnect'].includes(packet.cmd)
+    ? _.pick(packet, ['cmd', 'protocolVersion', 'clean', 'keepalive', 'sessionPresent', 'returnCode', 'reasonCode'])
+    : packet
 
 type CommandType =
   | 'searchContent'
@@ -753,7 +759,7 @@ export default class ConnectionsDetail extends Vue {
     // new client
     try {
       const { id, name, host, protocol, port, path, clientId, mqttVersion } = this.record
-      const { curConnectClient, connectUrl } = await createClient(this.record)
+      const { curConnectClient } = await createClient(this.record)
       this.client = curConnectClient
       if (id) {
         for (const event of ['connect', 'close', 'offline', 'reconnect'] as const) {
@@ -785,12 +791,11 @@ export default class ConnectionsDetail extends Vue {
         wss: 'MQTT/WSS connection',
       }
       const curOptionsProtocol: Protocol = (curConnectClient as MqttClient).options.protocol as Protocol
-      let connectLog = `Client ${this.record.name} connected using ${protocolLogMap[curOptionsProtocol]} at ${connectUrl}`
-      this.$log.info(connectLog)
+      this.$log.info(`Client ${name} connected using ${protocolLogMap[curOptionsProtocol]} at ${host}:${port}`)
     } catch (error) {
       const err = error as Error
       this.connectLoading = false
-      this.notifyMsgWithAgent(err.toString())
+      this.notifyMsgWithAgent(err.toString(), { prompt: connectionErrorSummary(err) })
     }
   }
 
@@ -1206,8 +1211,11 @@ export default class ConnectionsDetail extends Vue {
   }
 
   private handleSubTopicError(errMsg: string, info?: string) {
-    this.notifyMsgWithAgent(errMsg, info, () => {
-      this.subListRef.showDialog = false
+    this.notifyMsgWithAgent(errMsg, {
+      prompt: info ? `${info}\n${errMsg}` : errMsg,
+      callback: () => {
+        this.subListRef.showDialog = false
+      },
     })
   }
 
@@ -1305,14 +1313,11 @@ export default class ConnectionsDetail extends Vue {
 
   // Error callback
   private onError(error: Error) {
-    let msgTitle = this.$tc('connections.connectFailed')
-    if (error) {
-      msgTitle = error.toString()
-    }
+    const summary = connectionErrorSummary(error)
     this.forceCloseTheConnection()
-    this.notifyMsgWithAgent(msgTitle)
+    this.notifyMsgWithAgent(error?.toString() || this.$tc('connections.connectFailed'), { prompt: summary })
     this.$log.error(
-      `Connection for ${this.record.name}@${this.record.host} failed, MQTT.js onError trigger, Error: ${error.stack}`,
+      `Connection for ${this.record.name}@${this.record.host} failed, MQTT.js onError trigger, Error: ${summary}`,
     )
     this.$emit('reload')
   }
@@ -1360,12 +1365,7 @@ export default class ConnectionsDetail extends Vue {
   private onDisconnect(packet: IDisconnectPacket) {
     const reasonCode = packet.reasonCode!
     const reason = reasonCode === 0 ? 'Normal disconnection' : getErrorReason('5.0', reasonCode)
-    this.notifyMsgWithAgent(
-      this.$t('connections.onDisconnect', { reason, reasonCode }) as string,
-      JSON.stringify(packet),
-      () => {},
-      'warning',
-    )
+    this.notifyMsgWithAgent(this.$t('connections.onDisconnect', { reason, reasonCode }) as string, { type: 'warning' })
     const logMessage = 'Received disconnect packet from Broker. MQTT.js onDisconnect trigger'
     this.$log.warn(logMessage)
   }
@@ -1384,7 +1384,7 @@ export default class ConnectionsDetail extends Vue {
    */
   private onPacketSent(packet: Packet, name: string) {
     if ((this.$log as Logger).isDebugEnabled()) {
-      this.$log.debug(`[${name}] Sent packet: ${JSON.stringify(packet)}`)
+      this.$log.debug(`[${name}] Sent packet: ${JSON.stringify(packetForLog(packet))}`)
     }
   }
 
@@ -1424,7 +1424,7 @@ export default class ConnectionsDetail extends Vue {
       path,
     })
     if ((this.$log as Logger).isDebugEnabled()) {
-      this.$log.debug(`[${name}] Received packet: ${JSON.stringify(packet)}`)
+      this.$log.debug(`[${name}] Received packet: ${JSON.stringify(packetForLog(packet))}`)
     }
   }
 
@@ -2321,20 +2321,12 @@ export default class ConnectionsDetail extends Vue {
     })
   }
 
-  /**
-   * Notifies the user with a message and provides an option to ask Agent for assistance.
-   *
-   * @param {string} msgTitle - The title of the message.
-   * @param {string} promptInfo - Additional information to prompt the user.
-   * @param {function} callback - The callback function to be executed after asking Agent.
-   * @param {string} type - The type of the message ('error' or 'warning') defualt error.
-   */
+  /** Use a separate prompt when the local notification contains private diagnostic details. */
   private notifyMsgWithAgent(
     msgTitle: string,
-    promptInfo?: string,
-    callback?: () => void,
-    type: 'error' | 'warning' = 'error',
+    options: { prompt?: string; callback?: () => void; type?: 'error' | 'warning' } = {},
   ) {
+    const { prompt = msgTitle, callback, type = 'error' } = options
     const askAgentButton = `
       <button id="notify-agent-button">Ask Agent</button>
     `
@@ -2352,8 +2344,7 @@ export default class ConnectionsDetail extends Vue {
       const button = document.getElementById('notify-agent-button')
       if (button) {
         button.addEventListener('click', () => {
-          const sendMsg = promptInfo ? `${promptInfo}\n${msgTitle}` : msgTitle
-          this.askAgent(`${this.$tc('agent.promptError')}\n\`\`\`${sendMsg}\`\`\``)
+          this.askAgent(`${this.$tc('agent.promptError')}\n\`\`\`${prompt}\`\`\``)
           notify.close()
           callback?.()
         })

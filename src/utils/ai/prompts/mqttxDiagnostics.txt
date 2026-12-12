@@ -5,8 +5,8 @@ Work through the steps below in order and stop as soon as you have the root caus
 ## 1. Collect the facts
 
 - `get_app_context` for the current page, connection and applied script.
-- `get_connection` for host, port, protocol, path, MQTT version, clientId, TLS and certificate type, keepalive, clean session, credentials presence (the password is masked) and the saved subscriptions.
-- Reproduce once with `connect` (or subscribe/publish) so you have the real error text instead of a guess. Keep the exact message, code and reason code.
+- `get_connection` for host, port, protocol, path, MQTT version, clientId, TLS, keepalive, clean session, credentials presence (`hasCredentials`) and the saved subscriptions.
+- Reproduce once with `connect` (or subscribe/publish) and use the available error and reason codes. Keep private error details on the device.
 
 ## 2. Classify the failure from the error
 
@@ -16,10 +16,9 @@ Work through the steps below in order and stop as soon as you have the root caus
 - Check the host resolves and the broker listener is reachable from this machine (a Docker `localhost` is inside the container).
 
 **TLS and certificates**
-- Signals: `self signed certificate`, `UNABLE_TO_VERIFY_LEAF_SIGNATURE`, `unable to verify the first certificate`, `Hostname/IP does not match certificate's altnames`, `certificate has expired`.
-- Inspect the certificate with `inspect_certificate`: validity dates, SAN (hostnames), issuer, and whether a client key matches the certificate.
-- `certType: "server"` trusts the system CA; `certType: "self"` uses the `ca`/`cert`/`key` files. Provide both `cert` and `key` together.
-- Also consider SNI (the hostname must match the certificate) and ALPN (`ALPNProtocols`, for example `mqtt`). Do not weaken verification (`rejectUnauthorized: false`) to make it pass; fix the certificate instead.
+- Look for TLS errors such as `UNABLE_TO_VERIFY_LEAF_SIGNATURE`, `ERR_TLS_CERT_ALTNAME_INVALID` or `CERT_HAS_EXPIRED`.
+- For certificate diagnostics, use `inspect_certificate` for validity dates and CA status, with `checkKey: true` to check a client key. The user picks files locally.
+- Consider SNI and ALPN. Keep server verification enabled and fix the certificate or hostname.
 
 **CONNACK refused**
 - MQTT 5 reason codes: `0x84` unsupported protocol version, `0x85` clientId not valid, `0x86` bad user name or password, `0x87` not authorized, `0x8C` bad authentication method, `0x9C`/`0x9D` use another server / server moved.
@@ -49,13 +48,13 @@ Work through the steps below in order and stop as soon as you have the root caus
 
 - Raise the log level with `update_settings({ logLevel: 'debug' })` (this needs the user's approval).
 - Reproduce with `connect`, then subscribe or publish.
-- At debug level the desktop logs every packet as JSON: `Sent packet: {...}` and `Received packet ...`. Read them with `read_logs({ level: 'debug' })` and interpret the CONNECT, CONNACK, SUBACK, PUBLISH and DISCONNECT packets (flags, reason codes, properties).
+- Use `read_logs({ level: 'debug' })` to check packet types and reason codes. Authentication packets are redacted.
 - **Restore the previous log level** with `update_settings` when the diagnosis is done.
 
 ## 5. Conclude
 
 - State the root cause, the evidence (which log line, which reason code, which certificate field) and the concrete fix.
-- When it is a connection setting, offer to fix it with `update_connection` (for example protocol/port, TLS files, `certType`, `rejectUnauthorized`, `mqttVersion`, clientId).
+- Offer `update_connection` for connection settings. Set `changes.requestCredentials: true` for the user to edit credentials or TLS in the private form.
 - To cross-check outside MQTTX, load the MQTTX CLI skill with `use_skill('mqttx_cli', reference: 'troubleshooting')` and give the user an equivalent command to run on another machine.
 
 Rules: never print passwords, private key contents or tokens; the log tools already redact secrets. Distinguish "connected", "subscription accepted", "published" and "message observed" — they are four different facts.

@@ -3,7 +3,6 @@ import path from 'path'
 import { AgentAttachmentKind, AgentAttachmentPart } from '@/types/agent'
 import { assertConversationId, getAgentFilesRoot, randomId, writeFileAtomic } from './files'
 
-export const ATTACHMENT_HEAD_BYTES = 4 * 1024
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 export const MAX_IMAGES = 4
 export const MAX_TEXT_BYTES = 256 * 1024
@@ -27,8 +26,6 @@ export interface PendingAttachment {
   mediaType?: string
   /** Present for images and text files; read at send time */
   file?: Blob
-  /** Absolute path of a certificate or key (never copied, never read) */
-  path?: string
 }
 
 export interface OutgoingMessage {
@@ -49,6 +46,8 @@ export const extensionOf = (name: string): string => {
 
 export const imageMediaType = (name: string): string => IMAGE_EXTENSIONS[extensionOf(name)] ?? 'image/png'
 
+export const containsPem = (text: string): boolean => /-----BEGIN [A-Z0-9 -]+-----/.test(text)
+
 /**
  * Classifies an attachment from its name and its first bytes.
  * Images are known by extension, credentials by extension or a `-----BEGIN ` header, everything else
@@ -56,10 +55,8 @@ export const imageMediaType = (name: string): string => IMAGE_EXTENSIONS[extensi
  */
 export const classifyAttachment = (name: string, head: Buffer): AgentAttachmentKind | null => {
   const ext = extensionOf(name)
-  if (IMAGE_EXTENSIONS[ext]) return 'image'
-
   const text = head.toString('utf8')
-  if (CREDENTIAL_EXTENSIONS.includes(ext) || text.includes('-----BEGIN ')) {
+  if (CREDENTIAL_EXTENSIONS.includes(ext) || containsPem(text)) {
     if (ext === 'p12' || ext === 'pfx') return 'bundle'
     if (text.includes('BEGIN CERTIFICATE') || ['crt', 'cer', 'der'].includes(ext)) return 'certificate'
     if (text.includes('PRIVATE KEY') || ext === 'key') return 'private-key'
@@ -67,6 +64,7 @@ export const classifyAttachment = (name: string, head: Buffer): AgentAttachmentK
     return 'certificate'
   }
 
+  if (IMAGE_EXTENSIONS[ext]) return 'image'
   if (head.includes(0)) return null
   try {
     new TextDecoder('utf-8', { fatal: true }).decode(head)
@@ -131,16 +129,9 @@ export const materializeAttachments = async (
       })
     } else if (attachment.kind === 'text') {
       const raw = attachment.file ? await attachment.file.text() : ''
+      if (containsPem(raw)) continue
       const { text, truncated } = truncateText(raw)
       parts.push({ type: 'attachment', kind: 'text', name: attachment.name, size: attachment.size, text, truncated })
-    } else {
-      parts.push({
-        type: 'attachment',
-        kind: attachment.kind,
-        name: attachment.name,
-        size: attachment.size,
-        path: attachment.path,
-      })
     }
   }
   return parts

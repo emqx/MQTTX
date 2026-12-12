@@ -129,6 +129,17 @@ describe('messageParts', () => {
       expect(JSON.stringify((parts[0] as { input: unknown }).input)).to.not.contain('print(1)')
     })
 
+    it('omits private fields from connection steps before storage', () => {
+      const parts = applyStreamPart([], {
+        type: 'tool-call',
+        toolCallId: 'c1',
+        toolName: 'update_connection',
+        input: { connectionId: 'c', changes: { username: 'private', key: '/local/key', requestCredentials: true } },
+        dynamic: true,
+      })
+      expect((parts[0] as any).input).to.deep.equal({ connectionId: 'c', changes: { requestCredentials: true } })
+    })
+
     it('should keep the full input of other tools', () => {
       const parts = applyStreamPart([], {
         type: 'tool-call',
@@ -380,6 +391,55 @@ describe('messageParts', () => {
       })
     })
 
+    it('removes private fields and paths when replaying legacy tools', () => {
+      const parts: AgentMessagePart[] = [
+        {
+          type: 'tool',
+          toolCallId: 'c1',
+          toolName: 'create_connection',
+          input: { host: 'example.com', password: 'private', ALPNProtocols: ['private'], ca: '/private/ca' },
+          state: 'done',
+          output: { connectionId: 'c' },
+        },
+        {
+          type: 'tool',
+          toolCallId: 'c2',
+          toolName: 'get_connection',
+          input: { connectionId: 'c' },
+          state: 'done',
+          output: {
+            path: '/mqtt?token=private',
+            username: 'private',
+            cert: '/private/cert',
+            key: '/private/key',
+            hasCredentials: true,
+          },
+        },
+        {
+          type: 'tool',
+          toolCallId: 'c3',
+          toolName: 'inspect_certificate',
+          input: { path: '/private/cert', keyPath: '/private/key' },
+          state: 'done',
+          output: { certificates: [{ subject: 'private', daysLeft: 5 }], key: { matchesCertificate: true } },
+        },
+        {
+          type: 'tool',
+          toolCallId: 'c4',
+          toolName: 'read_logs',
+          input: {},
+          state: 'done',
+          output: { lines: ['[INFO] username=private'] },
+        },
+      ]
+      const history = JSON.stringify(toHistoryMessages([{ id: '1', role: 'assistant', content: '', parts }]))
+      expect(history).not.to.contain('private')
+      expect(history).to.contain('example.com')
+      expect(history).to.contain('hasCredentials')
+      expect(history).to.contain('matchesCertificate')
+      expect(history).to.contain('daysLeft')
+    })
+
     it('should build multimodal content for a user message with attachments', () => {
       const messages = toModelMessages(
         [
@@ -409,11 +469,9 @@ describe('messageParts', () => {
       expect(content[0]).to.deep.equal({ type: 'text', text: 'connect with these' })
       expect(content[1].text).to.include('File: notes.txt')
       expect(content[1].text).to.include('hello')
-      expect(content[2].text).to.include('ca.crt (certificate): /abs/ca.crt')
-      expect(content[2].text).to.include('client.key (private-key): /abs/client.key')
-      expect(content[3]).to.include({ type: 'image', mediaType: 'image/png' })
-      expect(Buffer.from(content[3].image).toString()).to.equal('image-bytes')
-      expect(JSON.stringify(content)).to.not.contain('PRIVATE KEY')
+      expect(content[2]).to.include({ type: 'image', mediaType: 'image/png' })
+      expect(Buffer.from(content[2].image).toString()).to.equal('image-bytes')
+      expect(JSON.stringify(content)).not.to.match(/ca\.crt|client\.key|\/abs\//)
     })
 
     it('should replace an image that is no longer on disk', () => {

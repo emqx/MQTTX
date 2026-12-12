@@ -9,22 +9,27 @@ type LogLevelName = keyof typeof LEVELS
 const MAX_LINES = 500
 
 /**
- * The value after a secret key: "password": "x y", token=x.
- * A quoted value runs to its closing quote; an unquoted one to the next `,;}]` or the end of the line.
+ * Keep quoted values together, including escaped quotes. A structured value may be
+ * a serialized Buffer, so remove everything after its opening brace or bracket.
  */
 const SECRET_VALUE =
-  /((?:password|passwd|token|secret|api[_-]?key)["']?\s*[:=]\s*)(?:(["'])[^\r\n]*?\2|[^,;}\]\r\n]+)/gi
+  /((?:password|passwd|token|secret|api[_-]?key|username|authenticationData|\b(?:ca|cert|key|keyPath|certPath))["']?\s*[:=]\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[\[{].*|[^,;}\]\r\n]+)/gi
 
 /** Authorization carries a scheme and a token, so everything after it is redacted */
 const AUTH_VALUE = /(authorization["']?\s*[:=]\s*)([^\r\n]*)/gi
 
-/** Replaces the value that follows a secret key with *** */
-export const redactLogLine = (line: string): string =>
-  line
+export const redactLogLine = (line: string): string => {
+  // Also protect logs written by earlier releases, including partially redacted packets.
+  const packet = line.match(/\b(?:Sent|Received) packet: \{.*?"cmd"\s*:\s*"(connect|connack|auth)"/i)
+  if (packet) return `${line.slice(0, packet.index)}${packet[1].toUpperCase()} [redacted]`
+  return line
+    .replace(/(\b(?:open|stat|access) )(['"]).*?\2/g, '$1***')
     .replace(AUTH_VALUE, (_match, prefix: string) => `${prefix}***`)
-    .replace(SECRET_VALUE, (_m, prefix: string, quote?: string) =>
-      quote ? `${prefix}${quote}***${quote}` : `${prefix}***`,
-    )
+    .replace(SECRET_VALUE, (_m, prefix: string, value: string) => {
+      const quote = /^['"]/.test(value) ? value[0] : ''
+      return `${prefix}${quote}***${quote}`
+    })
+}
 
 const lineLevel = (line: string): LogLevelName | null => {
   const match = line.match(/\[(DEBUG|INFO|WARN|ERROR)\]/i)
@@ -40,7 +45,7 @@ export const createLogTools = (): ToolSet => ({
     title: 'Read logs',
     description:
       'Read the last lines of the MQTTX log file (newest last). Useful to diagnose connection failures, disconnects or message delivery problems. ' +
-      'Values after password, token, secret, apiKey and Authorization are replaced with ***.',
+      'Credentials and authentication packets are redacted.',
     inputSchema: z.object({
       lines: z.number().int().min(1).max(MAX_LINES).optional().describe('How many lines from the end, default 100'),
       level: z.enum(['debug', 'info', 'warn', 'error']).optional().describe('Only this level and above'),

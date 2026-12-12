@@ -117,11 +117,12 @@ describe('ConnectionBridge', () => {
       expect(client.connected).to.equal(true)
     })
 
-    it('should reject when the client emits an error', async () => {
+    it('only forwards the diagnostic code when the client emits a TLS error', async () => {
       const client = createClient()
+      const failure = Object.assign(new Error('local cert /private/client.pem'), { code: 'CERT_HAS_EXPIRED' })
       const view = createView('c1', client, {
         connect: async () => {
-          setTimeout(() => client.emit('error', new Error('ECONNREFUSED')), 5)
+          setTimeout(() => client.emit('error', failure), 5)
         },
       })
 
@@ -131,7 +132,23 @@ describe('ConnectionBridge', () => {
       } catch (caught) {
         error = caught as Error
       }
-      expect(error?.message).to.equal('ECONNREFUSED')
+      expect(error?.message).to.equal('CERT_HAS_EXPIRED')
+    })
+
+    it('keeps known network and MQTT codes but drops arbitrary connection errors', async () => {
+      for (const [failure, summary] of [
+        [new Error('ECONNREFUSED'), 'ECONNREFUSED'],
+        [Object.assign(new Error('broker details'), { code: 134 }), 'MQTT reason code 134'],
+        [Object.assign(new Error('/private/key.pem'), { code: 'local details' }), 'Connection failed'],
+      ]) {
+        const view = createView('c1', createClient(), {
+          connect: async () => {
+            throw failure
+          },
+        })
+        const message = await bridge.connect(view).catch((error: Error) => error.message)
+        expect(message).to.equal(summary)
+      }
     })
 
     it('should cancel the connect attempt on timeout', async () => {
