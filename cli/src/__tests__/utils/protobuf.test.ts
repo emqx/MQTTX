@@ -1,7 +1,7 @@
 import { serializeProtobufToBuffer, deserializeBufferToProtobuf } from '../../utils/protobuf'
 import { expect, describe, it, beforeEach } from '@jest/globals'
 import logWrapper from '../../utils/logWrapper'
-import * as protobuf from 'protobufjs'
+import protobuf from 'protobufjs'
 import * as path from 'path'
 import { jest } from '@jest/globals'
 
@@ -36,6 +36,27 @@ const jsonMessage = '{"deviceId":"123456", "sensorType": "Temperature", "value":
 const message = JSON.parse(jsonMessage)
 
 describe('protobuf', () => {
+  it('loads each path once across encode and decode', () => {
+    const first = protobuf.parse('message A { optional string value = 1; } message B {}').root
+    const second = protobuf.parse('message A { optional int32 value = 1; }').root
+    const load = jest.spyOn(protobuf, 'loadSync').mockReturnValueOnce(first).mockReturnValueOnce(second)
+    try {
+      for (let i = 0; i < 2; i++) {
+        for (const [path, name, json] of [
+          ['first.proto', 'A', '{"value":"one"}'],
+          ['first.proto', 'B', '{}'],
+          ['second.proto', 'A', '{"value":2}'],
+        ]) {
+          const buffer = serializeProtobufToBuffer(json, path, name)
+          expect(deserializeBufferToProtobuf(buffer, path, name, undefined)).toBe(json)
+        }
+      }
+      expect(load.mock.calls).toEqual([['first.proto'], ['second.proto']])
+    } finally {
+      load.mockRestore()
+    }
+  })
+
   describe('serializeProtobufToBuffer', () => {
     it('should serialize JSON message with a protobuf schema correctly', () => {
       const resultBuffer = serializeProtobufToBuffer(jsonMessage, mockProtoPath, 'SensorData')
@@ -81,11 +102,20 @@ describe('protobuf', () => {
       })
     })
 
-    it('should throw an error if protobuf schema file is not found', () => {
+    it('reports a missing schema and retries the same path on the next call', () => {
       const nonExistentPath = 'non/existent/path.proto'
       expect(() => serializeProtobufToBuffer(jsonMessage, nonExistentPath, 'SensorData')).toThrow()
       expect(logWrapper.fail).toHaveBeenCalledWith(expect.stringMatching(/Message serialization error:*/))
       expect(mockExit).toHaveBeenCalledWith(1)
+
+      const load = jest.spyOn(protobuf, 'loadSync').mockReturnValueOnce(protobuf.parse(protoSchema).root)
+      try {
+        const json = '{"deviceId":"recovered"}'
+        const buffer = serializeProtobufToBuffer(json, nonExistentPath, 'SensorData')
+        expect(deserializeBufferToProtobuf(buffer, nonExistentPath, 'SensorData', undefined)).toBe(json)
+      } finally {
+        load.mockRestore()
+      }
     })
 
     it('should handle verification errors from protobuf', () => {

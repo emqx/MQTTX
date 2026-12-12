@@ -35,8 +35,8 @@ export const createBatchBroker = () => {
     socket.write(generate(packet, { protocolVersion: version }))
   const connack = (socket: Socket, version = 5, properties?: IConnackPacket['properties'], sessionPresent = false) =>
     write(socket, { cmd: 'connack', reasonCode: 0, returnCode: 0, sessionPresent, properties }, version)
-  const launch = (port: number, args: string[], input?: string) =>
-    cli.launch([...args, '-h', '127.0.0.1', '-p', String(port)], { input })
+  const launch = (port: number, args: string[], input?: string, env?: NodeJS.ProcessEnv) =>
+    cli.launch([...args, '-h', '127.0.0.1', '-p', String(port)], { input, env })
 
   const publication = (
     topic: string,
@@ -72,7 +72,12 @@ export const createBatchBroker = () => {
 
   const publish = async (
     args: string[],
-    settings: { version?: number; properties?: IConnackPacket['properties']; input?: string } = {},
+    settings: {
+      version?: number
+      properties?: IConnackPacket['properties']
+      input?: string
+      env?: NodeJS.ProcessEnv
+    } = {},
   ) => {
     const packets: IPublishPacket[] = []
     const offers: unknown[] = []
@@ -90,6 +95,7 @@ export const createBatchBroker = () => {
       port,
       ['pub', '-t', 'demo/topic', '-q', '1', '-V', version === 4 ? '3.1.1' : '5', ...args],
       settings.input,
+      settings.env,
     ).closed
     return { ...result, packets, offers }
   }
