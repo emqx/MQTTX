@@ -2142,8 +2142,11 @@
       color: var(--color-main-green);
     }
   }
+  .queue-head span {
+    margin-right: auto;
+  }
+  .queue-resume,
   .queue-clear {
-    margin-left: auto;
     padding: 0 4px;
     border: 0;
     background: transparent;
@@ -2152,6 +2155,18 @@
     cursor: pointer;
     &:hover {
       color: var(--color-minor-red);
+    }
+  }
+  .queue-resume {
+    color: var(--color-main-green);
+    &:hover {
+      color: var(--color-main-green);
+      text-decoration: underline;
+    }
+    &:disabled {
+      cursor: default;
+      opacity: 0.5;
+      text-decoration: none;
     }
   }
   .queue-list {

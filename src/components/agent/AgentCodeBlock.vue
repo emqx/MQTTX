@@ -38,19 +38,6 @@
           <i class="el-icon-s-fold"></i>
         </button>
         <button
-          v-if="showInsert"
-          type="button"
-          class="code-btn code-btn-text"
-          :class="{ done: inserted }"
-          :title="t('agent.insertCodeToEditor', 'Insert')"
-          :aria-label="t('agent.insertCodeToEditor', 'Insert')"
-          data-test="code-insert"
-          @click="insertToEditor"
-        >
-          <i :class="inserted ? 'el-icon-check' : 'el-icon-document-add'"></i>
-          <span>{{ insertLabel }}</span>
-        </button>
-        <button
           type="button"
           class="code-btn code-btn-text"
           :class="{ done: copied }"
@@ -89,15 +76,13 @@ export default class AgentCodeBlock extends Vue {
   @Prop({ default: '' }) readonly language!: string
   @Prop({ default: '' }) readonly filename!: string
   @Prop({ default: true }) readonly closed!: boolean
-  @Prop({ default: true }) readonly showInsert!: boolean
   @Prop({ default: 'Copy' }) readonly copyText!: string
   @Prop({ default: 'Copied' }) readonly copiedText!: string
 
   private wrapped = false
   private expanded = false
   private copied = false
-  private inserted = false
-  private timers: Partial<Record<'copied' | 'inserted', number>> = {}
+  private copyTimer: number | null = null
 
   private t(key: string, fallback: string, params?: Record<string, unknown>): string {
     const translator = (this as any).$t
@@ -135,10 +120,6 @@ export default class AgentCodeBlock extends Vue {
     return this.expanded ? this.t('agent.codeBlock.collapse', 'Collapse') : this.t('agent.codeBlock.expand', 'Expand')
   }
 
-  get insertLabel(): string {
-    return this.inserted ? this.t('agent.codeBlock.inserted', 'Inserted') : this.t('agent.insertCodeToEditor', 'Insert')
-  }
-
   get expandLabel(): string {
     return this.t('agent.codeBlock.showAllLines', `Show all ${this.lineCount} lines`, { n: this.lineCount })
   }
@@ -147,42 +128,23 @@ export default class AgentCodeBlock extends Vue {
     return highlightCode(this.code, this.language)
   }
 
-  private flashFlag(flag: 'copied' | 'inserted'): void {
-    this[flag] = true
-    const existing = this.timers[flag]
-    if (existing !== undefined) window.clearTimeout(existing)
-    this.timers[flag] = window.setTimeout(() => {
-      this[flag] = false
-      delete this.timers[flag]
-    }, FEEDBACK_RESET_MS)
-  }
-
   private async copyCode(): Promise<void> {
     if (!navigator.clipboard?.writeText) return
     try {
       await navigator.clipboard.writeText(this.code)
-      this.flashFlag('copied')
+      this.copied = true
+      if (this.copyTimer !== null) window.clearTimeout(this.copyTimer)
+      this.copyTimer = window.setTimeout(() => {
+        this.copied = false
+        this.copyTimer = null
+      }, FEEDBACK_RESET_MS)
     } catch {
       // Clipboard unavailable
     }
   }
 
-  private insertToEditor(): void {
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const { ipcRenderer } = require('electron')
-      ipcRenderer?.send('insertCodeToEditor', this.code)
-    } catch {
-      // Outside Electron (e.g. unit tests) rely on the emitted event
-    }
-    this.$emit('insert', this.code)
-    this.flashFlag('inserted')
-  }
-
   beforeDestroy(): void {
-    for (const timer of Object.values(this.timers)) {
-      if (timer !== undefined) window.clearTimeout(timer)
-    }
+    if (this.copyTimer !== null) window.clearTimeout(this.copyTimer)
   }
 }
 </script>

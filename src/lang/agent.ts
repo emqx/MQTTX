@@ -31,22 +31,6 @@ export default {
     hu: 'Kérjük, segítsen elemezni és megoldani az alábbi hibaüzenetet: ',
     ko: '다음 오류를 분석하고 해결하는 데 도움을 주세요: ',
   },
-  insertCodeToEditor: {
-    zh: '插入编辑器',
-    en: 'Insert',
-    tr: 'Ekle',
-    ja: '挿入',
-    hu: 'Beszúrás',
-    ko: '삽입',
-  },
-  insertCodeSuccess: {
-    zh: '代码已插入编辑器中',
-    en: 'Code has been inserted into the editor',
-    tr: 'Kod editöre eklendi',
-    ja: 'コードがエディタに挿入されました',
-    hu: 'A kód be lett szúrva a szerkesztőbe',
-    ko: '코드가 에디터에 삽입되었습니다',
-  },
   // MCP Settings UI
   mcpTitle: {
     zh: 'MCP (模型上下文协议)',
@@ -550,14 +534,6 @@ export default {
       ja: '折り返しを切り替え',
       hu: 'Sortörés váltása',
       ko: '줄 바꿈 전환',
-    },
-    inserted: {
-      zh: '已插入',
-      en: 'Inserted',
-      tr: 'Eklendi',
-      ja: '挿入済み',
-      hu: 'Beszúrva',
-      ko: '삽입됨',
     },
     showAllLines: {
       zh: '展开全部 {n} 行',
@@ -1164,6 +1140,30 @@ export default {
     },
   },
   queue: {
+    paused: {
+      zh: '已暂停 ({n})',
+      en: 'Paused ({n})',
+      tr: 'Duraklatıldı ({n})',
+      ja: '一時停止中 ({n})',
+      hu: 'Szünetel ({n})',
+      ko: '일시 정지됨 ({n})',
+    },
+    resume: {
+      zh: '继续发送',
+      en: 'Resume',
+      tr: 'Sürdür',
+      ja: '送信を再開',
+      hu: 'Folytatás',
+      ko: '전송 재개',
+    },
+    pausedAdd: {
+      zh: '加入已暂停的队列',
+      en: 'Add to paused queue',
+      tr: 'Duraklatılan sıraya ekle',
+      ja: '一時停止中のキューに追加',
+      hu: 'Hozzáadás a szünetelő sorhoz',
+      ko: '일시 정지된 대기열에 추가',
+    },
     title: {
       zh: '待发送队列 ({n})',
       en: 'Queued ({n})',
@@ -1187,6 +1187,14 @@ export default {
       ja: '入力欄で編集',
       hu: 'Szerkesztés',
       ko: '편집',
+    },
+    draftInUse: {
+      zh: '请先发送或清空当前草稿，再编辑队列中的消息。',
+      en: 'Send or clear your draft before editing a queued message.',
+      tr: 'Kuyruktaki mesajı düzenlemeden önce taslağınızı gönderin veya temizleyin.',
+      ja: 'キューのメッセージを編集する前に、下書きを送信または消去してください。',
+      hu: 'A sorban lévő üzenet szerkesztése előtt küldje el vagy törölje a piszkozatot.',
+      ko: '대기 중인 메시지를 편집하기 전에 작성 중인 초안을 보내거나 지워 주세요.',
     },
     remove: {
       zh: '移除',

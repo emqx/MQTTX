@@ -277,7 +277,8 @@ export class MQTTXAgent {
     let isFirstChunk = true
     let lastFinishReason: string | undefined
 
-    this.abortController = new AbortController()
+    const controller = new AbortController()
+    this.abortController = controller
 
     try {
       const [instructions, tools] = await Promise.all([
@@ -286,11 +287,15 @@ export class MQTTXAgent {
       ])
       const appContext = renderAppContext(buildAppContext(this.deps))
       const agent = await this.createAgent(`${instructions}\n\n${appContext}`, tools)
+      if (controller.signal.aborted) {
+        this.handleAbort(responseMessage)
+        return
+      }
       const { fullStream } = await agent.stream({
         // Mentions of a connection are the message's own `connection` parts; the text is sent as typed.
         // A compaction marker becomes the summary in front of the messages it does not cover.
         messages: toHistoryMessages(messages),
-        abortSignal: this.abortController.signal,
+        abortSignal: controller.signal,
       })
 
       for await (const part of fullStream) {
@@ -343,7 +348,7 @@ export class MQTTXAgent {
         this.onComplete(responseMessage)
       }
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') {
+      if (controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
         this.handleAbort(responseMessage)
       } else if (this.onError) {
         // Keep what already happened, including tools that ran, so the reply is not lost with the error
@@ -353,7 +358,7 @@ export class MQTTXAgent {
         this.onError(error, responseMessage)
       }
     } finally {
-      this.abortController = null
+      if (this.abortController === controller) this.abortController = null
     }
   }
 

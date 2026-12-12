@@ -154,7 +154,16 @@
     <div v-if="queuedMessages.length" class="composer-queue" data-test="composer-queue">
       <div class="queue-head">
         <i class="el-icon-s-operation" aria-hidden="true"></i>
-        <span>{{ $t('agent.queue.title', { n: queuedMessages.length }) }}</span>
+        <span>{{ $t(queuePaused ? 'agent.queue.paused' : 'agent.queue.title', { n: queuedMessages.length }) }}</span>
+        <button
+          v-if="queuePaused"
+          type="button"
+          class="queue-resume"
+          :disabled="disabled || compacting"
+          @click="$emit('resume-queue')"
+        >
+          {{ $t('agent.queue.resume') }}
+        </button>
         <button type="button" class="queue-clear" :title="$t('agent.queue.clear')" @click="$emit('clear-queue')">
           {{ $t('agent.queue.clear') }}
         </button>
@@ -268,7 +277,7 @@
         v-model="message"
         rows="1"
         :placeholder="$t('agent.composerPlaceholder')"
-        @input="resize"
+        @input="onInput"
         @keydown="onKeydown"
         @keyup="onKeyup"
         @click="onCaretMoved"
@@ -324,8 +333,8 @@
           v-if="isResponseStreaming && hasDraft"
           type="button"
           class="send queue-btn"
-          :aria-label="$t('agent.queue.add')"
-          :title="$t('agent.queue.add')"
+          :aria-label="$t(queuePaused ? 'agent.queue.pausedAdd' : 'agent.queue.add')"
+          :title="$t(queuePaused ? 'agent.queue.pausedAdd' : 'agent.queue.add')"
           data-test="queue-send"
           @click="enqueue"
         >
@@ -467,6 +476,7 @@ export default class AgentComposer extends Vue {
   @Prop({ default: () => [] }) readonly followUps!: FollowUpSuggestion[]
   /** Messages queued while the agent is replying */
   @Prop({ default: () => [] }) readonly queuedMessages!: OutgoingMessage[]
+  @Prop({ default: false }) readonly queuePaused!: boolean
 
   private message = ''
   private composing = false
@@ -773,23 +783,23 @@ export default class AgentComposer extends Vue {
     return value
   }
 
+  private onInput() {
+    this.resize()
+    this.handleInput(this.message)
+  }
+
   private resize() {
     const el = this.$refs.textarea as HTMLTextAreaElement
     if (!el) return
     el.style.height = 'auto'
     el.style.height = `${Math.min(el.scrollHeight, 186)}px`
-    this.handleInput(this.message)
   }
 
-  private buildOutgoingMessage(): OutgoingMessage | null {
-    const content = this.message.replace(/\s+/g, ' ').trim()
-    if (!content && !this.attachments.length && !this.selectedSkill && !this.selectedConnections.length) return null
-    if (this.attachments.some((attachment) => attachment.kind === 'image') && !supportsImages(this.model)) {
-      this.warn('agent.attachments.noVision')
-      return null
-    }
-    const outgoing: OutgoingMessage = {
-      content,
+  /** Keep the original text and files, without carrying transient preview URLs between chats. */
+  public snapshotDraft(): OutgoingMessage | null {
+    if (!this.message && !this.hasDraft) return null
+    return {
+      content: this.message,
       attachments: this.attachments.map(({ kind, name, size, mediaType, file, path }) => ({
         kind,
         name,
@@ -798,16 +808,35 @@ export default class AgentComposer extends Vue {
         file,
         path,
       })),
-      skill: this.selectedSkill ?? undefined,
+      skill: this.selectedSkill ? { ...this.selectedSkill } : undefined,
       connections: this.selectedConnections.map((connection) => ({ ...connection })),
     }
+  }
+
+  public restoreDraft(draft: OutgoingMessage | null): void {
     this.clearAttachments()
-    this.selectedSkill = null
-    this.selectedConnections = []
-    this.closeSkillMenu()
-    this.closeMentionMenu()
-    this.message = ''
-    this.$nextTick(() => this.resize())
+    this.attachments = (draft?.attachments ?? []).map((attachment) => this.toComposerAttachment(attachment))
+    this.selectedSkill = draft?.skill ? { ...draft.skill } : null
+    this.selectedConnections = (draft?.connections ?? []).map((connection) => ({ ...connection }))
+    this.message = draft?.content ?? ''
+    this.composing = false
+    this.handleInput(this.message)
+    this.$nextTick(() => {
+      this.closeMenus()
+      this.resize()
+    })
+  }
+
+  private buildOutgoingMessage(): OutgoingMessage | null {
+    if (!this.hasDraft) return null
+    if (this.attachments.some((attachment) => attachment.kind === 'image') && !supportsImages(this.model)) {
+      this.warn('agent.attachments.noVision')
+      return null
+    }
+    const outgoing = this.snapshotDraft()
+    if (!outgoing) return null
+    outgoing.content = outgoing.content.replace(/\s+/g, ' ').trim()
+    this.restoreDraft(null)
     return outgoing
   }
 
@@ -834,16 +863,19 @@ export default class AgentComposer extends Vue {
   private editQueued(index: number) {
     const item = this.queuedMessages[index]
     if (!item) return
-    this.$emit('remove-queued', index)
-    if (item.content) {
-      this.message = this.message ? `${this.message}\n${item.content}` : item.content
-      this.$nextTick(() => {
-        this.resize()
-        this.focus()
-      })
+    if (this.message || this.hasDraft) {
+      this.warn('agent.queue.draftInUse')
+      return
     }
-    if (item.skill && !this.selectedSkill) this.selectedSkill = { ...item.skill }
-    for (const connection of item.connections ?? []) this.selectConnection(connection)
+    this.restoreDraft(item)
+    this.$emit('remove-queued', index)
+    this.focus()
+  }
+
+  private toComposerAttachment(attachment: PendingAttachment): ComposerAttachment {
+    const draft: ComposerAttachment = { ...attachment, id: `a${this.nextAttachmentId++}` }
+    if (attachment.kind === 'image' && attachment.file) draft.previewUrl = URL.createObjectURL(attachment.file)
+    return draft
   }
 
   private pickFollowUp(item: FollowUpSuggestion) {
@@ -853,12 +885,15 @@ export default class AgentComposer extends Vue {
 
   /** Adds files from the file picker, a paste or a drop */
   public async addFiles(files: File[]) {
+    const draftAttachments = this.attachments
     for (const file of files) {
       await this.addFile(file)
+      if (this.attachments !== draftAttachments) break
     }
   }
 
   private async addFile(file: File) {
+    const draftAttachments = this.attachments
     let kind: AgentAttachmentKind | null
     try {
       const head = Buffer.from(await file.slice(0, ATTACHMENT_HEAD_BYTES).arrayBuffer())
@@ -866,6 +901,8 @@ export default class AgentComposer extends Vue {
     } catch {
       kind = null
     }
+    // Reading the file can finish after the user has switched conversations.
+    if (this.attachments !== draftAttachments) return
     if (!kind) {
       this.warn('agent.attachments.unsupported')
       return
@@ -884,17 +921,13 @@ export default class AgentComposer extends Vue {
       this.warn(LIMIT_KEYS[limit])
       return
     }
-    const attachment: ComposerAttachment = {
-      id: `a${this.nextAttachmentId++}`,
+    const attachment: PendingAttachment = {
       kind,
       name: file.name,
       size: file.size,
       file,
     }
-    if (kind === 'image') {
-      attachment.mediaType = imageMediaType(file.name)
-      attachment.previewUrl = URL.createObjectURL(file)
-    }
+    if (kind === 'image') attachment.mediaType = imageMediaType(file.name)
     if (kind === 'certificate' || kind === 'private-key') {
       const path = getFilePath(file)
       if (!path) {
@@ -903,7 +936,7 @@ export default class AgentComposer extends Vue {
       }
       attachment.path = path
     }
-    this.attachments.push(attachment)
+    this.attachments.push(this.toComposerAttachment(attachment))
   }
 
   private removeAttachment(id: string) {

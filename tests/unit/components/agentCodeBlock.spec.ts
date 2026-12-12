@@ -3,7 +3,7 @@ import { createLocalVue, mount } from '@vue/test-utils'
 import AgentCodeBlock from '@/components/agent/AgentCodeBlock.vue'
 
 describe('AgentCodeBlock', () => {
-  it('renders language header, terminal styling and emits insert', async () => {
+  it('offers copy and word wrap for both terminal snippets and file previews', async () => {
     const wrapper = mount(AgentCodeBlock, {
       localVue: createLocalVue(),
       sync: false,
@@ -18,8 +18,16 @@ describe('AgentCodeBlock', () => {
     expect(wrapper.find('.agent-code-block').classes()).to.include('is-terminal')
     expect(wrapper.find('.code-lang-label').text()).to.equal('Shell')
 
-    await wrapper.find('[data-test="code-insert"]').trigger('click')
-    expect(wrapper.emitted('insert')?.[0]).to.deep.equal(['mqttx pub -t demo/1 -m "hello"'])
+    expect(wrapper.findAll('.code-actions button')).to.have.length(2)
+    expect(wrapper.find('[data-test="code-copy"]').exists()).to.equal(true)
+    await wrapper.find('[aria-pressed="false"]').trigger('click')
+    expect(wrapper.classes()).to.include('is-wrapped')
+
+    wrapper.setProps({ filename: 'example.sh' })
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.code-lang-label').text()).to.equal('example.sh')
+    expect(wrapper.findAll('.code-actions button')).to.have.length(2)
+    expect(wrapper.find('[data-test="code-copy"]').exists()).to.equal(true)
     wrapper.destroy()
   })
 
