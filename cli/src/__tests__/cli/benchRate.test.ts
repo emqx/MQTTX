@@ -166,11 +166,12 @@ describe('publish scheduling', () => {
     const clients = jest.mocked(connect).mock.results.map(({ value }) => value)
     clients.forEach((client) => client.emit('connect'))
     const publishers = interval.mock.calls.filter(([, ms]) => ms === options.messageInterval)
+    const setTime = (milliseconds: number) => clock.mockReturnValue(BigInt(Math.round(milliseconds * 1e6)))
     const tick = (milliseconds: number, clientIndex = 0) => {
-      clock.mockReturnValue(BigInt(Math.round(milliseconds * 1e6)))
+      setTime(milliseconds)
       return publishers[clientIndex][0]()
     }
-    return { clients, tick }
+    return { clients, tick, setTime }
   }
 
   it('sends each due message and carries the fraction to the next tick', async () => {
@@ -230,6 +231,54 @@ describe('publish scheduling', () => {
     clients[0].connected = true
     tick(102)
     expect(mockPublish).toHaveBeenCalledTimes(20)
+  })
+
+  it.each([false, true])(
+    'drops the gap and the old fraction on reconnect with a tick while offline=%s',
+    async (tickWhileOffline) => {
+      const { clients, tick, setTime } = await start({ maximumReconnectTimes: 1, reconnectPeriod: 100 })
+      const client = clients[0]
+      tick(1.08)
+      client.options = { reconnectPeriod: 100 }
+      client.connected = false
+      client.emit('close')
+      if (tickWhileOffline) tick(101.9)
+      setTime(101.95)
+      client.connected = true
+      client.emit('connect')
+      tick(102)
+      expect(mockPublish).toHaveBeenCalledTimes(10)
+      tick(102.05)
+      expect(mockPublish).toHaveBeenCalledTimes(11)
+    },
+  )
+
+  it('resumes at the first ACK that frees a slot even when no tick observed the full window', async () => {
+    mockPublish.mockImplementation(() => {})
+    const { tick, setTime } = await start({ qos: 1, maxInflight: 3 })
+    tick(0.38)
+    expect(mockPublish).toHaveBeenCalledTimes(3)
+    const [first, second, third] = mockPublish.mock.calls.map(([, , , acknowledge]) => acknowledge)
+    setTime(1.95)
+    first()
+    setTime(1.99)
+    second()
+    third()
+    tick(2)
+    expect(mockPublish).toHaveBeenCalledTimes(3)
+    tick(2.05)
+    expect(mockPublish).toHaveBeenCalledTimes(4)
+  })
+
+  it('keeps the next scheduled send when the ACK arrives before it is due', async () => {
+    mockPublish.mockImplementation(() => {})
+    const { tick, setTime } = await start({ qos: 1, maxInflight: 1, messageInterval: 1 })
+    tick(1)
+    setTime(1.2)
+    const [, , , acknowledge] = mockPublish.mock.calls[0]
+    acknowledge()
+    tick(2)
+    expect(mockPublish).toHaveBeenCalledTimes(2)
   })
 
   it('enforces the in-flight cap within a tick and drops blocked time', async () => {
