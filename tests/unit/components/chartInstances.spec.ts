@@ -12,7 +12,7 @@ import TreeVisual from '@/components/charts/TreeVisual.vue'
 
 echarts.use(SVGRenderer)
 
-describe('Non-reactive ECharts instances', () => {
+describe('ECharts instances', () => {
   const localVue = createLocalVue()
   localVue.use(Vuex)
   const rendererWindow = window as Window & { __ECHARTS__DEFAULT__RENDERER__?: string }
@@ -40,6 +40,27 @@ describe('Non-reactive ECharts instances', () => {
     else delete (HTMLElement.prototype as any).clientWidth
     if (originalHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', originalHeight)
     else delete (HTMLElement.prototype as any).clientHeight
+  })
+
+  it('renders a line chart label as text and keeps the tooltip layout', async () => {
+    const seriesName = 'Temperature <b>A & B</b>'
+    const chartData = { xData: ['2026-01-01T00:00:00Z'], seriesData: [{ name: 'value', data: [12345] }] }
+    wrapper = shallowMount<Vue>(LineChart, {
+      localVue,
+      store: new Vuex.Store({ getters: { currentTheme: () => 'light' } }),
+      attachToDocument: true,
+      propsData: { id: 'chart-tooltip', seriesName, data: { chartData } },
+    })
+    await wrapper.vm.$nextTick()
+    await new Promise((resolve) => setTimeout(resolve, 150))
+
+    const { tooltip, series } = (wrapper.vm as any).myChart.getOption()
+    const content = document.createElement('div')
+    content.innerHTML = tooltip[0].formatter([{ seriesName: series[0].name, data: series[0].data[0] }])
+
+    expect(content.textContent).to.contain(`${seriesName}: 12.35k`)
+    expect(content.querySelector('b')).to.equal(null)
+    expect(content.querySelector('br')).not.to.equal(null)
   })
 
   const cases = [
