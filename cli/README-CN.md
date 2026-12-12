@@ -56,12 +56,16 @@ macOS 用户也可以使用 Homebrew：
 brew install emqx/mqttx/mqttx-cli
 ```
 
-使用 npm 安装前，请检查已发布版本要求的 Node.js 范围，确认本机环境兼容；独立二进制文件自带运行环境：
+**通过 npm 安装或升级**
+
+本版本要求 Node.js 24 或更高版本。更新前先检查本机和目标版本的要求。
 
 ```shell
+node --version
 npm view mqttx-cli@latest version engines --json
-npm install mqttx-cli -g
 ```
+
+如果本机 Node.js 版本较低，请先切换到兼容版本。首次安装或使用独立全局包目录的版本管理器时，请在新环境中运行 `npm install --global mqttx-cli@latest`，再用 `mqttx --version` 核对版本。独立二进制文件自带运行环境。
 
 也可以使用 Docker：
 
@@ -506,17 +510,11 @@ yarn run build
 
 构建成功后，会在 `dist` 目录里出现构建成功的相应的文件，需要在 Node.js 环境中使用。
 
-如果需要打包一个二进制可执行文件，请参考以下命令：
+构建完成后，使用项目锁定的 `@yao-pkg/pkg` 将各平台的二进制文件打包到 `release/` 目录。
 
 ```shell
-# 全局安装 pkg
-npm install pkg -g
-
-# 构建二进制可执行文件
-pkg package.json
+yarn package
 ```
-
-构建成功后，在 `release` 目录里可以看到对应各系统的二进制可执行文件了。
 
 ## 贡献
 
@@ -526,7 +524,7 @@ pkg package.json
 
 - [TypeScript](https://www.typescriptlang.org/)
 - [Node.js](https://nodejs.org/en/)
-- [pkg](https://github.com/vercel/pkg)
+- [@yao-pkg/pkg](https://github.com/yao-pkg/pkg)
 - [MQTT.js](https://github.com/mqttjs/MQTT.js)
 
 ## License
