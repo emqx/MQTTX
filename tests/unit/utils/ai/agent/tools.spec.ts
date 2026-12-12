@@ -37,6 +37,7 @@ describe('MQTT tools', () => {
   let view: ConnectionView
   let deps: AgentToolDeps
   let createCalls: ConnectionModel[]
+  let updateCalls: ConnectionModel[]
   let publishCalls: { topic: string; type: string; properties: unknown }[]
   let disconnectCalls: number
   let deleteCalls: number
@@ -52,6 +53,7 @@ describe('MQTT tools', () => {
     deleteCalls = 0
     pushCalls = []
     createCalls = []
+    updateCalls = []
     reloadCalls = 0
     updateCollectionCalls = []
 
@@ -100,7 +102,10 @@ describe('MQTT tools', () => {
             createCalls.push(created)
             return created
           },
-          update: async (id: string, data: ConnectionModel) => ({ ...data, id }),
+          update: async (id: string, data: ConnectionModel) => {
+            updateCalls.push(data)
+            return { ...data, id }
+          },
           updateCollectionId: async (id: string, groupId: string | null) => {
             updateCollectionCalls.push({ id, groupId })
           },
@@ -194,10 +199,66 @@ describe('MQTT tools', () => {
   it('reports reconnectRequired when updating a connected connection', async () => {
     const tools = createConnectionTools(deps)
     const result: any = await tools.update_connection.execute!(
-      { connectionId: 'c1', changes: { host: 'example.com' } } as any,
+      { connectionId: 'c1', changes: { keepalive: 90 } } as any,
       {} as any,
     )
     expect(result.reconnectRequired).to.equal(true)
+    expect(updateCalls[0]).to.include({ keepalive: 90, password: connection.password })
+  })
+
+  describe('broker changes', () => {
+    const anonymous = { ...connection, username: '', password: '', ca: '', cert: '', key: '' }
+    const secured: ConnectionModel = { ...anonymous, password: 'secret', protocol: 'wss', port: 8443, ssl: true }
+
+    const update = (changes: Record<string, unknown>) =>
+      createConnectionTools(deps).update_connection.execute!({ connectionId: 'c1', changes } as any, {} as any)
+
+    const expectRejected = async (record: ConnectionModel, changes: Record<string, unknown>) => {
+      deps.services.connectionService.get = async () => record
+      let error: Error | undefined
+      try {
+        await update(changes)
+      } catch (caught) {
+        error = caught as Error
+      }
+      expect(error?.message).to.contain('saved credentials')
+      expect(updateCalls).to.be.empty
+      expect(reloadCalls).to.equal(0)
+    }
+
+    for (const changes of [
+      { host: 'other.example' },
+      { port: 8444 },
+      { protocol: 'ws' },
+      { path: '/other' },
+      { rejectUnauthorized: false },
+      { certType: 'self' },
+      { ca: path.resolve('tests/unit/fixtures/test-cert.pem') },
+      { ALPNProtocols: ['mqtt'] },
+    ]) {
+      it(`rejects a change to ${Object.keys(changes)[0]} with a saved password`, async () => {
+        await expectRejected(secured, changes)
+      })
+    }
+
+    it('protects other saved credentials even without a password', async () => {
+      const changes = { host: 'other.example' }
+      await expectRejected({ ...anonymous, username: 'user' }, changes)
+      await expectRejected({ ...anonymous, cert: 'CERT', key: 'KEY' }, changes)
+      await expectRejected({ ...anonymous, properties: { authenticationData: Buffer.from('data') } }, changes)
+    })
+
+    it('keeps the custom port when the protocol is unchanged', async () => {
+      deps.services.connectionService.get = async () => secured
+      await update({ protocol: 'wss', certType: 'server' })
+      expect(updateCalls[0].port).to.equal(8443)
+    })
+
+    it('allows a new endpoint on an anonymous connection', async () => {
+      deps.services.connectionService.get = async () => anonymous
+      await update({ host: 'other.example', protocol: 'mqtts' })
+      expect(updateCalls[0]).to.include({ host: 'other.example', port: 8883, ssl: true })
+    })
   })
 
   it('reloads the open connection after an update', async () => {

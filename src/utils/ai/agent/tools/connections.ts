@@ -1,6 +1,6 @@
 import { z } from 'zod/v4'
 import { tool, ToolSet } from 'ai'
-import { getDefaultRecord } from '@/utils/mqttUtils'
+import { getDefaultRecord, getMQTTProtocol, getUrl } from '@/utils/mqttUtils'
 import { AgentToolDeps } from './types'
 import { assertReadableFile, now, sanitizeConnection } from './helpers'
 import { findGroup } from './groups'
@@ -101,6 +101,24 @@ const normalizeTls = (fields: TlsFields, provided: string[]): NormalizedTls => {
 }
 
 const isTlsProtocol = (protocol: string | undefined): boolean => TLS_PROTOCOLS.includes(protocol ?? '')
+
+const assertCredentialScope = (current: ConnectionModel, next: ConnectionModel): void => {
+  const hasCredentials =
+    current.username || current.password || current.key || current.properties?.authenticationData?.length
+  if (!hasCredentials) return
+
+  const tlsChanged =
+    next.ssl &&
+    ((current.rejectUnauthorized !== false && next.rejectUnauthorized === false) ||
+      (current.certType === 'self') !== (next.certType === 'self') ||
+      current.ca !== next.ca ||
+      (current.ALPNProtocols ?? '') !== (next.ALPNProtocols ?? ''))
+  if (getUrl(current) !== getUrl(next) || tlsChanged) {
+    throw new Error(
+      'This connection has saved credentials. Ask the user to change the broker or TLS settings in the connection editor.',
+    )
+  }
+}
 
 /** The user is in the connection form; the agent must not touch connections then */
 const assertNotEditing = (deps: AgentToolDeps): void => {
@@ -272,8 +290,8 @@ export const createConnectionTools = (deps: AgentToolDeps): ToolSet => ({
   update_connection: tool({
     title: 'Update connection',
     description:
-      'Update an existing connection configuration. Changes to a connected connection take effect the next time it connects. ' +
-      'The user must not be editing the connection.',
+      'Update a connection while the user is not editing it. Changes take effect the next time it connects. ' +
+      'For connections with saved credentials, leave broker and TLS trust changes to the user.',
     inputSchema: z.object({
       connectionId: z.string(),
       changes: z.object(connectionFields).partial(),
@@ -282,29 +300,21 @@ export const createConnectionTools = (deps: AgentToolDeps): ToolSet => ({
       assertNotEditing(deps)
       const current = await deps.services.connectionService.get(connectionId)
       if (!current) throw new Error(`Connection ${connectionId} not found`)
-      const merged = { ...current, ...changes }
-      const protocol = merged.protocol ?? current.protocol
+      const currentProtocol = getMQTTProtocol(current)
+      const protocol = changes.protocol ?? currentProtocol
       const { groupId, ...recordChanges } = omitTlsFields(changes)
-      const tls = normalizeTls(
-        {
-          protocol,
-          certType: merged.certType,
-          ca: merged.ca,
-          cert: merged.cert,
-          key: merged.key,
-          ALPNProtocols: merged.ALPNProtocols,
-        },
-        providedTlsFields(changes),
-      )
-      const updated = await deps.services.connectionService.update(connectionId, {
+      const tls = normalizeTls({ ...current, ...changes, protocol }, providedTlsFields(changes))
+      const next: ConnectionModel = {
         ...current,
         ...recordChanges,
         ...tls,
         protocol,
-        port: changes.port ?? (changes.protocol ? DEFAULT_PORTS[protocol as keyof typeof DEFAULT_PORTS] : current.port),
+        port: changes.port ?? (protocol === currentProtocol ? current.port : DEFAULT_PORTS[protocol]),
         ssl: isTlsProtocol(protocol),
         updateAt: now(),
-      })
+      }
+      assertCredentialScope(current, next)
+      const updated = await deps.services.connectionService.update(connectionId, next)
       if (!updated) throw new Error(`Connection ${connectionId} could not be updated`)
       if (groupId !== undefined) {
         await deps.services.connectionService.updateCollectionId(connectionId, groupId ?? null)
