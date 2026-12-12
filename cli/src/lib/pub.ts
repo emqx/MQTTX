@@ -694,6 +694,18 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
       let retryTimes = 0
       let clientInFlightMessageCount = 0
       const pendingQos0 = new Set<(err?: Error) => void>()
+      let previousTickNs = 0 // Relative to the time all connections became ready.
+      let remainderNs = 0
+      let atCapacity = false
+
+      const resumePublishing = () => {
+        if (intervalNs === 0 || readyAt === undefined) return
+        const nowNs = Number(process.hrtime.bigint() - readyAt)
+        // A prompt ACK need not move the next send. Drop any deadlines missed while blocked.
+        if (nowNs - previousTickNs + remainderNs < intervalNs) return
+        previousTickNs = nowNs
+        remainderNs = 0
+      }
 
       interactivePub.await('[%d/%d] - Connecting...', connectedCount, count)
 
@@ -706,8 +718,6 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
           hasConnected = true
           interactivePub.success('[%d/%d] - Connected', connectedCount, count)
 
-          let previousTickNs = 0 // Relative to the time all connections became ready.
-          let remainderNs = 0
           setInterval(async () => {
             if (exiting) {
               return
@@ -723,10 +733,10 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
               logMethod(publishLog.finish({ ...stats, sent, limitReached, limit, fileRead }))
               process.exit(stats.failed > 0 ? 1 : 0)
             }
-            if (readyAt === undefined) return
+            if (readyAt === undefined || !isConnected) return
             let due = 1
             let availableNs = 0
-            if (intervalNs > 0) {
+            if (intervalNs > 0 && !atCapacity) {
               const nowNs = Number(process.hrtime.bigint() - readyAt)
               const elapsedNs = nowNs - previousTickNs
               previousTickNs = nowNs
@@ -789,6 +799,10 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
                 pendingQos0.delete(onPublish)
                 inFlightMessageCount -= 1
                 clientInFlightMessageCount -= 1
+                if (atCapacity) {
+                  atCapacity = false
+                  resumePublishing()
+                }
                 if (err) {
                   stats.failed += 1
                   basicLog.error(err)
@@ -805,11 +819,14 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
                 packet.opts,
                 onPublish,
               )
+              // MQTT.js can complete QoS 0 synchronously, without ever blocking the scheduler.
+              if (clientInFlightMessageCount === maxInflight) atCapacity = true
               if (due > 1 && performance.now() > catchUpDeadline) return
             } while (--due > 0)
             if (intervalNs > 0) remainderNs = availableNs % intervalNs
           }, messageInterval)
         } else {
+          resumePublishing()
           benchLog.reconnected(connectedCount, count, opts.clientId!)
         }
 
