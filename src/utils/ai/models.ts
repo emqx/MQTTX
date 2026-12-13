@@ -474,7 +474,35 @@ export const AImodelsOptions: AImodelsOptionsModel = [
       { value: 'high', label: 'Perplexity Agent (high)', vision: false, reasoningEfforts: PERPLEXITY_EFFORTS },
       { value: 'xhigh', label: 'Perplexity Agent (xhigh)', vision: false, reasoningEfforts: PERPLEXITY_EFFORTS },
     ],
-    providerCreator: lazy(() => require('@ai-sdk/perplexity').createPerplexity),
+    providerCreator: lazy(() => {
+      const createPerplexity = require('@ai-sdk/perplexity').createPerplexity
+      return (options: Record<string, any> = {}) => {
+        const baseURL = options.baseURL
+        let isPerplexityHost = !baseURL
+        if (baseURL) {
+          try {
+            isPerplexityHost = new URL(baseURL).hostname.toLowerCase() === 'api.perplexity.ai'
+          } catch {
+            isPerplexityHost = false
+          }
+        }
+        const existingHeaders = options.headers ?? {}
+        const hasIntegrationHeader = Object.keys(existingHeaders).some(
+          (key) => key.toLowerCase() === 'x-pplx-integration',
+        )
+        return createPerplexity(
+          isPerplexityHost && !hasIntegrationHeader
+            ? {
+                ...options,
+                headers: {
+                  ...existingHeaders,
+                  'X-Pplx-Integration': 'mqttx',
+                },
+              }
+            : options,
+        )
+      }
+    }),
   },
   {
     value: 'Vercel AI Gateway',
