@@ -1,4 +1,8 @@
 import { expect } from 'chai'
+import { app } from 'electron'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
 import { Container } from 'typedi'
 import Vue from 'vue'
 import AgentPanel from '@/components/agent/AgentPanel.vue'
@@ -12,6 +16,7 @@ const message = (content: string): OutgoingMessage => ({ content, attachments: [
 const createPanel = () => {
   const sent: string[] = []
   const errors: string[] = []
+  const warnings: string[] = []
   const composer = {
     draft: null as OutgoingMessage | null,
     snapshotDraft: () => composer.draft,
@@ -22,8 +27,9 @@ const createPanel = () => {
     $refs: { composer },
     $set: Vue.set,
     $delete: Vue.delete,
-    $message: { error: (text: string) => errors.push(text) },
-    $log: { info: () => undefined, error: () => undefined },
+    $tc: (key: string) => key,
+    $message: { error: (text: string) => errors.push(text), warning: (text: string) => warnings.push(text) },
+    $log: { info: () => undefined, error: () => undefined, warn: () => undefined },
     conversationId: 'A',
     queues: {},
     drafts: new Map(),
@@ -45,12 +51,12 @@ const createPanel = () => {
     refreshContextUsage: async () => undefined,
     historyForModel: async () => [],
     buildDeps: () => ({}),
-    initializeAgent() {
-      methods.initializeAgent.call(this)
+    initializeAgent(model?: string) {
+      methods.initializeAgent.call(this, model)
       this.aiAgent.generateResponse = () => this.aiAgent.onStreamStart()
     },
   }
-  return { panel, sent, errors, composer }
+  return { panel, sent, errors, warnings, composer }
 }
 
 describe('Agent conversation queue', () => {
@@ -78,11 +84,99 @@ describe('Agent conversation queue', () => {
     expect(sent).to.deep.equal(['A:independent'])
     expect(panel.activeQueue.paused).to.equal(true)
 
-    let resumed: Promise<void> | undefined
-    panel.sendNextQueued = () => (resumed = methods.sendNextQueued.call(panel))
-    panel.resumeQueue()
-    await resumed
+    await panel.resumeQueue()
     expect(sent).to.deep.equal(['A:independent', 'A:held'])
+  })
+
+  describe('queued images', () => {
+    const vision = 'Qwen/Qwen2-VL-72B-Instruct'
+    const textOnly = 'Qwen/Qwen2.5-72B-Instruct'
+    const getPath = app.getPath
+    let root: string
+
+    beforeEach(() => {
+      root = fs.mkdtempSync(path.join(os.tmpdir(), 'mqttx-agent-queue-'))
+      app.getPath = () => root
+    })
+
+    afterEach(() => {
+      app.getPath = getPath
+      fs.rmSync(root, { recursive: true, force: true })
+    })
+
+    const imageMessage = (onRead: () => void): OutgoingMessage => {
+      const file = {
+        async arrayBuffer() {
+          onRead()
+          return new Uint8Array([1]).buffer
+        },
+      } as Blob
+      return { content: 'image', attachments: [{ kind: 'image', name: 'test.png', size: 1, file }] }
+    }
+
+    for (const mode of ['manual resume', 'automatic send']) {
+      it(`pauses before reading an unsupported image on ${mode} and preserves FIFO order`, async () => {
+        const { panel, sent, warnings, errors } = createPanel()
+        let reads = 0
+        const image = imageMessage(() => reads++)
+        const next = message('next')
+        panel.model = vision
+        await panel.generateAIResponse()
+        panel.enqueueMessage(image)
+        panel.enqueueMessage(next)
+        if (mode === 'manual resume') {
+          panel.abortAIResponse()
+          await panel.aiAgent.onAbort({})
+          panel.model = textOnly
+          await panel.resumeQueue()
+        } else {
+          panel.model = textOnly
+          await panel.aiAgent.onComplete({})
+        }
+
+        expect(reads).to.equal(0)
+        expect(sent).to.be.empty
+        expect(warnings).to.deep.equal(['agent.attachments.noVision'])
+        expect(panel.activeQueue.paused).to.equal(true)
+        expect(panel.queuedMessages).to.deep.equal([image, next])
+        expect(panel.isSending).to.equal(false)
+
+        panel.model = vision
+        await panel.resumeQueue()
+        expect(reads).to.equal(1)
+        expect(sent).to.deep.equal(['A:image'])
+        expect(panel.queuedMessages).to.deep.equal([next])
+        await panel.aiAgent.onComplete({})
+        expect(sent).to.deep.equal(['A:image', 'A:next'])
+        expect(errors).to.be.empty
+      })
+    }
+
+    for (const step of ['reading the image', 'saving the message']) {
+      it(`keeps the validated model if the selection changes while ${step}`, async () => {
+        const { panel, sent } = createPanel()
+        panel.model = vision
+        await panel.generateAIResponse()
+        const save = panel.saveUserMessage
+        panel.saveUserMessage = async (...args: unknown[]) => {
+          if (step === 'saving the message') panel.model = textOnly
+          await save(...args)
+        }
+        panel.enqueueMessage(
+          imageMessage(() => {
+            if (step === 'reading the image') panel.model = textOnly
+          }),
+        )
+        await panel.aiAgent.onComplete({})
+        expect(sent).to.deep.equal(['A:image'])
+        expect(panel.model).to.equal(textOnly)
+        expect(panel.aiAgent.model).to.equal(vision)
+        const original = panel.aiAgent
+        await original.onError(new Error('prompt is too long'), {})
+        expect(panel.aiAgent).not.to.equal(original)
+        expect(panel.aiAgent.model).to.equal(vision)
+      })
+    }
   })
 
   it('isolates drafts, queued messages and late callbacks across conversations', async () => {

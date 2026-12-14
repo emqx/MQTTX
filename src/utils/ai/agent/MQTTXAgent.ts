@@ -69,7 +69,7 @@ const PROVIDER_HOSTS: Array<[string, (typeof AImodelsOptions)[number]['value']]>
 export class MQTTXAgent {
   private openAIAPIHost: string
   private openAIAPIKey: string
-  private model: App['model']
+  public readonly model: App['model']
   private currentLang: Language
   private deps: AgentToolDeps
   private gate: ApprovalGate

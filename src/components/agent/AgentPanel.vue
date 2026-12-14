@@ -160,7 +160,7 @@ import {
   KEEP_RECENT_TURNS,
   readImageForEstimate,
 } from '@/utils/ai/agent/contextBudget'
-import { loadSystemPrompt } from '@/utils/ai/models'
+import { loadSystemPrompt, supportsImages } from '@/utils/ai/models'
 import { compactionPartOf, setToolState, toHistoryMessages } from '@/utils/ai/agent/messageParts'
 import { describeAgentError } from '@/utils/ai/agent/errors'
 import { deleteConversationFiles } from '@/utils/ai/agent/files'
@@ -849,7 +849,7 @@ export default class AgentPanel extends Vue {
   private resumeQueue() {
     if (!this.activeQueue || this.isSending || this.isResponseStream || this.compacting) return
     this.activeQueue.paused = false
-    void this.sendNextQueued()
+    return this.sendNextQueued()
   }
 
   private removeQueuedMessage(index: number) {
@@ -941,6 +941,13 @@ export default class AgentPanel extends Vue {
         if (queue) queue.paused = true
         return
       }
+      // The model can change while a message waits in the queue or its attachments are being read.
+      const model = this.model
+      if (queue && pending.some((attachment) => attachment.kind === 'image') && !supportsImages(model)) {
+        queue.paused = true
+        this.$message.warning(this.$tc('agent.attachments.noVision'))
+        return
+      }
       const parts: AgentMessagePart[] = await materializeAttachments(pending, id)
       if (id !== this.conversationId) return
       if (queue && (queue !== this.activeQueue || queue.paused || queue.items[0] !== payload)) return
@@ -956,7 +963,7 @@ export default class AgentPanel extends Vue {
         queue.items.shift()
         if (!queue.items.length && queue === this.queues[id]) this.$delete(this.queues, id)
       }
-      if (id === this.conversationId) await this.generateAIResponse()
+      if (id === this.conversationId) await this.generateAIResponse(model)
     } finally {
       if (id === this.conversationId && !this.isResponseStream) this.isSending = false
     }
@@ -1001,10 +1008,10 @@ export default class AgentPanel extends Vue {
     if (conversationId === this.conversationId) this.scrollToBottom()
   }
 
-  private async generateAIResponse(forceCompact = false): Promise<void> {
+  private async generateAIResponse(model = this.model, forceCompact = false): Promise<void> {
     // The names are only needed while rendering tool steps, so this does not block the request
     this.refreshConnections().catch((error) => this.$log.warn(`[Agent] Failed to refresh connection names: ${error}`))
-    this.initializeAgent()
+    this.initializeAgent(model)
     const agent = this.aiAgent
     if (!agent) throw new Error('AI Agent not initialized')
 
@@ -1048,7 +1055,7 @@ export default class AgentPanel extends Vue {
     const result = await compactHistory({
       messages,
       conversationId,
-      window: this.contextWindow,
+      window: getContextWindow(agent.model),
       systemTokens: this.systemTokens,
       force: forceCompact,
       summarize: async (older, previousSummary) => {
@@ -1125,12 +1132,12 @@ export default class AgentPanel extends Vue {
       : 0
   }
 
-  private initializeAgent(): void {
+  private initializeAgent(model = this.model): void {
     // Late events from a stopped stream must not act on a different conversation.
     const agent: MQTTXAgent = new MQTTXAgent({
       openAIAPIHost: this.openAIAPIHost,
       openAIAPIKey: this.openAIAPIKey,
-      model: this.model,
+      model,
       currentLang: this.currentLang,
       deps: this.buildDeps(),
       gate: this.gate,
@@ -1157,7 +1164,7 @@ export default class AgentPanel extends Vue {
             )}`,
           )
           await this.finishWithMessage(partialMessage, 'retry')
-          if (agent === this.aiAgent && !this.startCancelled) await this.generateAIResponse(true)
+          if (agent === this.aiAgent && !this.startCancelled) await this.generateAIResponse(model, true)
           return
         }
         this.errorMessage = describeAgentError(error)
@@ -1173,7 +1180,7 @@ export default class AgentPanel extends Vue {
       },
     })
     this.aiAgent = agent
-    this.$log.info(`[Agent] AI Agent initialized with Model: "${this.model}" from "${this.openAIAPIHost}"`)
+    this.$log.info(`[Agent] AI Agent initialized with Model: "${model}" from "${this.openAIAPIHost}"`)
   }
 
   private scheduleStreamUpdate(responseMessage: AgentMessage): void {
