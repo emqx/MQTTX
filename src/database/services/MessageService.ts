@@ -221,9 +221,8 @@ export default class MessageService {
     const op = mode === 'before' ? '<' : '>'
     const dir = mode === 'before' ? 'DESC' : 'ASC'
     const { cursorId } = options
-    const cursor = cursorId
-      ? `(msg.createAt ${op} :createAt OR (msg.createAt = :createAt AND msg.id ${op} :cursorId))`
-      : `msg.createAt ${op} :createAt`
+    // Row-value comparison keeps the createAt range seek of the (connection_id, createAt) index.
+    const cursor = cursorId ? `(msg.createAt, msg.id) ${op} (:createAt, :cursorId)` : `msg.createAt ${op} :createAt`
 
     const res = await query
       .andWhere(cursor, { createAt, cursorId })
