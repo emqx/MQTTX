@@ -41,6 +41,13 @@ describe('Tree tooltip HTML escaping', () => {
     expectEscaped(html)
   })
 
+  it('renders the stored message time as text', () => {
+    const message = { payload: 'ok', createAt: '12:00 <b>A & B</b>' }
+    const html = callTooltipFormatter({ data: { label: 'leaf', messageCount: 1, subTopicCount: 0, message } })
+
+    expect(html).to.contain('12:00 &lt;b&gt;A &amp; B&lt;/b&gt;')
+  })
+
   it('truncates the raw payload before escaping so no entity is cut in half', () => {
     const payload = `${'a'.repeat(44)}${XSS}`
     const html = callTooltipFormatter({
