@@ -353,7 +353,6 @@
           @focus="loadMessages"
           @handleSend="throttleSendMessage"
           @handleSendTimedMessage="handleCommand('timedMessage')"
-          @onInsertedCode="handleInsertedCode"
         />
       </div>
     </div>
@@ -2378,17 +2377,11 @@ export default class ConnectionsDetail extends Vue {
     return null
   }
 
-  private toggleAgent(show = true) {
+  private toggleAgent() {
     const agentRef = this.getAncestorRef('agent') as AgentPanel | null
     if (!agentRef) return null
-    if (show) agentRef.open('float')
-    else agentRef.closePanel()
+    agentRef.open('float')
     return agentRef
-  }
-
-  private handleInsertedCode() {
-    this.$message.success(this.$tc('agent.insertCodeSuccess'))
-    this.toggleAgent(false)
   }
 
   private handleConnectionSelect(connectionId: string) {

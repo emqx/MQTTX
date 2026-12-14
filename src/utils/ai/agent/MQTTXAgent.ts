@@ -25,8 +25,8 @@ import {
   toHistoryMessages,
   toModelMessages,
 } from '@/utils/ai/agent/messageParts'
-import { AgentMessage, AIModel } from '@/types/agent'
-import { ApprovalGate, PermissionMode, WaitingState, withApproval } from '@/utils/ai/agent/approval'
+import { AgentContextUsage, AgentMessage, AIModel } from '@/types/agent'
+import { ApprovalDecision, ApprovalGate, PermissionMode, WaitingState, withApproval } from '@/utils/ai/agent/approval'
 import { AgentToolDeps } from '@/utils/ai/agent/tools/types'
 import { AGENT_ALWAYS_ASK_TOOLS, AGENT_WRITE_TOOLS, createMQTTTools } from '@/utils/ai/agent/tools'
 import { buildAppContext, renderAppContext } from '@/utils/ai/agent/tools/appContext'
@@ -69,7 +69,7 @@ const PROVIDER_HOSTS: Array<[string, (typeof AImodelsOptions)[number]['value']]>
 export class MQTTXAgent {
   private openAIAPIHost: string
   private openAIAPIKey: string
-  private model: App['model']
+  public readonly model: App['model']
   private currentLang: Language
   private deps: AgentToolDeps
   // The SDK can start execution before its tool-call event reaches the stream reader.
@@ -83,8 +83,8 @@ export class MQTTXAgent {
   // Callback handlers
   public onStreamStart: (() => void) | null = null
   public onUpdate: ((responseMessage: AgentMessage) => void) | null = null
-  /** Tokens of the last finished step (input + output), for the context meter */
-  public onUsage: ((tokens: number) => void) | null = null
+  /** Token usage of the last finished step, for the context meter and breakdown popover */
+  public onUsage: ((usage: AgentContextUsage) => void) | null = null
   public onError: ((error: unknown, partialMessage: AgentMessage) => void) | null = null
   public onComplete: ((responseMessage: AgentMessage) => void) | null = null
   public onAbort: ((responseMessage: AgentMessage) => void) | null = null
@@ -106,7 +106,7 @@ export class MQTTXAgent {
     reasoning: AgentReasoning
     onStreamStart?: () => void
     onUpdate?: (responseMessage: AgentMessage) => void
-    onUsage?: (tokens: number) => void
+    onUsage?: (usage: AgentContextUsage) => void
     onError?: (error: unknown, partialMessage: AgentMessage) => void
     onComplete?: (responseMessage: AgentMessage) => void
     onAbort?: (responseMessage: AgentMessage) => void
@@ -279,7 +279,8 @@ export class MQTTXAgent {
     let isFirstChunk = true
     let lastFinishReason: string | undefined
 
-    this.abortController = new AbortController()
+    const controller = new AbortController()
+    this.abortController = controller
 
     try {
       const [instructions, tools] = await Promise.all([
@@ -288,11 +289,15 @@ export class MQTTXAgent {
       ])
       const appContext = renderAppContext(buildAppContext(this.deps))
       const agent = await this.createAgent(`${instructions}\n\n${appContext}`, tools)
+      if (controller.signal.aborted) {
+        this.handleAbort(responseMessage)
+        return
+      }
       const { fullStream } = await agent.stream({
         // Mentions of a connection are the message's own `connection` parts; the text is sent as typed.
         // A compaction marker becomes the summary in front of the messages it does not cover.
         messages: toHistoryMessages(messages),
-        abortSignal: this.abortController.signal,
+        abortSignal: controller.signal,
       })
 
       for await (const part of fullStream) {
@@ -309,7 +314,14 @@ export class MQTTXAgent {
           const outputTokens = part.usage?.outputTokens
           // Providers that report nothing leave the meter to its estimate
           if (typeof inputTokens === 'number' && typeof outputTokens === 'number' && this.onUsage) {
-            this.onUsage(inputTokens + outputTokens)
+            this.onUsage({
+              totalTokens: inputTokens + outputTokens,
+              inputTokens,
+              outputTokens,
+              reasoningTokens: part.usage?.outputTokenDetails?.reasoningTokens,
+              cachedInputTokens: part.usage?.inputTokenDetails?.cacheReadTokens,
+              cacheWriteTokens: part.usage?.inputTokenDetails?.cacheWriteTokens,
+            })
           }
         }
         const parts = applyStreamPart(responseMessage.parts || [], part)
@@ -345,7 +357,7 @@ export class MQTTXAgent {
         this.onComplete(responseMessage)
       }
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') {
+      if (controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
         this.handleAbort(responseMessage)
       } else if (this.onError) {
         // Keep what already happened, including tools that ran, so the reply is not lost with the error
@@ -355,7 +367,7 @@ export class MQTTXAgent {
         this.onError(error, responseMessage)
       }
     } finally {
-      this.abortController = null
+      if (this.abortController === controller) this.abortController = null
     }
   }
 
@@ -388,11 +400,13 @@ export class MQTTXAgent {
         this.onUpdate?.({ ...responseMessage })
       },
       // The reply keeps its own copy of the parts, so it must leave the waiting state too
-      onApproved: (toolCallId: string) => {
-        responseMessage.parts = approveToolPart(responseMessage.parts || [], toolCallId)
-        if (this.onUpdate) {
-          this.onUpdate({ ...responseMessage })
-        }
+      onApproved: (toolCallId: string, decision?: ApprovalDecision) => {
+        responseMessage.parts = approveToolPart(responseMessage.parts || [], toolCallId, decision)
+        this.onUpdate?.({ ...responseMessage })
+      },
+      onDenied: (toolCallId: string) => {
+        responseMessage.parts = setToolState(responseMessage.parts || [], toolCallId, 'denied', 'deny')
+        this.onUpdate?.({ ...responseMessage })
       },
     }
 

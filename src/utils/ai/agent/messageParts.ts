@@ -1,6 +1,6 @@
 import fs from 'fs'
 import type { ModelMessage, TextStreamPart, ToolSet, AssistantContent, ToolContent, ToolResultPart } from 'ai'
-import { AgentMessage, AgentMessagePart, AgentToolState } from '@/types/agent'
+import { AgentMessage, AgentMessagePart, AgentToolApprovalDecision, AgentToolState } from '@/types/agent'
 import { resolveArchiveSync } from './files'
 import { renderSkillPrompt } from './skills'
 import { renderConnectionPrompt } from './mentions'
@@ -98,8 +98,8 @@ const PRIVATE_FIELDS = new Set([
   'ALPNProtocols',
 ])
 
-/** Strip legacy private fields both when recording a step and when replaying a stored conversation. */
-const publicToolData = (name: string, value: unknown): unknown => {
+/** Strip private fields when recording, displaying or replaying a tool step. */
+export const publicToolData = (name: string, value: unknown): unknown => {
   if (!value || typeof value !== 'object') return value
   if (CONNECTION_TOOLS.has(name)) {
     return JSON.parse(
@@ -182,6 +182,7 @@ export const applyStreamPart = (parts: AgentMessagePart[], part: TextStreamPart<
       const denied = (part.output as { denied?: boolean } | undefined)?.denied === true
       return updateTool(part.toolCallId, {
         state: denied ? 'denied' : 'done',
+        ...(denied ? { approvalDecision: 'deny' as const } : {}),
         output: publicToolData(part.toolName, part.output),
         finishedAt: Date.now(),
       })
@@ -212,25 +213,35 @@ export const applyStreamPart = (parts: AgentMessagePart[], part: TextStreamPart<
 }
 
 /**
- * Sets the state of one tool part, used by the approval flow
+ * Sets the state (and optional approval outcome) of one tool part, used by the approval flow
  */
 export const setToolState = (
   parts: AgentMessagePart[],
   toolCallId: string,
   state: AgentToolState,
+  approvalDecision?: AgentToolApprovalDecision,
 ): AgentMessagePart[] =>
   parts.map((part) => {
     if (part.type !== 'tool' || part.toolCallId !== toolCallId) return part
-    return state === 'awaiting-credentials' ? { ...part, state, credentials: true } : { ...part, state }
+    return {
+      ...part,
+      state,
+      ...(state === 'awaiting-credentials' ? { credentials: true } : {}),
+      ...(approvalDecision ? { approvalDecision } : {}),
+    }
   })
 
 /**
  * Marks an approved tool part as running again; its duration counts from the approval, not the request
  */
-export const approveToolPart = (parts: AgentMessagePart[], toolCallId: string): AgentMessagePart[] =>
+export const approveToolPart = (
+  parts: AgentMessagePart[],
+  toolCallId: string,
+  decision: AgentToolApprovalDecision = 'once',
+): AgentMessagePart[] =>
   parts.map((part) =>
     part.type === 'tool' && part.toolCallId === toolCallId
-      ? { ...part, state: 'running' as const, startedAt: Date.now() }
+      ? { ...part, state: 'running' as const, approvalDecision: decision, startedAt: Date.now() }
       : part,
   )
 

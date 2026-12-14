@@ -2,6 +2,7 @@ import { expect } from 'chai'
 import { createLocalVue, mount } from '@vue/test-utils'
 import Vuex from 'vuex'
 import AgentMessages from '@/components/agent/AgentMessages.vue'
+import AgentStep from '@/components/agent/AgentStep.vue'
 import type { AgentMessage, AgentToolState } from '@/types/agent'
 
 const render = (state: AgentToolState, live = true) => {
@@ -34,6 +35,31 @@ const render = (state: AgentToolState, live = true) => {
 }
 
 describe('Agent credential transcript', () => {
+  it('shows and copies only public details from legacy connection steps', async () => {
+    const copied: string[] = []
+    const part = {
+      type: 'tool',
+      toolCallId: 'legacy',
+      toolName: 'update_connection',
+      state: 'done',
+      input: { changes: { name: 'Demo', password: 'private-input' } },
+      output: { connectionId: 'one', key: '/private-output' },
+    }
+    const wrapper = mount(AgentStep, {
+      propsData: { part },
+      mocks: { $t: (key: string) => key },
+      methods: { copySection: (_key: string, text: string) => copied.push(text) },
+    })
+    await wrapper.find('.step-row').trigger('click')
+    expect(wrapper.text()).to.contain('Demo').and.not.to.contain('private-')
+    for (const button of wrapper.findAll('.kv-copy').wrappers) button.trigger('click')
+    expect(copied.map((text) => JSON.parse(text))).to.deep.equal([
+      { changes: { name: 'Demo' } },
+      { connectionId: 'one' },
+    ])
+    wrapper.destroy()
+  })
+
   it('renders no duplicate card or empty assistant row while the composer collects credentials', () => {
     const wrapper = render('awaiting-credentials')
     expect(wrapper.find('.turn-agent').exists()).to.equal(false)

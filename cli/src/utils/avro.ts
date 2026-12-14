@@ -1,19 +1,20 @@
-import * as avro from 'avsc'
+import type { Type as AvroType } from 'avsc'
 import * as fs from 'fs'
 import logWrapper from './logWrapper'
 
-const schemaCache: { [key: string]: avro.Type } = {}
+const schemaCache: { [key: string]: AvroType } = {}
 
 export const clearCache = (): void => {
   Object.keys(schemaCache).forEach((key) => delete schemaCache[key])
 }
 
-export const getAvroType = (schemaPath: string): avro.Type => {
+export const getAvroType = (schemaPath: string): AvroType => {
   // first search from cache
   if (schemaCache[schemaPath]) {
     return schemaCache[schemaPath]
   }
 
+  const avro: typeof import('avsc') = require('avsc')
   try {
     const schemaStr = fs.readFileSync(schemaPath, 'utf-8')
     let parsedSchema
@@ -38,7 +39,7 @@ export const getAvroType = (schemaPath: string): avro.Type => {
 }
 
 export const serializeAvroToBuffer = (raw: string | Buffer, avroSchemaPath: string): Buffer => {
-  const type: avro.Type = getAvroType(avroSchemaPath)
+  const type = getAvroType(avroSchemaPath)
 
   let rawMessage = raw.toString('utf-8')
   let parsedMessage
@@ -65,7 +66,7 @@ export const deserializeBufferToAvro = (
   avscSchemaPath: string,
   needFormat: boolean,
 ): string | Buffer => {
-  const type: avro.Type = getAvroType(avscSchemaPath)
+  const type = getAvroType(avscSchemaPath)
 
   try {
     const message = type.fromBuffer(payload)

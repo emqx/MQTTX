@@ -47,7 +47,9 @@ export interface ApprovalContext {
   /** Marks the tool part as waiting for the user */
   onAwaiting: (toolCallId: string, state?: WaitingState) => void
   /** Marks the tool part as running once the user allowed it */
-  onApproved?: (toolCallId: string) => void
+  onApproved?: (toolCallId: string, decision?: ApprovalDecision) => void
+  /** Marks the tool part as denied once the user refused it */
+  onDenied?: (toolCallId: string) => void
 }
 
 export const requestApproval = async (
@@ -59,9 +61,12 @@ export const requestApproval = async (
   if (!alwaysAsk && (ctx.getMode() === 'auto' || ctx.allowedTools.has(name))) return true
   ctx.onAwaiting(toolCallId)
   const decision = await ctx.gate.request(toolCallId)
-  if (decision === 'deny') return false
+  if (decision === 'deny') {
+    ctx.onDenied?.(toolCallId)
+    return false
+  }
   if (decision === 'always' && !alwaysAsk) ctx.allowedTools.add(name)
-  ctx.onApproved?.(toolCallId)
+  ctx.onApproved?.(toolCallId, decision)
   return true
 }
 

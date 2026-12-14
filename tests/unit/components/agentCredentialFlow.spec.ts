@@ -278,7 +278,7 @@ describe('Agent credential approval flow', () => {
     vm.conversations = [{ id: 'old' }, { id: 'new' }]
     vm.startCancelled = false
     const next = vm.requestCredentials(vm.gate, getDefaultRecord(), false, { toolCallId: 'new', focus: 'default' })
-    await vm.finishWithMessage({ conversationId: 'old', content: '' }, gate)
+    await vm.finishWithMessage({ conversationId: 'old', content: '' }, gate, 'complete')
     expect(wrapper.find('form').exists()).to.equal(true)
     cancelPrompt()
     expect(await next).to.equal(false)

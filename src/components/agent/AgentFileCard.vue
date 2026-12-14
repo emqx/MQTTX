@@ -1,7 +1,8 @@
 <template>
-  <div class="file-card">
+  <div class="file-card" :class="{ 'is-open': expanded }">
     <div class="file-head">
-      <button class="file-toggle" type="button" :aria-expanded="String(expanded)" @click="expanded = !expanded">
+      <button class="file-toggle" type="button" :aria-expanded="String(expanded)" @click="toggleExpand">
+        <i class="file-chev" :class="expanded ? 'el-icon-arrow-down' : 'el-icon-arrow-right'" aria-hidden="true"></i>
         <span class="file-ico">
           <i class="el-icon-folder-opened"></i>
         </span>
@@ -11,19 +12,52 @@
         </span>
       </button>
       <div class="file-actions">
-        <button class="btn" :disabled="missing" @click="download">{{ $t('agent.fileCard.download') }}</button>
-        <button class="btn" :disabled="missing" @click="showInFolder">
+        <button class="btn" type="button" :disabled="missing" @click="download">
+          {{ $t('agent.fileCard.download') }}
+        </button>
+        <button class="btn" type="button" :disabled="missing" @click="showInFolder">
           {{ $t('agent.fileCard.showInFolder') }}
         </button>
       </div>
     </div>
     <div v-if="missing" class="file-missing">{{ $t('agent.fileCard.missing') }}</div>
-    <ul v-if="expanded && files.length" class="file-list">
-      <li v-for="file in files" :key="file.path">
-        <span class="file-path" :title="file.path">{{ file.path }}</span>
-        <span class="file-size">{{ formatSize(file.size) }}</span>
-      </li>
-    </ul>
+    <div v-if="expanded && treeNodes.length" class="file-tree-panel">
+      <ul class="file-tree" role="tree">
+        <agent-file-tree-node
+          v-for="node in treeNodes"
+          :key="node.path"
+          :node="node"
+          :depth="0"
+          :expanded-folders="expandedFolders"
+          :selected-path="selectedPath"
+          @toggle-folder="toggleFolder"
+          @select-file="previewFile"
+        />
+      </ul>
+      <div v-if="selectedPath" class="file-preview" data-test="file-preview">
+        <div v-if="loadingPreview" class="file-preview-state">
+          <i class="el-icon-loading"></i>
+          <span>{{ $t('agent.fileCard.loadingPreview') }}</span>
+        </div>
+        <div v-else-if="preview && preview.binary" class="file-preview-state">
+          <span>{{ $t('agent.fileCard.binaryPreview') }}</span>
+        </div>
+        <div v-else-if="preview" class="file-preview-code">
+          <agent-code-block
+            :code="preview.content"
+            :language="preview.language"
+            :filename="preview.path"
+            :closed="true"
+            :copy-text="$t('common.copy')"
+            :copied-text="$t('common.copied')"
+          />
+          <div v-if="preview.truncated" class="file-preview-note">{{ $t('agent.fileCard.previewTruncated') }}</div>
+        </div>
+        <div v-else class="file-preview-state">
+          <span>{{ $t('agent.fileCard.missing') }}</span>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -35,6 +69,10 @@ import { app, dialog, getCurrentWindow, shell } from '@electron/remote'
 import { AgentMessagePart } from '@/types/agent'
 import { formatBytes } from '@/utils/formatter'
 import { resolveArchive } from '@/utils/ai/agent/files'
+import { buildFileTree, collectFolderPaths, readArchiveFile } from '@/utils/ai/agent/fileTree'
+import type { ArchiveFilePreview, FileTreeNode } from '@/utils/ai/agent/fileTree'
+import AgentFileTreeNode from './AgentFileTreeNode.vue'
+import AgentCodeBlock from './AgentCodeBlock.vue'
 
 interface FileEntry {
   path: string
@@ -53,12 +91,17 @@ interface SaveFilesOutput {
   size?: number
 }
 
-@Component
+@Component({ components: { AgentFileTreeNode, AgentCodeBlock } })
 export default class AgentFileCard extends Vue {
   @Prop({ required: true }) readonly part!: Extract<AgentMessagePart, { type: 'tool' }>
 
   private expanded = false
   private missing = false
+  private expandedFolders: Record<string, boolean> = {}
+  private selectedPath: string | null = null
+  private loadingPreview = false
+  private preview: ArchiveFilePreview | null = null
+  private previewCache: Record<string, ArchiveFilePreview | null> = {}
 
   get input(): SaveFilesInput {
     return (this.part.input ?? {}) as SaveFilesInput
@@ -76,6 +119,10 @@ export default class AgentFileCard extends Vue {
     return this.input.files ?? []
   }
 
+  get treeNodes(): FileTreeNode[] {
+    return buildFileTree(this.files)
+  }
+
   get fileCountLabel(): string {
     return this.$tc('agent.fileCard.fileCount', this.files.length, { n: this.files.length })
   }
@@ -86,11 +133,51 @@ export default class AgentFileCard extends Vue {
   }
 
   created() {
+    this.initFolders()
     this.refresh()
   }
 
-  private formatSize(size: number): string {
-    return formatBytes(size)
+  private initFolders() {
+    const folders = collectFolderPaths(this.treeNodes)
+    const map: Record<string, boolean> = {}
+    for (const folder of folders) map[folder] = true
+    this.expandedFolders = map
+  }
+
+  private toggleExpand() {
+    this.expanded = !this.expanded
+  }
+
+  private toggleFolder(folderPath: string) {
+    this.$set(this.expandedFolders, folderPath, !this.expandedFolders[folderPath])
+  }
+
+  private async previewFile(filePath: string) {
+    if (this.selectedPath === filePath) {
+      this.selectedPath = null
+      this.preview = null
+      return
+    }
+    this.selectedPath = filePath
+    if (Object.prototype.hasOwnProperty.call(this.previewCache, filePath)) {
+      this.preview = this.previewCache[filePath]
+      return
+    }
+    this.loadingPreview = true
+    this.preview = null
+    try {
+      const target = await this.resolve()
+      if (!target) {
+        this.missing = true
+        this.preview = null
+        return
+      }
+      const loaded = await readArchiveFile(target, filePath)
+      this.previewCache[filePath] = loaded
+      if (this.selectedPath === filePath) this.preview = loaded
+    } finally {
+      this.loadingPreview = false
+    }
   }
 
   private async refresh() {

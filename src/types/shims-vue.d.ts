@@ -6,7 +6,7 @@ declare module 'uuid/v5' {
 
 declare module 'vue-click-outside'
 declare module 'monaco-proto-lint'
-declare module 'vue-markdown'
+declare module 'markdown-it'
 declare module 'crypto-js'
 
 declare module '*.css'
