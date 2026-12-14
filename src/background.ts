@@ -151,9 +151,6 @@ function handleIpcMessages() {
       message: 'There are currently no updates available.',
     })
   })
-  ipcMain.on('insertCodeToEditor', (event, ...args) => {
-    event.sender.send('insertCodeToEditor', ...args)
-  })
   ipcMain.on('rebuildDatabase', (event) => {
     try {
       rebuildDatabase(ORMConfig.database as string)

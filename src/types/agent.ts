@@ -17,6 +17,23 @@ export type AgentRole = 'system' | 'user' | 'assistant'
 export type AgentToolState = 'awaiting-approval' | 'running' | 'done' | 'error' | 'denied'
 
 /**
+ * Recorded user approval outcome for a tool call that requested confirmation
+ */
+export type AgentToolApprovalDecision = 'once' | 'always' | 'deny'
+
+/**
+ * Token usage snapshot reported by the provider on a finished step
+ */
+export interface AgentContextUsage {
+  totalTokens: number
+  inputTokens?: number
+  outputTokens?: number
+  reasoningTokens?: number
+  cachedInputTokens?: number
+  cacheWriteTokens?: number
+}
+
+/**
  * Kind of a file the user attached to a message
  */
 export type AgentAttachmentKind = 'image' | 'certificate' | 'private-key' | 'bundle' | 'text'
@@ -89,6 +106,7 @@ export type AgentMessagePart =
       title?: string
       input: unknown
       state: AgentToolState
+      approvalDecision?: AgentToolApprovalDecision
       output?: unknown
       error?: string
       startedAt?: number
