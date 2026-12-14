@@ -159,6 +159,51 @@ describe('Agent inline credential form', () => {
     })
   })
 
+  it('requires fresh consent to use saved credentials when disabling broker verification', async () => {
+    Object.assign(record, {
+      protocol: 'mqtts',
+      ssl: true,
+      certType: 'self',
+      cert: '/offline/client.crt',
+      key: '/offline/client.key',
+      rejectUnauthorized: true,
+    })
+    render(record, false, { toolCallId: 'tls', focus: 'tls' })
+    await clickButton('settings.advanced')
+    const verify = wrapper.find('.tls-options input[type=checkbox]')
+    const consent = () => wrapper.find('[role=alert] input[type=checkbox]')
+    const save = wrapper.find('button[type=submit]').element as HTMLButtonElement
+    expect(consent().exists()).to.equal(false)
+    await verify.setChecked(false)
+    expect(wrapper.text()).to.contain('agent.credentials.confirmUnverified')
+    expect(save.disabled).to.equal(true)
+    await submit()
+    expect(wrapper.emitted().decide).to.equal(undefined)
+    expect(record.rejectUnauthorized).to.equal(true)
+
+    await consent().setChecked(true)
+    expect(save.disabled).to.equal(false)
+    await verify.setChecked(true)
+    expect(consent().exists()).to.equal(false)
+    await verify.setChecked(false)
+    expect(save.disabled).to.equal(true)
+    await consent().setChecked(true)
+    await submit()
+    expect(wrapper.emitted().decide).to.deep.equal([['once']])
+    expect(record).to.include({ rejectUnauthorized: false, password: 'saved', key: '/offline/client.key' })
+  })
+
+  it('keeps the regular TLS warning when there are no saved credentials to reuse', async () => {
+    Object.assign(record, { protocol: 'mqtts', ssl: true, username: '', password: '' })
+    render(record)
+    await clickButton('settings.advanced')
+    await wrapper.find('input[type=checkbox]').setChecked(false)
+    expect(wrapper.text()).to.contain('agent.credentials.unverified')
+    expect(wrapper.find('[role=alert] input').exists()).to.equal(false)
+    await submit()
+    expect(record.rejectUnauthorized).to.equal(false)
+  })
+
   it('shows targets and edits as plain text and focuses TLS file selection without login fields', async () => {
     Object.assign(record, { name: 'Office', ssl: true, protocol: 'wss', path: '/mqtt?token=local-only' })
     const changes = '<b>Keep Alive</b> 90'

@@ -34,6 +34,12 @@
         <div v-if="prompt.changes">{{ prompt.changes }}</div>
         <div v-if="prompt.changedBroker" role="alert">{{ $t('agent.credentials.changedBroker') }}</div>
         <div v-if="!prompt.tls" role="alert">{{ $t('agent.credentials.noTls') }}</div>
+        <div v-else-if="needsConsent" role="alert">
+          <label class="check">
+            <input v-model="confirmedUnverified" type="checkbox" required />
+            {{ $t('agent.credentials.confirmUnverified') }}
+          </label>
+        </div>
         <div v-else-if="!form.rejectUnauthorized" role="alert">{{ $t('agent.credentials.unverified') }}</div>
 
         <div v-if="section === 'certificates'" key="certificates" class="credential-files">
@@ -60,7 +66,7 @@
             <input id="agent-alpn" v-model.trim="form.ALPNProtocols" autocomplete="off" spellcheck="false" />
           </label>
           <label class="check">
-            <input v-model="form.rejectUnauthorized" type="checkbox" />
+            <input v-model="form.rejectUnauthorized" type="checkbox" @change="confirmedUnverified = false" />
             {{ $t('agent.credentials.verifyServer') }}
           </label>
         </div>
@@ -128,6 +134,7 @@ export default class AgentCredentialCard extends Vue {
   private section = this.initialSection()
   private error = ''
   private picking = false
+  private confirmedUnverified = false
 
   get title(): string {
     const key = this.prompt.focus === 'default' ? 'title' : this.prompt.focus + 'Title'
@@ -151,8 +158,12 @@ export default class AgentCredentialCard extends Vue {
     return this.files.some((key) => this.form[key] !== this.prompt.initial[key])
   }
 
+  get needsConsent(): boolean {
+    return this.prompt.hasSavedCredentials && this.prompt.initial.rejectUnauthorized && !this.form.rejectUnauthorized
+  }
+
   get saveDisabled(): boolean {
-    if (this.picking) return true
+    if (this.picking || (this.needsConsent && !this.confirmedUnverified)) return true
     const { initial, editing, changedBroker, previousName, changes } = this.prompt
     if (!editing || changedBroker || previousName || changes) return false
     const fields = Object.keys(initial) as (keyof typeof initial)[]
@@ -331,7 +342,7 @@ export default class AgentCredentialCard extends Vue {
       font-size: 13px;
     }
   }
-  .credential-fields .check {
+  .credential-body .check {
     display: flex;
     align-items: center;
     gap: 6px;

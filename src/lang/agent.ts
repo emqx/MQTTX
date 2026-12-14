@@ -345,6 +345,14 @@ export default {
       hu: 'A tanúsítvány ellenőrzése ki van kapcsolva. Az MQTTX nem tudja ellenőrizni a broker kilétét.',
       ko: '인증서 확인이 꺼져 있어 브로커의 신원을 확인할 수 없습니다.',
     },
+    confirmUnverified: {
+      zh: '我同意向未经验证的服务器发送已保存的凭据。',
+      en: 'I agree to send saved credentials to this unverified broker.',
+      tr: 'Kayıtlı kimlik bilgilerimi doğrulanmamış bu sunucuya göndermeyi kabul ediyorum.',
+      ja: 'このブローカーの身元を確認せずに、保存済みの認証情報を送信することに同意します。',
+      hu: 'Hozzájárulok, hogy a mentett hitelesítési adatok erre a nem ellenőrzött kiszolgálóra kerüljenek.',
+      ko: '신원이 확인되지 않은 이 브로커에 저장된 인증 정보를 보내는 데 동의합니다.',
+    },
     pairRequired: {
       zh: '请选择匹配的客户端证书和私钥，或两项都留空。',
       en: 'Select a client certificate and matching private key, or leave both blank.',

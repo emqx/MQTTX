@@ -1,4 +1,5 @@
 import { getUrl } from '@/utils/mqttUtils'
+import { hasCredentials } from './tools/helpers'
 import type { CredentialRequest } from './tools/types'
 
 interface CredentialForm extends SSLPath {
@@ -12,6 +13,7 @@ interface CredentialForm extends SSLPath {
 export interface CredentialPrompt extends CredentialRequest {
   initial: CredentialForm
   hasPassword: boolean
+  hasSavedCredentials: boolean
   changedBroker: boolean
   editing: boolean
   name: string
@@ -44,6 +46,7 @@ export const createCredentialPrompt = (
     ...options,
     initial,
     hasPassword,
+    hasSavedCredentials: editing && !changedBroker && (hasCredentials(draft) || /[?#]/.test(draft.path)),
     changedBroker,
     editing,
     name: options.previousName ? `${options.previousName} → ${draft.name}` : draft.name,

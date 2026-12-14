@@ -16,6 +16,7 @@ describe('Agent credential approval flow', () => {
   const invoke = ipcRenderer.invoke
   let wrapper: Wrapper<Vue>
   let vm: any
+  let connection: ConnectionModel
   let saved: ConnectionModel[]
   let deps: AgentToolDeps
 
@@ -62,7 +63,7 @@ describe('Agent credential approval flow', () => {
       saved.push(draft)
       return { ...draft, id: 'one' }
     }
-    const record = { ...getDefaultRecord(), id: 'one', name: 'Test', username: 'old-user', password: 'old-password' }
+    connection = { ...getDefaultRecord(), id: 'one', name: 'Test', username: 'old-user', password: 'old-password' }
     deps = {
       router: { currentRoute: { query: {} } },
       bridge: { current: () => null, open: async () => ({ getClient: () => ({ connected: true }) }) },
@@ -70,7 +71,7 @@ describe('Agent credential approval flow', () => {
       services: {
         connectionService: {
           getAll: async () => [],
-          get: async () => record,
+          get: async () => connection,
           create: save,
           update: async (_: string, draft: ConnectionModel) => save(draft),
         },
@@ -151,11 +152,14 @@ describe('Agent credential approval flow', () => {
     expect(JSON.stringify([last!, toHistoryMessages([last!])])).not.to.match(/local-only|discarded/)
   })
 
-  it('keeps ordinary edits gated but never skips a changed destination or a credential request', async () => {
-    const reply = { parts: [] }
-    const tools = await (agent() as any).buildTools(reply)
-    const update = (toolCallId: string, changes: object) =>
+  const updateTool = async () => {
+    const tools = await (agent() as any).buildTools({ parts: [] })
+    return (toolCallId: string, changes: Record<string, unknown>) =>
       tools.update_connection.execute({ connectionId: 'one', changes }, { toolCallId })
+  }
+
+  it('keeps ordinary edits gated but never skips a changed destination or a credential request', async () => {
+    const update = await updateTool()
     const ordinary = update('normal', { keepalive: 50 })
     await tick()
     expect(wrapper.find('form').exists()).to.equal(false)
@@ -178,8 +182,39 @@ describe('Agent credential approval flow', () => {
     expect(saved.map((record) => record.password)).to.deep.equal(['old-password', 'replacement'])
   })
 
+  it('requires confirmation in Auto mode and clears saved credentials on a protocol-only downgrade', async () => {
+    deps.getPermissionMode = () => 'auto'
+    Object.assign(connection, {
+      protocol: 'mqtts',
+      port: 8883,
+      ssl: true,
+      certType: 'self',
+      ca: 'old-ca',
+      cert: 'old-cert',
+      key: 'old-key',
+    })
+    const update = await updateTool()
+    const move = update('move', { host: 'other.example' })
+    await tick()
+    expect(wrapper.text()).to.contain('mqtts://other.example:8883')
+    cancelPrompt()
+    expect(await move).to.include({ denied: true })
+    expect(saved).to.be.empty
+    expect(connection).to.include({ password: 'old-password', key: 'old-key' })
+
+    const downgrade = update('downgrade', { protocol: 'mqtt', port: connection.port })
+    await tick()
+    expect(wrapper.text()).to.contain('agent.credentials.changedBroker')
+    expect(wrapper.text()).to.contain('agent.credentials.noTls')
+    expect(saved).to.be.empty
+    wrapper.find('form').trigger('submit')
+    await downgrade
+    expect(saved).to.have.length(1)
+    expect(saved[0]).to.include({ protocol: 'mqtt', ssl: false, username: '', password: '', ca: '', cert: '', key: '' })
+  })
+
   it('previews the rename with TLS changes and leaves the last opened connection alone on cancel', async () => {
-    const tools = await (agent() as any).buildTools({ parts: [] })
+    const update = await updateTool()
     const read = deps.services.connectionService.get
     const reads: unknown[] = []
     deps.services.connectionService.get = (id, options) => {
@@ -187,7 +222,7 @@ describe('Agent credential approval flow', () => {
       return read(id, options)
     }
     const changes = { name: 'Office', protocol: 'mqtts', configureTls: true, keepalive: 90 }
-    const pending = tools.update_connection.execute({ connectionId: 'one', changes }, { toolCallId: 'tls' })
+    const pending = update('tls', changes)
     await tick()
     expect(wrapper.text()).to.contain('Test → Office')
     expect(wrapper.text()).to.contain('Keep Alive 90s')
@@ -198,14 +233,10 @@ describe('Agent credential approval flow', () => {
   })
 
   it('does not overwrite a connection edited while the private form was open', async () => {
-    const tools = await (agent() as any).buildTools({ parts: [] })
-    const pending = tools.update_connection.execute(
-      { connectionId: 'one', changes: { requestCredentials: true } },
-      { toolCallId: 'edit' },
-    )
+    const update = await updateTool()
+    const pending = update('edit', { requestCredentials: true })
     await tick()
-    const current = await deps.services.connectionService.get('one')
-    deps.services.connectionService.get = async () => ({ ...current!, updateAt: 'changed' })
+    connection = { ...connection, updateAt: 'changed' }
     wrapper.find('#agent-password').setValue('replacement')
     wrapper.find('form').trigger('submit')
     const result = await pending.catch((error: Error) => error)
