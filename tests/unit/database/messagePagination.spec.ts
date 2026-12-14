@@ -262,6 +262,7 @@ describe('MessageService history pagination (SQLite)', () => {
   describe('messages sharing the same createAt', () => {
     const tied = ['a', 'b', 'c', 'd', 'e'].map((key) => makeMessage(30001, { id: `tie-${key}` }))
     const expected = ['message-10001', 'message-20001', ...tied.map((m) => m.id), 'message-40001', 'message-50001']
+    const limit = 2
     const seedTied = async () => {
       await seed([10001, 20001, 40001, 50001])
       await repository.save(tied.slice().reverse())
@@ -271,9 +272,9 @@ describe('MessageService history pagination (SQLite)', () => {
       await seedTied()
       const collected: MessageModel[] = []
       let boundary: { id?: string; createAt: string } = { id: 'message-99999', createAt: timestamp(110000) }
-      for (let page = 0; page < 4; page++) {
+      for (let page = 0; page < Math.ceil(expected.length / limit); page++) {
         const result = await service.loadMore('connection', boundary.createAt, 'before', {
-          limit: 2,
+          limit,
           cursorId: boundary.id,
         })
         if (!result.list.length) break
@@ -287,9 +288,9 @@ describe('MessageService history pagination (SQLite)', () => {
       await seedTied()
       const collected: MessageModel[] = []
       let boundary: { id?: string; createAt: string } = { createAt: timestamp(0) }
-      for (let page = 0; page < 4; page++) {
+      for (let page = 0; page < Math.ceil(expected.length / limit); page++) {
         const result = await service.loadMore('connection', boundary.createAt, 'after', {
-          limit: 2,
+          limit,
           cursorId: boundary.id,
         })
         if (!result.list.length) break
