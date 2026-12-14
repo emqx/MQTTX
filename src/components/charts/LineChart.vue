@@ -259,10 +259,10 @@ export default class LineChart extends Vue {
         textStyle: { color: colors.text, fontSize: 12 },
         formatter: (params: any) => {
           if (!params || params.length === 0) return ''
-          const data = params[0]
-          const time = this.formatTooltipTime(data.data[0])
-          const value = this.formatReadableValue(data.data[1])
-          const label = echarts.format.encodeHTML(`${data.seriesName}: ${value}`)
+          const { seriesName, data } = params[0]
+          const time = this.formatTooltipTime(data[0])
+          const value = this.formatReadableValue(data[1])
+          const label = echarts.format.encodeHTML(`${seriesName}: ${value}`)
           return `${time}<br/>${label}`
         },
       },

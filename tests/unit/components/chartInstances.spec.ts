@@ -43,24 +43,26 @@ describe('ECharts instances', () => {
   })
 
   it('renders a line chart label as text and keeps the tooltip layout', async () => {
+    const id = 'chart-tooltip'
     const seriesName = 'Temperature <b>A & B</b>'
     const chartData = { xData: ['2026-01-01T00:00:00Z'], seriesData: [{ name: 'value', data: [12345] }] }
     wrapper = shallowMount<Vue>(LineChart, {
       localVue,
       store: new Vuex.Store({ getters: { currentTheme: () => 'light' } }),
       attachToDocument: true,
-      propsData: { id: 'chart-tooltip', seriesName, data: { chartData } },
+      propsData: { id, seriesName, data: { chartData } },
     })
     await wrapper.vm.$nextTick()
-    await new Promise((resolve) => setTimeout(resolve, 150))
 
-    const { tooltip, series } = (wrapper.vm as any).myChart.getOption()
-    const content = document.createElement('div')
-    content.innerHTML = tooltip[0].formatter([{ seriesName: series[0].name, data: series[0].data[0] }])
+    const container = document.getElementById(id)!
+    const chart = echarts.getInstanceByDom(container)!
+    await new Promise<void>((resolve) => chart.on('updated', () => resolve()))
 
-    expect(content.textContent).to.contain(`${seriesName}: 12.35k`)
-    expect(content.querySelector('b')).to.equal(null)
-    expect(content.querySelector('br')).not.to.equal(null)
+    chart.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: 0 })
+
+    expect(container.textContent).to.contain(`${seriesName}: 12.35k`)
+    expect(container.querySelector('b')).to.equal(null)
+    expect(container.querySelector('br')).not.to.equal(null)
   })
 
   const cases = [
