@@ -1,23 +1,33 @@
 import { expect } from 'chai'
 import path from 'path'
-import ElementUI from 'element-ui'
 import { dialog } from '@electron/remote'
-import { createLocalVue, mount, Wrapper } from '@vue/test-utils'
+import { mount, Wrapper } from '@vue/test-utils'
 import Vue from 'vue'
-import AgentConnectionDialog from '@/components/agent/AgentConnectionDialog.vue'
+import AgentCredentialCard from '@/components/agent/AgentCredentialCard.vue'
 import { getDefaultRecord } from '@/utils/mqttUtils'
+import { createCredentialPrompt } from '@/utils/ai/agent/credentialPrompt'
 import { createConnectionTools } from '@/utils/ai/agent/tools/connections'
 import type { AgentToolDeps, CredentialRequest } from '@/utils/ai/agent/tools/types'
 
-describe('Agent connection dialog', () => {
+describe('Agent inline credential form', () => {
   let wrapper: Wrapper<Vue>
   let record: ConnectionModel
   const showOpenDialog = dialog.showOpenDialog
-  const open = (
+
+  const render = (
     draft: ConnectionModel,
     changedBroker = false,
-    options?: Omit<CredentialRequest, 'toolCallId'>,
-  ): Promise<boolean | 'dismissed'> => (wrapper.vm as any).open(draft, changedBroker, options)
+    options: CredentialRequest = { toolCallId: 'edit', focus: 'default' },
+  ) => {
+    const prompt = createCredentialPrompt(draft, changedBroker, options)
+    wrapper = mount(AgentCredentialCard, {
+      propsData: { prompt },
+      attachToDocument: true,
+      sync: false,
+      mocks: { $t: (key: string) => key, $tc: (key: string) => key },
+    })
+  }
+
   const pick = async (field: string, file: string) => {
     Object.assign(dialog, { showOpenDialog: async () => ({ canceled: false, filePaths: [file] }) })
     wrapper.find('#agent-' + field).trigger('click')
@@ -25,15 +35,13 @@ describe('Agent connection dialog', () => {
     await wrapper.vm.$nextTick()
   }
 
+  const submit = async () => {
+    wrapper.find('form').trigger('submit')
+    await wrapper.vm.$nextTick()
+  }
+
   beforeEach(() => {
-    const localVue = createLocalVue()
-    localVue.use(ElementUI)
-    record = { ...getDefaultRecord(), host: 'broker.example', username: 'user', password: 'saved' }
-    wrapper = mount(AgentConnectionDialog, {
-      localVue,
-      sync: false,
-      mocks: { $t: (key: string) => key, $tc: (key: string) => key },
-    })
+    record = { ...getDefaultRecord(), id: 'one', host: 'broker.example', username: 'user', password: 'saved' }
   })
 
   afterEach(() => {
@@ -46,8 +54,12 @@ describe('Agent connection dialog', () => {
     const deps = {
       router: { currentRoute: { query: {} } },
       bridge: { open: async () => {} },
-      requestCredentials: async (draft: ConnectionModel, changedBroker: boolean, options: CredentialRequest) =>
-        (await open(draft, changedBroker, options)) === true,
+      requestCredentials: (draft: ConnectionModel, changedBroker: boolean, options: CredentialRequest) => {
+        render(draft, changedBroker, options)
+        return new Promise<boolean>((resolve) => {
+          wrapper.vm.$once('decide', (decision: string) => resolve(decision === 'once'))
+        })
+      },
       services: {
         connectionService: {
           getAll: async () => [],
@@ -59,45 +71,51 @@ describe('Agent connection dialog', () => {
       },
     } as unknown as AgentToolDeps
     const input = { name: 'Test', host: 'broker.example', protocol: 'mqtts' }
-    const pending = createConnectionTools(deps).create_connection.execute!(input, {} as any)
-    await wrapper.vm.$nextTick()
+    const pending = createConnectionTools(deps).create_connection.execute!(input, {
+      toolCallId: 'new',
+      messages: [],
+      context: undefined,
+    })
+    expect(wrapper.find('.primary').text()).to.contain('connections.newConnections')
     wrapper.find('#agent-username').setValue('local-user')
     wrapper.find('#agent-password').setValue('local-secret')
-    const advanced = wrapper.findAll('details').at(1)
-    expect(advanced.attributes('open')).to.equal(undefined)
-    advanced.find('summary').trigger('click')
-    expect(advanced.attributes('open')).not.to.equal(undefined)
+    expect(wrapper.find('#agent-alpn').exists()).to.equal(false)
+    wrapper.find('.advanced').trigger('click')
+    await wrapper.vm.$nextTick()
     wrapper.find('#agent-alpn').setValue('local-alpn')
-    wrapper.find('.confirm-button').trigger('click')
+    await submit()
     const result = await pending
     expect(saved).to.include({ username: 'local-user', password: 'local-secret', ALPNProtocols: 'local-alpn' })
     expect(result).to.deep.equal({ name: 'Test', connectionId: 'created' })
-    expect(JSON.stringify({ input, result })).not.to.contain('local-')
+    expect(wrapper.emitted().decide).to.deep.equal([['once']])
+    expect(JSON.stringify({ input, result, events: wrapper.emitted() })).not.to.contain('local-')
   })
 
-  it('shows the endpoint and keeps a saved password out of the form', async () => {
-    const result = open(record)
-    await wrapper.vm.$nextTick()
-    await wrapper.vm.$nextTick()
+  it('renders in place, never fills a saved password and disables unchanged edits', async () => {
+    render(record)
+    expect(wrapper.find('form.approval').exists()).to.equal(true)
+    expect(wrapper.find('[role="dialog"]').exists()).to.equal(false)
+    expect(document.querySelector('.agent-connection-dialog')).to.equal(null)
     expect(wrapper.find('code').text()).to.equal('mqtt://broker.example:1883')
     expect(wrapper.text()).to.contain('agent.credentials.noTls')
+    expect(wrapper.text()).to.contain('agent.credentialCard.private')
     expect(document.activeElement).to.equal(wrapper.find('#agent-username').element)
-    wrapper.find('.confirm-button').trigger('keydown.tab')
-    expect(document.activeElement).to.equal(wrapper.find('.el-dialog__headerbtn').element)
     expect(wrapper.find('#agent-ca').exists()).to.equal(false)
     const password = wrapper.find('#agent-password').element as HTMLInputElement
     expect(password.type).to.equal('password')
     expect(password.value).to.equal('')
     expect(password.placeholder).to.equal('agent.credentials.keepPassword')
+    expect((wrapper.find('.primary').element as HTMLButtonElement).disabled).to.equal(true)
+    await submit()
+    expect(wrapper.emitted().decide).to.equal(undefined)
     wrapper.find('#agent-username').setValue('new-user')
     expect(record.username).to.equal('user')
-    wrapper.find('.confirm-button').trigger('click')
-    expect(await result).to.equal(true)
+    await submit()
+    expect(wrapper.emitted().decide).to.deep.equal([['once']])
     expect(record).to.include({ username: 'new-user', password: 'saved' })
-    expect(wrapper.find('input').exists()).to.equal(false)
   })
 
-  it('focuses password edits and preserves collapsed TLS settings without reopening certificate files', async () => {
+  it('shows just the password for an edit and preserves hidden TLS settings without reopening files', async () => {
     Object.assign(record, {
       ssl: true,
       protocol: 'mqtts',
@@ -106,15 +124,16 @@ describe('Agent connection dialog', () => {
       rejectUnauthorized: false,
       ALPNProtocols: 'mqtt',
     })
-    const result = open(record, false, { focus: 'password' })
-    await wrapper.vm.$nextTick()
-    await wrapper.vm.$nextTick()
+    render(record, false, { toolCallId: 'password', focus: 'password' })
+    expect(wrapper.text()).to.contain('agent.credentials.passwordTitle')
     expect(document.activeElement).to.equal(wrapper.find('#agent-password').element)
-    expect(wrapper.find('details[open]').exists()).to.equal(false)
+    expect(wrapper.findAll('input').length).to.equal(1)
+    expect(wrapper.find('#agent-password').attributes('placeholder')).to.equal('agent.credentials.newPassword')
+    expect(wrapper.find('#agent-ca').exists()).to.equal(false)
     expect(wrapper.text()).to.contain('agent.credentials.unverified')
     wrapper.find('#agent-password').setValue('updated')
-    wrapper.find('.confirm-button').trigger('click')
-    expect(await result).to.equal(true)
+    await submit()
+    expect(wrapper.emitted().decide).to.deep.equal([['once']])
     expect(record).to.include({
       password: 'updated',
       ca: '/offline/ca.crt',
@@ -124,37 +143,33 @@ describe('Agent connection dialog', () => {
     })
   })
 
-  it('shows the target and additional edits as plain text and focuses the TLS file selector', async () => {
+  it('shows targets and edits as plain text and focuses TLS file selection without login fields', () => {
     Object.assign(record, { name: 'Office', ssl: true, protocol: 'wss', path: '/mqtt?token=local-only' })
     const changes = '<b>Keep Alive</b> 90'
-    const result = open(record, false, { focus: 'tls', changes })
-    await wrapper.vm.$nextTick()
-    await wrapper.vm.$nextTick()
-    expect(wrapper.find('.target').text()).to.contain('Office')
+    render(record, false, { toolCallId: 'tls', focus: 'tls', changes, previousName: 'Test' })
+    expect(wrapper.text()).to.contain('agent.credentials.tlsTitle')
+    expect(wrapper.text()).to.contain('Test → Office')
     expect(wrapper.find('code').text()).to.equal('wss://broker.example:1883/mqtt')
     expect(wrapper.text()).not.to.contain('local-only')
-    expect(wrapper.find('.changes').text()).to.equal(changes)
-    expect(wrapper.find('.changes b').exists()).to.equal(false)
-    expect(wrapper.find('details[open] #agent-ca').exists()).to.equal(true)
-    expect(wrapper.find('details[open] #agent-alpn').exists()).to.equal(false)
+    expect(wrapper.text()).to.contain(changes)
+    expect(wrapper.find('b').exists()).to.equal(false)
+    expect(wrapper.find('#agent-password').exists()).to.equal(false)
+    expect(wrapper.find('#agent-alpn').exists()).to.equal(false)
     expect(document.activeElement).to.equal(wrapper.find('#agent-ca').element)
     wrapper.find('.cancel').trigger('click')
-    expect(await result).to.equal(false)
+    expect(wrapper.emitted().decide).to.deep.equal([['deny']])
   })
 
   it('requires a username for MQTT 3.1.1 unless the saved password is removed', async () => {
     record.mqttVersion = '3.1.1'
-    const result = open(record)
-    await wrapper.vm.$nextTick()
+    render(record)
     wrapper.find('#agent-username').setValue('')
-    wrapper.find('.confirm-button').trigger('click')
-    await wrapper.vm.$nextTick()
+    await submit()
     expect(wrapper.text()).to.contain('agent.credentials.usernameRequired')
     expect(record.password).to.equal('saved')
-    wrapper.find('.el-checkbox input').setChecked(true)
-    await wrapper.vm.$nextTick()
-    wrapper.find('.confirm-button').trigger('click')
-    expect(await result).to.equal(true)
+    wrapper.find('input[type=checkbox]').setChecked(true)
+    await submit()
+    expect(wrapper.emitted().decide).to.deep.equal([['once']])
     expect(record).to.include({ username: '', password: '' })
   })
 
@@ -170,33 +185,31 @@ describe('Agent connection dialog', () => {
       key,
       rejectUnauthorized: false,
     })
-    const result = open(record, true)
-    await wrapper.vm.$nextTick()
+    render(record, true)
     expect(wrapper.find('code').text()).to.equal('wss://broker.example:8084/mqtt')
     expect(wrapper.text()).to.contain('agent.credentials.changedBroker')
     for (const field of ['username', 'password']) {
       expect((wrapper.find('#agent-' + field).element as HTMLInputElement).value).to.equal('')
     }
+    wrapper.find('.advanced').trigger('click')
+    await wrapper.vm.$nextTick()
     expect(wrapper.text()).not.to.contain('test-key.pem')
     wrapper.find('#agent-password').setValue(' new password ')
     await pick('cert', cert)
     expect(wrapper.text()).to.contain('test-cert.pem')
     expect(wrapper.html()).not.to.contain(cert)
-    wrapper.find('.confirm-button').trigger('click')
-    await wrapper.vm.$nextTick()
+    await submit()
     expect(wrapper.text()).to.contain('agent.credentials.pairRequired')
     await pick('key', 'missing.key')
-    wrapper.find('.confirm-button').trigger('click')
-    await wrapper.vm.$nextTick()
+    await submit()
     expect(wrapper.text()).to.contain('agent.credentials.fileError')
     expect(record.password).to.equal('saved')
     await pick('key', path.resolve('tests/unit/fixtures/other-key.pem'))
-    wrapper.find('.confirm-button').trigger('click')
-    await wrapper.vm.$nextTick()
+    await submit()
     expect(wrapper.text()).to.contain('agent.credentials.pairRequired')
     await pick('key', key)
-    wrapper.find('.confirm-button').trigger('click')
-    expect(await result).to.equal(true)
+    await submit()
+    expect(wrapper.emitted().decide).to.deep.equal([['once']])
     expect(record).to.include({
       username: '',
       password: ' new password ',
@@ -208,18 +221,17 @@ describe('Agent connection dialog', () => {
     expect(JSON.stringify(wrapper.emitted())).not.to.contain('new password')
   })
 
-  it('discards edits on Escape without leaving a password in the document', async () => {
-    const result = open(record)
-    await wrapper.vm.$nextTick()
+  it('denies on Escape without sharing or applying the entered password', () => {
+    render(record)
     const input = wrapper.find('#agent-password')
     input.setValue('edited')
     input.trigger('keydown.esc')
-    expect(await result).to.equal('dismissed')
+    expect(wrapper.emitted().decide).to.deep.equal([['deny']])
     expect(record.password).to.equal('saved')
-    expect(document.querySelector('#agent-password')).to.equal(null)
+    expect(JSON.stringify(wrapper.emitted())).not.to.contain('edited')
   })
 
-  it('ignores a file picker opened for a cancelled request', async () => {
+  it('prevents saving with an open file picker and isolates late selections from later requests', async () => {
     let select!: () => void
     const selected = new Promise<void>((resolve) => {
       select = resolve
@@ -228,36 +240,17 @@ describe('Agent connection dialog', () => {
       showOpenDialog: () => selected.then(() => ({ canceled: false, filePaths: ['old.key'] })),
     })
     const secured = { ...record, ssl: true, protocol: 'mqtts' as const }
-    const first = open(secured)
-    await wrapper.vm.$nextTick()
+    render(secured, false, { toolCallId: 'first', focus: 'tls', changes: 'Keep Alive 90s' })
     wrapper.find('#agent-key').trigger('click')
+    await submit()
+    expect(wrapper.emitted().decide).to.equal(undefined)
     wrapper.find('.cancel').trigger('click')
-    expect(await first).to.equal(false)
-    const second = open(secured)
+    expect(wrapper.emitted().decide).to.deep.equal([['deny']])
+    wrapper.destroy()
+    render(secured, false, { toolCallId: 'second', focus: 'tls' })
     select()
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(wrapper.text()).not.to.contain('old.key')
-    wrapper.find('.confirm-button').trigger('click')
-    expect(await second).to.equal(true)
     expect(secured.key).to.equal('')
-  })
-
-  it('rejects concurrent requests and discards edits on dismissal or teardown', async () => {
-    const result = open(record)
-    expect((wrapper.vm as any).isOpen).to.equal(true)
-    expect(await open(getDefaultRecord())).to.equal(false)
-    await wrapper.vm.$nextTick()
-    wrapper.find('#agent-password').setValue('edited')
-    wrapper.find('.el-dialog__headerbtn').trigger('click')
-    expect(await result).to.equal('dismissed')
-    expect((wrapper.vm as any).isOpen).to.equal(false)
-    expect(record.password).to.equal('saved')
-    expect(wrapper.find('input').exists()).to.equal(false)
-
-    const pending = open(record)
-    await wrapper.vm.$nextTick()
-    expect((wrapper.find('#agent-password').element as HTMLInputElement).value).to.equal('')
-    wrapper.destroy()
-    expect(await pending).to.equal(false)
   })
 })

@@ -2,37 +2,61 @@ import { expect } from 'chai'
 import { ipcRenderer } from 'electron'
 import { createLocalVue, mount, Wrapper } from '@vue/test-utils'
 import Vue from 'vue'
-import ElementUI from 'element-ui'
 import AgentPanel from '@/components/agent/AgentPanel.vue'
-import AgentConnectionDialog from '@/components/agent/AgentConnectionDialog.vue'
 import { getDefaultRecord } from '@/utils/mqttUtils'
 import { MQTTXAgent } from '@/utils/ai/agent/MQTTXAgent'
-import { ApprovalGate } from '@/utils/ai/agent/approval'
 import type { AgentToolDeps, CredentialRequest } from '@/utils/ai/agent/tools/types'
 import { toHistoryMessages } from '@/utils/ai/agent/messageParts'
 import type { AgentMessage } from '@/types/agent'
 
-const panel = (AgentPanel as any).options.methods
+const panel = (AgentPanel as any).options
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe('Agent credential approval flow', () => {
   const invoke = ipcRenderer.invoke
-  let dialog: Wrapper<Vue>
+  let wrapper: Wrapper<Vue>
   let vm: any
   let saved: ConnectionModel[]
   let deps: AgentToolDeps
 
   beforeEach(() => {
     ipcRenderer.invoke = (async () => []) as typeof ipcRenderer.invoke
-    const localVue = createLocalVue()
-    localVue.use(ElementUI)
-    dialog = mount(AgentConnectionDialog, {
-      localVue,
+    // Keep the real panel, queue and inline form. Isolate startup and persistence.
+    const options = {
+      ...panel,
+      created: [],
+      watch: {},
+      computed: {
+        ...panel.computed,
+        isFullRoute: () => false,
+        mode: () => 'float',
+        activeConnection: () => ({}),
+        model: () => 'test',
+        agentReasoning: () => 'provider-default',
+      },
+      methods: { ...panel.methods, emitStatus: () => {} },
+    }
+    wrapper = mount(options, {
+      localVue: createLocalVue(),
       sync: false,
+      attachToDocument: true,
+      stubs: {
+        AgentHeader: true,
+        AgentMessages: true,
+        AgentComposer: {
+          template: '<div class="normal-composer"/>',
+          methods: {
+            addFiles: () => {
+              throw Error('Unexpected chat attachment')
+            },
+          },
+        },
+      },
       mocks: { $t: (key: string) => key, $tc: (key: string) => key },
     })
-    const gate = new ApprovalGate()
-    vm = { ...panel, connectionDialog: dialog.vm, showAgent: true, gate, allowedTools: new Set(), emitStatus: () => {} }
+    vm = wrapper.vm
+    vm.floatOpen = true
+    const gate = vm.gate
     saved = []
     const save = async (draft: ConnectionModel) => {
       saved.push(draft)
@@ -58,8 +82,7 @@ describe('Agent credential approval flow', () => {
   })
 
   afterEach(() => {
-    vm.stopRun()
-    dialog.destroy()
+    wrapper.destroy()
     ipcRenderer.invoke = invoke
   })
 
@@ -76,7 +99,7 @@ describe('Agent credential approval flow', () => {
       reasoning: 'provider-default',
     })
 
-  it('resumes a fresh form from the live card and approves only the save, even if execution starts first', async () => {
+  it('confirms only the save inline, then asks separately to connect even if execution starts first', async () => {
     const instance = agent()
     const states: string[] = []
     let last: AgentMessage
@@ -104,22 +127,17 @@ describe('Agent credential approval flow', () => {
     const done = instance.generateResponse([])
     await tick()
     expect(states).to.deep.equal(['awaiting-credentials'])
-    expect(dialog.find('.confirm-button').text()).to.equal('connections.newConnections')
-    dialog.find('#agent-password').setValue('discarded')
-    dialog.find('#agent-password').trigger('keydown.esc')
-    await tick()
-    expect(saved).to.be.empty
+    expect(wrapper.find('.normal-composer').isVisible()).to.equal(false)
+    expect(wrapper.find('form').exists()).to.equal(true)
     vm.isResponseStream = true
     vm.messages = [{ role: 'user' }, { role: 'assistant' }]
     await vm.regenerate()
     await vm.sendMessage('another request')
     expect(vm.messages).to.have.length(2)
-    vm.handleCredentials({ toolCallId: 'save', action: 'open' })
+    wrapper.find('#agent-password').setValue('local-only')
+    wrapper.find('form').trigger('submit')
     await tick()
-    expect((dialog.find('#agent-password').element as HTMLInputElement).value).to.equal('')
-    dialog.find('#agent-password').setValue('local-only')
-    dialog.find('.confirm-button').trigger('click')
-    await tick()
+    expect(wrapper.find('.normal-composer').isVisible()).to.equal(true)
     expect(saved).to.have.length(1)
     expect(saved[0].password).to.equal('local-only')
     expect(states).to.deep.equal(['awaiting-credentials', 'running', 'done', 'awaiting-approval'])
@@ -135,24 +153,24 @@ describe('Agent credential approval flow', () => {
       tools.update_connection.execute({ connectionId: 'one', changes }, { toolCallId })
     const ordinary = update('normal', { keepalive: 50 })
     await tick()
-    expect(vm.connectionDialog.isOpen).to.equal(false)
+    expect(wrapper.find('form').exists()).to.equal(false)
     vm.gate.decide('normal', 'always')
     await ordinary
     expect(saved[0].keepalive).to.equal(50)
     const first = update('first', { host: 'other.example' })
     const second = update('second', { requestCredentials: true })
     await tick()
-    expect(dialog.find('code').text()).to.contain('other.example')
-    dialog.find('.cancel').trigger('click')
+    expect(wrapper.findAll('form')).to.have.length(1)
+    expect(wrapper.text()).to.contain('other.example')
+    wrapper.find('#agent-password').setValue('discarded')
+    wrapper.find('#agent-password').trigger('keydown.esc')
     expect(await first).to.include({ denied: true })
-    vm.handleCredentials({ toolCallId: 'second', action: 'open' })
-    await tick()
-    expect(document.activeElement).to.equal(dialog.find('#agent-password').element)
-    dialog.find('.el-dialog__headerbtn').trigger('click')
-    await tick()
-    vm.handleCredentials({ toolCallId: 'second', action: 'cancel' })
-    expect(await second).to.include({ denied: true })
-    expect(saved).to.have.length(1)
+    await vm.$nextTick()
+    expect((wrapper.find('#agent-password').element as HTMLInputElement).value).to.equal('')
+    wrapper.find('#agent-password').setValue('replacement')
+    wrapper.find('form').trigger('submit')
+    await second
+    expect(saved.map((record) => record.password)).to.deep.equal(['old-password', 'replacement'])
   })
 
   it('previews the rename with TLS changes and leaves the last opened connection alone on cancel', async () => {
@@ -166,11 +184,9 @@ describe('Agent credential approval flow', () => {
     const changes = { name: 'Office', protocol: 'mqtts', configureTls: true, keepalive: 90 }
     const pending = tools.update_connection.execute({ connectionId: 'one', changes }, { toolCallId: 'tls' })
     await tick()
-    expect(dialog.find('.target strong').text()).to.equal('Test → Office')
-    expect(dialog.find('.changes').text()).to.equal('Keep Alive 90s')
-    expect(dialog.find('.confirm-button').text()).to.equal('common.save')
-    expect(document.activeElement).to.equal(dialog.find('#agent-ca').element)
-    dialog.find('.cancel').trigger('click')
+    expect(wrapper.text()).to.contain('Test → Office')
+    expect(wrapper.text()).to.contain('Keep Alive 90s')
+    wrapper.find('.cancel').trigger('click')
     expect(await pending).to.include({ denied: true })
     expect(reads).to.deep.equal([{ remember: false }])
     expect(saved).to.be.empty
@@ -185,46 +201,51 @@ describe('Agent credential approval flow', () => {
     await tick()
     const current = await deps.services.connectionService.get('one')
     deps.services.connectionService.get = async () => ({ ...current!, updateAt: 'changed' })
-    dialog.find('.confirm-button').trigger('click')
+    wrapper.find('#agent-password').setValue('replacement')
+    wrapper.find('form').trigger('submit')
     const result = await pending.catch((error: Error) => error)
     expect(result.message).to.include('changed while waiting')
     expect(saved).to.be.empty
   })
 
-  it('does not revive a dismissed form or close a newer one when a previous reply finishes', async () => {
-    const gate = vm.gate
-    const tools = await (agent() as any).buildTools({ parts: [] })
-    const pending = tools.create_connection.execute(
-      { name: 'Test', host: 'test.example', protocol: 'mqtts' },
-      { toolCallId: 'old' },
-    )
-    await tick()
-    vm.connectionDialog.dismiss()
-    vm.stopRun()
-    expect(await pending).to.include({ denied: true })
-    vm.conversations = [{ id: 'old' }, { id: 'new' }]
-    const next = vm.connectionDialog.open(getDefaultRecord(), false)
-    await vm.finishWithMessage({ conversationId: 'old', content: '' }, gate)
-    expect(vm.connectionDialog.isOpen).to.equal(true)
-    vm.connectionDialog.cancel()
-    expect(await next).to.equal(false)
-    expect(saved).to.be.empty
-  })
-
-  it('cancels background requests on a conversation switch and ignores late actions', async () => {
-    vm.showAgent = false
+  it('discards unsaved inputs on hide and ignores file drops while the private prompt is active', async () => {
     deps.getPermissionMode = () => 'auto'
     const tools = await (agent() as any).buildTools({ parts: [] })
     const pending = tools.create_connection.execute(
-      { name: 'Test', host: 'test.example', protocol: 'wss' },
-      { toolCallId: 'old' },
+      { name: 'Test', host: 'test.example', protocol: 'mqtts' },
+      { toolCallId: 'visible' },
     )
-    expect(vm.connectionDialog.isOpen).to.equal(false)
-    vm.stopRun()
-    vm.showAgent = true
-    vm.handleCredentials({ toolCallId: 'old', action: 'open' })
+    await tick()
+    const event = { dataTransfer: { types: ['Files'], files: [{}] } }
+    vm.onDragEnter(event)
+    expect(vm.fileDropActive).to.equal(false)
+    vm.onDrop(event)
+    wrapper.find('#agent-password').setValue('discarded')
+    await wrapper.setData({ floatOpen: false })
+    expect(wrapper.find('form').exists()).to.equal(false)
+    await wrapper.setData({ floatOpen: true })
+    expect((wrapper.find('#agent-password').element as HTMLInputElement).value).to.equal('')
+    wrapper.find('.cancel').trigger('click')
     expect(await pending).to.include({ denied: true })
-    expect(vm.connectionDialog.isOpen).to.equal(false)
+    expect(saved).to.be.empty
+  })
+
+  it('drains queued requests on a conversation switch and ignores an older reply finishing', async () => {
+    const gate = vm.gate
+    const tools = await (agent() as any).buildTools({ parts: [] })
+    const input = { name: 'Test', host: 'test.example', protocol: 'wss' }
+    const pending = ['old', 'queued'].map((toolCallId) => tools.create_connection.execute(input, { toolCallId }))
+    await tick()
+    vm.stopRun()
+    for (const result of await Promise.all(pending)) expect(result).to.include({ denied: true })
+    expect(vm.credentialQueue).to.be.empty
+    vm.conversations = [{ id: 'old' }, { id: 'new' }]
+    vm.startCancelled = false
+    const next = vm.requestCredentials(vm.gate, getDefaultRecord(), false, { toolCallId: 'new', focus: 'default' })
+    await vm.finishWithMessage({ conversationId: 'old', content: '' }, gate)
+    expect(vm.credentialPrompt.toolCallId).to.equal('new')
+    wrapper.find('.cancel').trigger('click')
+    expect(await next).to.equal(false)
     expect(saved).to.be.empty
   })
 })

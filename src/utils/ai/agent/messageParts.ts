@@ -218,11 +218,10 @@ export const setToolState = (
   parts: AgentMessagePart[],
   toolCallId: string,
   state: AgentToolState,
-  credentials?: ToolPart['credentials'],
 ): AgentMessagePart[] =>
   parts.map((part) => {
     if (part.type !== 'tool' || part.toolCallId !== toolCallId) return part
-    return credentials ? { ...part, state, credentials } : { ...part, state }
+    return state === 'awaiting-credentials' ? { ...part, state, credentials: true } : { ...part, state }
   })
 
 /**

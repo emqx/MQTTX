@@ -61,6 +61,7 @@ export default class AgentApprovalCard extends Vue {
   @Prop({ default: () => ({}) }) readonly connectionNames!: Record<string, string>
 
   mounted() {
+    if (document.activeElement?.closest('.credential-prompt')) return
     ;(this.$refs.card as HTMLElement)?.focus()
   }
 

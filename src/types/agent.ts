@@ -89,8 +89,8 @@ export type AgentMessagePart =
       title?: string
       input: unknown
       state: AgentToolState
-      /** Display only. Never store the local form or the WebSocket query here. */
-      credentials?: { endpoint: string }
+      /** Only a marker. The local form never enters the transcript. */
+      credentials?: boolean
       output?: unknown
       error?: string
       startedAt?: number

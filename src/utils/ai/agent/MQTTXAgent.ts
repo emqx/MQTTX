@@ -26,7 +26,7 @@ import {
   toModelMessages,
 } from '@/utils/ai/agent/messageParts'
 import { AgentMessage, AIModel } from '@/types/agent'
-import { ApprovalGate, PermissionMode, withApproval } from '@/utils/ai/agent/approval'
+import { ApprovalGate, PermissionMode, WaitingState, withApproval } from '@/utils/ai/agent/approval'
 import { AgentToolDeps } from '@/utils/ai/agent/tools/types'
 import { AGENT_ALWAYS_ASK_TOOLS, AGENT_WRITE_TOOLS, createMQTTTools } from '@/utils/ai/agent/tools'
 import { buildAppContext, renderAppContext } from '@/utils/ai/agent/tools/appContext'
@@ -73,7 +73,7 @@ export class MQTTXAgent {
   private currentLang: Language
   private deps: AgentToolDeps
   // The SDK can start execution before its tool-call event reaches the stream reader.
-  private earlyRequests = new Map<string, { endpoint: string } | undefined>()
+  private earlyRequests = new Map<string, WaitingState>()
   private gate: ApprovalGate
   private allowedTools: Set<string>
   private maxSteps: number
@@ -317,9 +317,12 @@ export class MQTTXAgent {
           continue
         }
         responseMessage.parts = parts
-        if (part.type === 'tool-call' && this.earlyRequests.has(part.toolCallId)) {
-          this.markWaiting(responseMessage, part.toolCallId, this.earlyRequests.get(part.toolCallId))
-          this.earlyRequests.delete(part.toolCallId)
+        if (part.type === 'tool-call') {
+          const state = this.earlyRequests.get(part.toolCallId)
+          if (state) {
+            responseMessage.parts = setToolState(parts, part.toolCallId, state)
+            this.earlyRequests.delete(part.toolCallId)
+          }
         }
 
         if (isFirstChunk) {
@@ -368,11 +371,6 @@ export class MQTTXAgent {
     }
   }
 
-  private markWaiting(message: AgentMessage, id: string, credentials?: { endpoint: string }) {
-    const state = credentials ? 'awaiting-credentials' : 'awaiting-approval'
-    message.parts = setToolState(message.parts || [], id, state, credentials)
-  }
-
   /**
    * Builds the tool set for one reply: MQTT tools plus MCP tools, with approval on every write
    */
@@ -381,12 +379,12 @@ export class MQTTXAgent {
       gate: this.gate,
       getMode: (): PermissionMode => this.deps.getPermissionMode(),
       allowedTools: this.allowedTools,
-      onAwaiting: (toolCallId: string, credentials?: { endpoint: string }) => {
+      onAwaiting: (toolCallId: string, state: WaitingState = 'awaiting-approval') => {
         if (!responseMessage.parts?.some((part) => part.type === 'tool' && part.toolCallId === toolCallId)) {
-          this.earlyRequests.set(toolCallId, credentials)
+          this.earlyRequests.set(toolCallId, state)
           return
         }
-        this.markWaiting(responseMessage, toolCallId, credentials)
+        responseMessage.parts = setToolState(responseMessage.parts, toolCallId, state)
         this.onUpdate?.({ ...responseMessage })
       },
       // The reply keeps its own copy of the parts, so it must leave the waiting state too

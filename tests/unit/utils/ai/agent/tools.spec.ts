@@ -341,7 +341,7 @@ describe('MQTT tools', () => {
       expect(updateCalls).to.be.empty
     })
 
-    it('discards a draft when the saved connection changes during the dialog', async () => {
+    it('discards a draft when the saved connection changes while waiting for confirmation', async () => {
       deps.requestCredentials = async () => {
         deps.services.connectionService.get = async () => ({ ...connection, host: 'other.example' })
         return true
@@ -351,7 +351,7 @@ describe('MQTT tools', () => {
       expect(updateCalls).to.be.empty
     })
 
-    it('keeps dialog and storage errors private', async () => {
+    it('keeps form and storage errors private', async () => {
       const fail = async (): Promise<never> => {
         throw new Error('local-only')
       }

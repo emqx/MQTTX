@@ -66,7 +66,7 @@ describe('AgentMessages.buildBlocks', () => {
     expect(blocks[0].part.text).to.equal('New thinking')
   })
 
-  it('replaces a credential step with one card without swallowing a neighboring approval', () => {
+  it('leaves credential input to the composer and preserves a neighboring approval', () => {
     const message: AgentMessage = {
       id: '1',
       role: 'assistant',
@@ -78,7 +78,7 @@ describe('AgentMessages.buildBlocks', () => {
           toolCallId: 'b',
           toolName: 'update_connection',
           input: { changes: { requestCredentials: true } },
-          credentials: { endpoint: 'mqtts://broker.example:8883' },
+          credentials: true,
           state: 'awaiting-credentials',
         },
         {
@@ -91,14 +91,8 @@ describe('AgentMessages.buildBlocks', () => {
       ],
     }
     const blocks = buildBlocks(message, true)
-    expect(blocks.map((block) => block.kind)).to.deep.equal(['steps', 'credentials', 'steps', 'approval'])
-    expect(blocks[1]).to.deep.equal({
-      kind: 'credentials',
-      toolCallId: 'b',
-      state: 'awaiting-credentials',
-      endpoint: 'mqtts://broker.example:8883',
-    })
-    expect(blocks[3].part.toolCallId).to.equal('c')
+    expect(blocks.map((block) => block.kind)).to.deep.equal(['steps', 'approval'])
+    expect(blocks[1].part.toolCallId).to.equal('c')
   })
 
   it('leaves historical connection calls without credential metadata in their step group', () => {

@@ -3,7 +3,7 @@ import { tool, ToolSet } from 'ai'
 import { getDefaultRecord, getMQTTProtocol, getUrl } from '@/utils/mqttUtils'
 import type { AgentToolDeps } from './types'
 import { ApprovalContext, requestApproval } from '../approval'
-import { credentialEndpoint, hasCredentials, now, sanitizeConnection } from './helpers'
+import { hasCredentials, now, sanitizeConnection } from './helpers'
 import { findGroup } from './groups'
 import { emitAgentDataChanged } from '../agentEvents'
 import { provisionZeroEmqx } from '../zeroEmqx'
@@ -109,7 +109,7 @@ const confirmConnection = async (
   const changedBroker = !!current && getUrl(current) !== getUrl(draft)
   const reviewTarget = current ? changedBroker && (current.ssl || draft.ssl || hasCredentials(current)) : draft.ssl
   if (current && changedBroker) {
-    // Query parameters and enhanced authentication can carry secrets the dialog cannot edit.
+    // Query parameters and enhanced authentication can carry secrets the card cannot edit.
     if (
       /[?#]/.test(current.path) ||
       current.properties?.authenticationMethod ||
@@ -134,7 +134,7 @@ const confirmConnection = async (
   if (input.requestCredentials || input.configureTls || reviewTarget) {
     if (!deps.requestCredentials) return false
     const focus = input.configureTls ? 'tls' : current && !changedBroker ? 'password' : 'default'
-    approval?.onAwaiting(toolCallId, { endpoint: credentialEndpoint(draft) })
+    approval?.onAwaiting(toolCallId, 'awaiting-credentials')
     const saved = await deps
       .requestCredentials(draft, changedBroker, {
         toolCallId,
@@ -223,7 +223,7 @@ export const createConnectionTools = (deps: AgentToolDeps, approval?: ApprovalCo
     title: 'Create connection',
     description:
       'Create a new MQTT connection configuration and open it in MQTTX. The connection is not connected; call connect afterwards. ' +
-      'Use requestCredentials for sign-in or configureTls for certificates. TLS connections always open the local form.',
+      'Use requestCredentials for sign-in or configureTls for certificates. TLS connections require confirmation in the chat input area.',
     inputSchema: createSchema,
     execute: async (input, options) => {
       assertNotEditing(deps)

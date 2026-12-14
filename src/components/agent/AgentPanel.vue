@@ -12,7 +12,6 @@
       @dragleave="onDragLeave"
       @drop.prevent="onDrop"
     >
-      <agent-connection-dialog ref="connectionDialog" />
       <div v-if="fileDropActive" class="drop-overlay">
         <div class="drop-overlay-text">{{ $t('agent.attachments.dropHere') }}</div>
       </div>
@@ -88,7 +87,6 @@
             :compacting="compacting"
             @load-more="loadMoreMessages"
             @approve="handleApproval"
-            @credentials="handleCredentials"
             @continue="handleContinue"
             @regenerate="regenerate"
             @retry="regenerate"
@@ -97,7 +95,14 @@
             @suggest="sendMessage"
           />
 
+          <agent-credential-card
+            v-if="showAgent && credentialPrompt"
+            :key="credentialPrompt.toolCallId"
+            :prompt="credentialPrompt"
+            @decide="handleCredentials"
+          />
           <agent-composer
+            v-show="!credentialPrompt"
             ref="composer"
             v-model="currentPublishMsg"
             :disabled="isSending || isResponseStream"
@@ -127,7 +132,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Ref, Vue, Watch } from 'vue-property-decorator'
+import { Component, Vue, Watch } from 'vue-property-decorator'
 import { Getter } from 'vuex-class'
 import { getAgentMessageId } from '@/utils/idGenerator'
 import useServices from '@/database/useServices'
@@ -135,7 +140,7 @@ import AgentHeader from './AgentHeader.vue'
 import AgentSidebar from './AgentSidebar.vue'
 import AgentMessages from './AgentMessages.vue'
 import AgentComposer from './AgentComposer.vue'
-import AgentConnectionDialog from './AgentConnectionDialog.vue'
+import AgentCredentialCard from './AgentCredentialCard.vue'
 import { AgentAttachmentPart, AgentMessage, AgentMessagePart } from '@/types/agent'
 import { MQTTXAgent } from '@/utils/ai/agent/MQTTXAgent'
 import {
@@ -156,6 +161,7 @@ import type { AgentReasoning } from '@/utils/ai/reasoning'
 import { isConnectionConnected } from '@/utils/ai/agent/mentions'
 import type { ConnectionMention } from '@/utils/ai/agent/mentions'
 import { connectionBridge } from '@/utils/ai/agent/connectionBridge'
+import { createCredentialPrompt, CredentialPrompt } from '@/utils/ai/agent/credentialPrompt'
 import type { AgentToolDeps, CredentialRequest } from '@/utils/ai/agent/tools/types'
 import { globalEventBus } from '@/utils/globalEventBus'
 import {
@@ -193,7 +199,7 @@ const CONNECTION_CHANGE_TOOLS = new Set([
   'delete_connection',
 ])
 
-@Component({ components: { AgentHeader, AgentSidebar, AgentMessages, AgentComposer, AgentConnectionDialog } })
+@Component({ components: { AgentHeader, AgentSidebar, AgentMessages, AgentComposer, AgentCredentialCard } })
 export default class AgentPanel extends Vue {
   @Getter('openAIAPIHost') private openAIAPIHost!: string
   @Getter('openAIAPIKey') private openAIAPIKey!: string
@@ -242,7 +248,7 @@ export default class AgentPanel extends Vue {
   private estimatedTokens = 0
   /** What the last reply reported, per conversation; only in memory, never stored */
   private usageByConversation: Record<string, number> = {}
-  @Ref('connectionDialog') private connectionDialog?: AgentConnectionDialog
+  private credentialQueue: CredentialPrompt[] = []
   private connections: Pick<ConnectionModel, 'id' | 'name' | 'host' | 'port'>[] = []
   private permissionMode: PermissionMode = 'ask'
   private autoConfirmed = false
@@ -355,29 +361,31 @@ export default class AgentPanel extends Vue {
       }))
   }
 
-  /** Closing the form discards its fields. The waiting card can start a fresh form for this call. */
+  get credentialPrompt(): CredentialPrompt | undefined {
+    return this.credentialQueue[0]
+  }
+
+  // Parallel tool calls share one input area. Only a decision crosses the approval gate.
   private async requestCredentials(
     gate: ApprovalGate,
     draft: ConnectionModel,
     changedBroker: boolean,
     options: CredentialRequest,
   ): Promise<boolean> {
-    const dialog = this.connectionDialog
-    if (!dialog) return false
-    const active = () => gate === this.gate && !this.startCancelled
-    while (active()) {
-      if (this.showAgent && !dialog.isOpen) {
-        const decision = await dialog.open(draft, changedBroker, options)
-        if (!active()) return false
-        if (decision !== 'dismissed') return decision
-      }
-      if ((await gate.request(options.toolCallId)) !== 'once') return false
+    if (gate !== this.gate || this.startCancelled) return false
+    const prompt = createCredentialPrompt(draft, changedBroker, options)
+    this.credentialQueue.push(prompt)
+    this.dragDepth = 0
+    try {
+      const decision = await gate.request(options.toolCallId)
+      return decision === 'once' && gate === this.gate && !this.startCancelled
+    } finally {
+      this.credentialQueue = this.credentialQueue.filter((item) => item !== prompt)
     }
-    return false
   }
 
-  private handleCredentials({ toolCallId, action }: { toolCallId: string; action: 'open' | 'cancel' }) {
-    this.gate.decide(toolCallId, action === 'open' ? 'once' : 'deny')
+  private handleCredentials(decision: 'once' | 'deny') {
+    if (this.credentialPrompt) this.gate.decide(this.credentialPrompt.toolCallId, decision)
   }
 
   private buildDeps(gate: ApprovalGate): AgentToolDeps {
@@ -414,7 +422,7 @@ export default class AgentPanel extends Vue {
     if (!wasOpen) this.loadConversations()
     this.emitStatus()
     // Focus the composer when the window opens, but not when it only changed mode
-    if (!wasOpen) {
+    if (!wasOpen && !this.credentialPrompt) {
       this.$nextTick(() => (this.$refs.composer as AgentComposer | undefined)?.focus())
     }
   }
@@ -519,7 +527,7 @@ export default class AgentPanel extends Vue {
   }
 
   private onDragEnter(event: DragEvent) {
-    if (this.hasDraggedFiles(event)) this.dragDepth += 1
+    if (!this.credentialPrompt && this.hasDraggedFiles(event)) this.dragDepth += 1
   }
 
   private onDragLeave() {
@@ -528,6 +536,7 @@ export default class AgentPanel extends Vue {
 
   private onDrop(event: DragEvent) {
     this.dragDepth = 0
+    if (this.credentialPrompt) return
     const files = Array.from(event.dataTransfer?.files ?? [])
     if (files.length) (this.$refs.composer as AgentComposer | undefined)?.addFiles(files)
   }
@@ -1062,10 +1071,10 @@ export default class AgentPanel extends Vue {
   }
 
   private async finishWithMessage(responseMessage: AgentMessage, gate: ApprovalGate): Promise<void> {
-    // A stopped reply still belongs in its original history, but it cannot dismiss a newer form.
+    // A stopped reply still belongs in its original history, but it cannot dismiss a newer prompt.
     const targetId = responseMessage.conversationId
     if (gate === this.gate) {
-      this.connectionDialog?.cancel()
+      this.credentialQueue = []
       this.clearStreamUpdate()
     } else if (!this.conversations.some((conversation) => conversation.id === targetId)) {
       return
@@ -1196,7 +1205,7 @@ export default class AgentPanel extends Vue {
     this.startCancelled = true
     this.aiAgent?.abort()
     this.gate.denyAll()
-    this.connectionDialog?.cancel()
+    this.credentialQueue = []
   }
 
   private onGlobalKeydown(event: KeyboardEvent) {
@@ -1241,7 +1250,6 @@ export default class AgentPanel extends Vue {
     this.emitStatus()
     // Connections may have been renamed or created outside the Agent; history shows the current names
     if (this.showAgent) this.refreshConnections()
-    else this.connectionDialog?.dismiss()
     this.$nextTick(() => setTimeout(() => this.scrollToBottom(), 100))
   }
 

@@ -7,7 +7,7 @@ interface PendingApproval {
 }
 
 /**
- * Holds the tool calls that wait for a user decision in `ask` mode.
+ * Holds tool calls waiting for approval or local input.
  *
  * The AI SDK approval flow restarts a request after the client answers, which does not fit an
  * agent that runs in the same process as its UI: here the tool simply awaits the decision.
@@ -38,12 +38,14 @@ export class ApprovalGate {
   }
 }
 
+export type WaitingState = 'awaiting-approval' | 'awaiting-credentials'
+
 export interface ApprovalContext {
   gate: ApprovalGate
   getMode: () => PermissionMode
   allowedTools: Set<string>
   /** Marks the tool part as waiting for the user */
-  onAwaiting: (toolCallId: string, credentials?: { endpoint: string }) => void
+  onAwaiting: (toolCallId: string, state?: WaitingState) => void
   /** Marks the tool part as running once the user allowed it */
   onApproved?: (toolCallId: string) => void
 }

@@ -4,8 +4,6 @@ import Vuex from 'vuex'
 import AgentMessages from '@/components/agent/AgentMessages.vue'
 import type { AgentMessage, AgentToolState } from '@/types/agent'
 
-const endpoint = 'wss://broker.example:8084/<b>mqtt</b>'
-
 const render = (state: AgentToolState, live = true) => {
   const localVue = createLocalVue()
   localVue.use(Vuex)
@@ -21,7 +19,7 @@ const render = (state: AgentToolState, live = true) => {
         input: { password: 'private-input' },
         output: { key: 'private-output' },
         error: 'private-error',
-        credentials: { endpoint },
+        credentials: true,
         state,
       },
     ],
@@ -35,20 +33,11 @@ const render = (state: AgentToolState, live = true) => {
   })
 }
 
-describe('Agent credential card', () => {
-  it('shows the target as plain text and routes both actions to the live tool', () => {
+describe('Agent credential transcript', () => {
+  it('renders no duplicate card or empty assistant row while the composer collects credentials', () => {
     const wrapper = render('awaiting-credentials')
-    expect(wrapper.find('code').text()).to.equal(endpoint)
-    expect(wrapper.find('b').exists()).to.equal(false)
-    expect(wrapper.text()).to.contain('agent.credentialCard.private')
+    expect(wrapper.find('.turn-agent').exists()).to.equal(false)
     expect(wrapper.html()).not.to.contain('private-')
-    wrapper.find('.btn.primary').trigger('click')
-    wrapper.find('.btn.text').trigger('click')
-    expect(wrapper.emitted().credentials).to.deep.equal([
-      [{ toolCallId: 'request', action: 'open' }],
-      [{ toolCallId: 'request', action: 'cancel' }],
-    ])
-    expect(wrapper.emitted().approve).to.equal(undefined)
     wrapper.destroy()
   })
 

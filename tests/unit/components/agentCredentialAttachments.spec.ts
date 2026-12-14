@@ -4,7 +4,7 @@ import AgentComposer from '@/components/agent/AgentComposer.vue'
 const methods = (AgentComposer as any).options.methods
 
 describe('Agent credential attachments', () => {
-  it('directs credential files and pasted PEM to the private dialog', async () => {
+  it('directs credential files and pasted PEM to the private card', async () => {
     const warnings: string[] = []
     const ctx = {
       attachments: [],
