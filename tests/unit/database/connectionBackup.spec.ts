@@ -333,6 +333,14 @@ describe('Desktop connection backup (native SQLite)', () => {
     })
   }
 
+  it('preserves both legacy and millisecond message timestamps', async () => {
+    const timestamps = ['2024-02-29 09:08:07', '2024-02-29 09:08:07:006']
+    const messages = timestamps.map((createAt, i) => ({ ...message(String(i)), createAt }))
+    expect(await targetService.import([{ ...connection('one'), messages }])).to.equal('ok')
+    const rows = await target.getRepository(MessageEntity).find()
+    expect(rows.map((row) => row.createAt)).to.have.members(timestamps)
+  })
+
   const invalidCases: Array<[string, any]> = [
     ['null input', null],
     ['object instead of array', {}],
@@ -358,6 +366,10 @@ describe('Desktop connection backup (native SQLite)', () => {
     ],
     ['invalid MQTT properties', [{ ...connection('connection'), properties: [] }]],
   ]
+  for (const createAt of ['2026-01-01 00:00:00 <b>UTC</b>', '2026-02-29 00:00:00', '2026-01-01 24:00:00', 123, null]) {
+    const messages = [{ ...message('invalid'), createAt }]
+    invalidCases.push([`message time ${createAt}`, [connection('first'), { ...connection('second'), messages }]])
+  }
   for (const [name, records] of invalidCases) {
     it(`rejects ${name} without writing any entities`, async () => {
       expect(await targetService.import(records)).not.to.equal('ok')

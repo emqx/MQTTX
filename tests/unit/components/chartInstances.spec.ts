@@ -65,6 +65,33 @@ describe('ECharts instances', () => {
     expect(container.querySelector('br')).not.to.equal(null)
   })
 
+  it('renders traffic times, series names and formatted values as text and keeps the marker', () => {
+    const id = 'traffic-tooltip'
+    const time = '12:00 <b>A & B</b>'
+    const name = 'Traffic <b>in</b>'
+    const formatter = (value: number) => `${value} <b>bytes</b>`
+    const chartData = {
+      xData: [time],
+      seriesData: [{ name, data: [42], areaStyle: { colorFrom: '#00B572', colorTo: '#ffffff' } }],
+    }
+    wrapper = shallowMount<Vue>(LineChartExtent, {
+      localVue,
+      store: new Vuex.Store({ getters: { currentTheme: () => 'light' } }),
+      attachToDocument: true,
+      propsData: { id, chartData, formatter },
+    })
+
+    const container = document.getElementById(id)!
+    const chart = echarts.getInstanceByDom(container)!
+    chart.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: 0 })
+
+    const tooltip = container.querySelector('br')!.parentElement!
+    expect(tooltip.textContent).to.contain(time)
+    expect(tooltip.textContent).to.contain(`${name}: ${formatter(42)}`)
+    expect(tooltip.querySelector('b')).to.equal(null)
+    expect(tooltip.querySelector('span')).not.to.equal(null)
+  })
+
   const cases = [
     { name: 'LineChart', component: LineChart, field: 'myChart', prop: 'data' },
     { name: 'BigNumber', component: BigNumber, field: 'myChart', prop: 'data' },

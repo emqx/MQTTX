@@ -74,11 +74,12 @@ export default class LineChartExtent extends Vue {
           },
         },
         formatter: (params: any[]) => {
-          let result = `${params[0].axisValue}<br/>`
-          params.forEach((param) => {
-            const value = this.formatter ? this.formatter(param.value) : param.value
-            result += `${param.marker} ${param.seriesName}: ${value}<br/>`
-          })
+          let result = `${echarts.format.encodeHTML(params[0].axisValue)}<br/>`
+          for (const { marker, seriesName, value } of params) {
+            const formatted = this.formatter ? this.formatter(value) : value
+            const label = echarts.format.encodeHTML(`${seriesName}: ${formatted}`)
+            result += `${marker} ${label}<br/>`
+          }
           return result
         },
       },
