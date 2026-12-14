@@ -8,18 +8,22 @@
     width="min(500px, 94vw)"
     top="8vh"
     @open="focusInput"
-    @close="cancel"
-    @keydown.esc.native.stop="cancel"
+    @update:visible="dismiss"
+    @keydown.esc.native.stop="dismiss"
     @keydown.tab.native="keepFocus"
   >
     <div v-if="form">
-      <code dir="ltr">{{ form.endpoint }}</code>
+      <div class="target">
+        <strong v-if="form.name">{{ form.name }}</strong>
+        <code dir="ltr">{{ form.endpoint }}</code>
+      </div>
+      <p v-if="form.changes" class="changes">{{ form.changes }}</p>
       <p v-if="form.changedBroker" role="alert">{{ $t('agent.credentials.changedBroker') }}</p>
       <p><i class="el-icon-lock"></i> {{ $t('agent.credentials.notice') }}</p>
       <p v-if="!form.tls" role="alert">{{ $t('agent.credentials.noTls') }}</p>
       <el-form size="small" label-position="top" autocomplete="off" @submit.native.prevent>
         <el-form-item :label="$t('connections.username')" for="agent-username">
-          <el-input id="agent-username" ref="username" v-model="form.username" autocomplete="off" />
+          <el-input id="agent-username" v-model="form.username" autocomplete="off" />
         </el-form-item>
         <el-form-item :label="$t('connections.password')" for="agent-password">
           <el-input
@@ -37,30 +41,38 @@
         <template v-if="form.tls">
           <el-checkbox v-model="form.rejectUnauthorized">{{ $t('agent.credentials.verifyServer') }}</el-checkbox>
           <p v-if="!form.rejectUnauthorized" role="alert">{{ $t('agent.credentials.unverified') }}</p>
-          <div v-for="field in files" :key="field" class="certificate">
-            <el-button :id="'agent-' + field" type="text" icon="el-icon-folder-opened" @click="chooseFile(field)">
-              {{ $t('connections.' + field) }}
-            </el-button>
-            <template v-if="form[field]">
-              <span>{{ fileName(form[field]) }}</span>
-              <el-button
-                type="text"
-                icon="el-icon-circle-close"
-                :aria-label="$t('agent.attachments.remove')"
-                @click="form[field] = ''"
-              />
-            </template>
-          </div>
-          <el-form-item label="ALPN" for="agent-alpn">
-            <el-input id="agent-alpn" v-model.trim="form.ALPNProtocols" />
-          </el-form-item>
+          <details :open="form.focus !== 'password'">
+            <summary><i class="el-icon-arrow-right"></i>{{ $t('connections.certificates') }}</summary>
+            <div v-for="field in files" :key="field" class="certificate">
+              <el-button :id="'agent-' + field" type="text" icon="el-icon-folder-opened" @click="chooseFile(field)">
+                {{ $t('connections.' + field) }}
+              </el-button>
+              <template v-if="form[field]">
+                <span>{{ fileName(form[field]) }}</span>
+                <el-button
+                  type="text"
+                  icon="el-icon-circle-close"
+                  :aria-label="$t('agent.attachments.remove')"
+                  @click="setFile(field, '')"
+                />
+              </template>
+            </div>
+          </details>
+          <details>
+            <summary><i class="el-icon-arrow-right"></i>{{ $t('settings.advanced') }}</summary>
+            <el-form-item label="ALPN" for="agent-alpn">
+              <el-input id="agent-alpn" v-model.trim="form.ALPNProtocols" />
+            </el-form-item>
+          </details>
         </template>
       </el-form>
       <p v-if="error" role="alert">{{ error }}</p>
     </div>
     <div slot="footer" class="dialog-footer">
       <el-button class="cancel" type="text" @click="cancel">{{ $t('common.cancel') }}</el-button>
-      <el-button class="confirm-button" type="text" @click="confirm">{{ $t('common.save') }}</el-button>
+      <el-button class="confirm-button" type="text" @click="confirm">{{
+        $t(form && !form.editing ? 'connections.newConnections' : 'common.save')
+      }}</el-button>
     </div>
   </el-dialog>
 </template>
@@ -68,15 +80,24 @@
 <script lang="ts">
 import crypto from 'crypto'
 import path from 'path'
-import { Component, Ref, Vue } from 'vue-property-decorator'
-import type { Input } from 'element-ui'
-import { getUrl } from '@/utils/mqttUtils'
+import { Component, Vue } from 'vue-property-decorator'
+import { credentialEndpoint } from '@/utils/ai/agent/tools/helpers'
+import type { CredentialRequest } from '@/utils/ai/agent/tools/types'
 import { pickCertificateFile, readCertificateFile, readCertificates } from '@/utils/ai/agent/certificateFile'
 
-const fields = (record: ConnectionModel, changedBroker: boolean) => {
+type Decision = boolean | 'dismissed'
+type FileField = 'ca' | 'cert' | 'key'
+type DialogOptions = Omit<CredentialRequest, 'toolCallId'>
+
+const fields = (record: ConnectionModel, changedBroker: boolean, options: DialogOptions) => {
   const useFiles = !changedBroker && record.ssl && record.certType === 'self'
   return {
-    endpoint: getUrl(record),
+    editing: !!record.id,
+    name: options.previousName ? `${options.previousName} → ${record.name}` : record.name,
+    endpoint: credentialEndpoint(record),
+    focus: options.focus,
+    changes: options.changes,
+    reviewFiles: changedBroker || options.focus !== 'password',
     changedBroker,
     username: changedBroker ? '' : record.username,
     hasPassword: !changedBroker && !!record.password,
@@ -94,35 +115,49 @@ const fields = (record: ConnectionModel, changedBroker: boolean) => {
 
 @Component
 export default class AgentConnectionDialog extends Vue {
-  @Ref('username') private username?: Input
-  private readonly files = ['ca', 'cert', 'key'] as const
+  private readonly files: FileField[] = ['ca', 'cert', 'key']
   private form: ReturnType<typeof fields> | null = null
   private error = ''
-  private resolve: ((confirmed: boolean) => void) | null = null
+  private resolve: ((decision: Decision) => void) | null = null
+
+  get isOpen(): boolean {
+    return !!this.form
+  }
 
   // Only the local draft receives the values. The caller gets a decision, never a form payload.
-  public async open(record: ConnectionModel, changedBroker: boolean): Promise<boolean> {
+  public async open(
+    record: ConnectionModel,
+    changedBroker: boolean,
+    options: DialogOptions = { focus: 'default' },
+  ): Promise<Decision> {
     if (this.resolve) return false
-    const form = fields(record, changedBroker)
+    const form = fields(record, changedBroker, options)
     this.form = form
-    const confirmed = await new Promise<boolean>((resolve) => {
+    const decision = await new Promise<Decision>((resolve) => {
       this.resolve = resolve
     })
-    if (!confirmed) return false
+    if (decision !== true) return decision
 
     record.username = form.username
     if (form.removePassword) record.password = ''
     else if (!form.hasPassword || form.password) record.password = form.password
     if (form.tls) {
-      const { ca, cert, key, rejectUnauthorized, ALPNProtocols } = form
-      Object.assign(record, { ca, cert, key, rejectUnauthorized, ALPNProtocols })
-      record.certType = ca || cert ? 'self' : 'server'
+      record.rejectUnauthorized = form.rejectUnauthorized
+      record.ALPNProtocols = form.ALPNProtocols
+      if (form.reviewFiles) {
+        const { ca, cert, key } = form
+        Object.assign(record, { ca, cert, key, certType: ca || cert ? 'self' : 'server' })
+      }
     }
     return true
   }
 
   private focusInput() {
-    this.$nextTick(() => this.username?.focus())
+    this.$nextTick(() => {
+      const focus = this.form?.focus
+      const target = focus === 'password' ? 'password' : focus === 'tls' && this.form?.tls ? 'ca' : 'username'
+      this.$el.querySelector<HTMLElement>('#agent-' + target)?.focus()
+    })
   }
 
   private keepFocus(event: KeyboardEvent) {
@@ -140,14 +175,18 @@ export default class AgentConnectionDialog extends Vue {
     return path.basename(file)
   }
 
-  private async chooseFile(field: 'ca' | 'cert' | 'key') {
+  private setFile(field: FileField, value: string) {
+    if (!this.form) return
+    this.form[field] = value
+    this.form.reviewFiles = true
+    this.error = ''
+  }
+
+  private async chooseFile(field: FileField) {
     const request = this.resolve
     try {
       const file = await pickCertificateFile(field)
-      if (request === this.resolve && this.form && file) {
-        this.form[field] = file
-        this.error = ''
-      }
+      if (request === this.resolve && file) this.setFile(field, file)
     } catch {
       if (request === this.resolve) this.error = this.$tc('agent.credentials.fileError')
     }
@@ -161,6 +200,8 @@ export default class AgentConnectionDialog extends Vue {
       this.error = this.$tc('agent.credentials.usernameRequired')
       return
     }
+    // A password change shouldn't require access to unchanged certificate files.
+    if (!form.reviewFiles) return this.finish(true)
     if (Boolean(form.cert) !== Boolean(form.key)) {
       this.error = this.$tc('agent.credentials.pairRequired')
       return
@@ -182,11 +223,16 @@ export default class AgentConnectionDialog extends Vue {
     this.finish(true)
   }
 
-  private finish(confirmed: boolean) {
-    this.resolve?.(confirmed)
+  private finish(decision: Decision) {
+    this.resolve?.(decision)
     this.resolve = null
     this.form = null
     this.error = ''
+  }
+
+  // The close button returns to the waiting card. Only an explicit cancellation ends the request.
+  public dismiss(): void {
+    this.finish('dismissed')
   }
 
   public cancel(): void {
@@ -207,13 +253,36 @@ export default class AgentConnectionDialog extends Vue {
     padding: 16px 20px 0;
     color: var(--color-text-default);
   }
-  code {
-    display: block;
+  .target {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
     padding: 10px 12px;
     overflow-wrap: anywhere;
     background: var(--color-bg-primary);
     color: var(--color-text-title);
     border-radius: 6px;
+  }
+  .changes {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 0;
+    font-size: 13px;
+    cursor: pointer;
+    &:hover {
+      color: var(--color-main-green);
+    }
+    &::-webkit-details-marker {
+      display: none;
+    }
+  }
+  details[open] > summary i {
+    transform: rotate(90deg);
   }
   p {
     margin: 10px 0;

@@ -43,9 +43,24 @@ export interface ApprovalContext {
   getMode: () => PermissionMode
   allowedTools: Set<string>
   /** Marks the tool part as waiting for the user */
-  onAwaiting: (toolCallId: string) => void
+  onAwaiting: (toolCallId: string, credentials?: { endpoint: string }) => void
   /** Marks the tool part as running once the user allowed it */
   onApproved?: (toolCallId: string) => void
+}
+
+export const requestApproval = async (
+  ctx: ApprovalContext,
+  name: string,
+  toolCallId: string,
+  alwaysAsk = false,
+): Promise<boolean> => {
+  if (!alwaysAsk && (ctx.getMode() === 'auto' || ctx.allowedTools.has(name))) return true
+  ctx.onAwaiting(toolCallId)
+  const decision = await ctx.gate.request(toolCallId)
+  if (decision === 'deny') return false
+  if (decision === 'always' && !alwaysAsk) ctx.allowedTools.add(name)
+  ctx.onApproved?.(toolCallId)
+  return true
 }
 
 /**
@@ -62,16 +77,8 @@ export const withApproval = (name: string, toolDef: any, ctx: ApprovalContext, a
   return {
     ...toolDef,
     execute: async (input: any, options: any) => {
-      if (alwaysAsk || (ctx.getMode() !== 'auto' && !ctx.allowedTools.has(name))) {
-        ctx.onAwaiting(options.toolCallId)
-        const decision = await ctx.gate.request(options.toolCallId)
-        if (decision === 'deny') {
-          return { denied: true, message: 'The user denied this action.' }
-        }
-        if (decision === 'always' && !alwaysAsk) {
-          ctx.allowedTools.add(name)
-        }
-        ctx.onApproved?.(options.toolCallId)
+      if (!(await requestApproval(ctx, name, options.toolCallId, alwaysAsk))) {
+        return { denied: true, message: 'The user denied this action.' }
       }
       return execute(input, options)
     },

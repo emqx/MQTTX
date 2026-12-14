@@ -86,7 +86,7 @@
                 <i class="iconfont icon-copy"></i>
               </button>
               <button
-                v-if="message === lastAssistant"
+                v-if="message === lastAssistant && !streamingMessage && !isSending"
                 class="icon-btn"
                 :data-tip="$t('agent.regenerate')"
                 :aria-label="$t('agent.regenerate')"
@@ -138,6 +138,7 @@
             :block="block"
             :connection-names="connectionNames"
             @approve="$emit('approve', $event)"
+            @credentials="$emit('credentials', $event)"
             @continue="$emit('continue')"
             @view="$emit('view', $event)"
           />
@@ -276,6 +277,16 @@ export default class AgentMessages extends Vue {
       } else if (part.type === 'step-limit') {
         flush()
         blocks.push({ kind: 'stepLimit', steps: part.steps })
+      } else if (part.type === 'tool' && part.credentials) {
+        flush()
+        // Only the live request can open the form. Never pass tool input or output to the card.
+        const stale = !streaming && (part.state === 'awaiting-credentials' || part.state === 'running')
+        blocks.push({
+          kind: 'credentials',
+          toolCallId: part.toolCallId,
+          state: stale ? 'error' : part.state,
+          endpoint: part.credentials.endpoint,
+        })
       } else if (part.type === 'tool') {
         steps.push(part)
         if (part.state === 'awaiting-approval' && !approval) approval = part

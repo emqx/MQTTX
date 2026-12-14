@@ -1,8 +1,9 @@
 import { z } from 'zod/v4'
 import { tool, ToolSet } from 'ai'
 import { getDefaultRecord, getMQTTProtocol, getUrl } from '@/utils/mqttUtils'
-import { AgentToolDeps } from './types'
-import { hasCredentials, now, sanitizeConnection } from './helpers'
+import type { AgentToolDeps } from './types'
+import { ApprovalContext, requestApproval } from '../approval'
+import { credentialEndpoint, hasCredentials, now, sanitizeConnection } from './helpers'
 import { findGroup } from './groups'
 import { emitAgentDataChanged } from '../agentEvents'
 import { provisionZeroEmqx } from '../zeroEmqx'
@@ -27,7 +28,8 @@ const connectionFields = {
   requestCredentials: z
     .boolean()
     .optional()
-    .describe('Open the private MQTTX form for authentication or TLS. Never ask for credentials in chat.'),
+    .describe('Ask the user to enter login details privately. Never ask for credentials in chat.'),
+  configureTls: z.boolean().optional().describe('Open certificate settings for TLS setup or changes.'),
   mqttVersion: z.enum(['3.1.1', '5.0']).optional().describe('MQTT protocol version, default 5.0'),
   clean: z.boolean().optional().describe('Clean session / clean start'),
   keepalive: z.number().int().min(0).optional().describe('Keep alive in seconds'),
@@ -43,22 +45,22 @@ const updateSchema = z.strictObject({
   connectionId: z.string(),
   changes: createSchema.partial(),
 })
-const isTlsProtocol = (protocol: Protocol): boolean => protocol === 'mqtts' || protocol === 'wss'
-const cancelled = { denied: true, message: 'The private form was cancelled. No changes were saved. Do not retry.' }
+type ConnectionInput = Partial<z.infer<typeof createSchema>>
 
-/** The dialog edits a local draft, never the tool arguments or the saved connection. */
-const confirmCredentials = async (
-  deps: AgentToolDeps,
-  draft: ConnectionModel,
-  changedBroker: boolean,
-  signal?: AbortSignal,
-): Promise<boolean> => {
-  if (signal?.aborted || !deps.requestCredentials) return false
-  const confirmed = await deps.requestCredentials(draft, changedBroker).catch(() => false)
-  if (!confirmed || signal?.aborted) return false
-  assertNotEditing(deps)
-  return true
-}
+const isTlsProtocol = (protocol: Protocol): boolean => protocol === 'mqtts' || protocol === 'wss'
+const cancelled = { denied: true, message: 'The request was cancelled. No changes were saved. Do not retry.' }
+
+/** The private form also approves the public edits submitted in the same call. */
+const changeSummary = (fields: ConnectionInput): string =>
+  [
+    fields.clientId !== undefined && `Client ID ${fields.clientId}`,
+    fields.mqttVersion && `MQTT ${fields.mqttVersion}`,
+    fields.clean !== undefined && `Clean ${fields.clean}`,
+    fields.keepalive !== undefined && `Keep Alive ${fields.keepalive}s`,
+    fields.groupId !== undefined && `Group ${fields.groupId ?? '/'}`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 
 /** The user is in the connection form; the agent must not touch connections then */
 const assertNotEditing = (deps: AgentToolDeps): void => {
@@ -93,7 +95,65 @@ const saveConnection = async (deps: AgentToolDeps, record: ConnectionModel): Pro
   return created
 }
 
-export const createConnectionTools = (deps: AgentToolDeps): ToolSet => ({
+// Pick a single approval path after resolving the actual connection, including saved credentials.
+const confirmConnection = async (
+  deps: AgentToolDeps,
+  approval: ApprovalContext | undefined,
+  { toolCallId, abortSignal }: { toolCallId: string; abortSignal?: AbortSignal },
+  draft: ConnectionModel,
+  input: ConnectionInput,
+  current?: ConnectionModel,
+): Promise<boolean> => {
+  if (abortSignal?.aborted) return false
+  if (input.configureTls && !draft.ssl) throw new Error('Choose mqtts or wss before configuring TLS.')
+  const changedBroker = !!current && getUrl(current) !== getUrl(draft)
+  const reviewTarget = current ? changedBroker && (current.ssl || draft.ssl || hasCredentials(current)) : draft.ssl
+  if (current && changedBroker) {
+    // Query parameters and enhanced authentication can carry secrets the dialog cannot edit.
+    if (
+      /[?#]/.test(current.path) ||
+      current.properties?.authenticationMethod ||
+      current.properties?.authenticationData?.length
+    ) {
+      throw new Error('Change the broker for this connection in the MQTTX connection editor.')
+    }
+    if (reviewTarget) {
+      Object.assign(draft, {
+        username: '',
+        password: '',
+        rejectUnauthorized: true,
+        certType: draft.ssl ? 'server' : '',
+        ca: '',
+        cert: '',
+        key: '',
+        ALPNProtocols: '',
+      })
+    }
+  }
+
+  if (input.requestCredentials || input.configureTls || reviewTarget) {
+    if (!deps.requestCredentials) return false
+    const focus = input.configureTls ? 'tls' : current && !changedBroker ? 'password' : 'default'
+    approval?.onAwaiting(toolCallId, { endpoint: credentialEndpoint(draft) })
+    const saved = await deps
+      .requestCredentials(draft, changedBroker, {
+        toolCallId,
+        focus,
+        previousName: current?.name !== draft.name ? current?.name : undefined,
+        changes: changeSummary(input),
+      })
+      .catch(() => false)
+    if (saved !== true || abortSignal?.aborted) return false
+    approval?.onApproved?.(toolCallId)
+  } else if (approval) {
+    const name = current ? 'update_connection' : 'create_connection'
+    if (!(await requestApproval(approval, name, toolCallId))) return false
+  }
+  assertNotEditing(deps)
+  return !abortSignal?.aborted
+}
+
+export const createConnectionTools = (deps: AgentToolDeps, approval?: ApprovalContext): ToolSet => ({
   list_connections: tool({
     title: 'List connections',
     description:
@@ -140,7 +200,7 @@ export const createConnectionTools = (deps: AgentToolDeps): ToolSet => ({
       'Use list_connections first if you only know the connection name.',
     inputSchema: z.object({ connectionId: z.string().describe('Connection id from list_connections') }),
     execute: async ({ connectionId }) => {
-      const record = await deps.services.connectionService.get(connectionId)
+      const record = await deps.services.connectionService.get(connectionId, { remember: false })
       if (!record) throw new Error(`Connection ${connectionId} not found`)
       const view = deps.bridge.current()
       const timedPublishing = Boolean(view && view.connectionId === connectionId && view.isTimedPublishing())
@@ -163,11 +223,12 @@ export const createConnectionTools = (deps: AgentToolDeps): ToolSet => ({
     title: 'Create connection',
     description:
       'Create a new MQTT connection configuration and open it in MQTTX. The connection is not connected; call connect afterwards. ' +
-      'Use requestCredentials for sign-in. TLS connections always open the local form.',
+      'Use requestCredentials for sign-in or configureTls for certificates. TLS connections always open the local form.',
     inputSchema: createSchema,
-    execute: async (input, { abortSignal }) => {
+    execute: async (input, options) => {
       assertNotEditing(deps)
-      const { requestCredentials, groupId, ...fields } = createSchema.parse(input)
+      const data = createSchema.parse(input)
+      const { requestCredentials, configureTls, groupId, ...fields } = data
       const protocol = fields.protocol ?? 'mqtt'
       if (groupId) {
         const groups = (await deps.services.collectionService.getAll()) ?? []
@@ -184,9 +245,7 @@ export const createConnectionTools = (deps: AgentToolDeps): ToolSet => ({
         createAt: now(),
         updateAt: now(),
       }
-      if ((requestCredentials || record.ssl) && !(await confirmCredentials(deps, record, false, abortSignal))) {
-        return cancelled
-      }
+      if (!(await confirmConnection(deps, approval, options, record, data))) return cancelled
       const created = await saveConnection(deps, record)
       return { connectionId: created.id, name: created.name }
     },
@@ -233,55 +292,30 @@ export const createConnectionTools = (deps: AgentToolDeps): ToolSet => ({
     title: 'Update connection',
     description:
       'Update a connection while the user is not editing it. Changes take effect the next time it connects. ' +
-      'Set changes.requestCredentials to open the private form for authentication or TLS.',
+      'Use changes.requestCredentials for login details or changes.configureTls for certificates and TLS settings.',
     inputSchema: updateSchema,
-    execute: async (input, { abortSignal }) => {
+    execute: async (input, options) => {
       assertNotEditing(deps)
       const { connectionId, changes } = updateSchema.parse(input)
-      const current = await deps.services.connectionService.get(connectionId)
+      const current = await deps.services.connectionService.get(connectionId, { remember: false })
       if (!current) throw new Error(`Connection ${connectionId} not found`)
       const currentProtocol = getMQTTProtocol(current)
       const protocol = changes.protocol ?? currentProtocol
-      const { requestCredentials, groupId, ...recordChanges } = changes
+      const { requestCredentials, configureTls, groupId, ...recordChanges } = changes
       const next: ConnectionModel = {
         ...current,
         ...recordChanges,
         protocol,
         port: changes.port ?? (protocol === currentProtocol ? current.port : DEFAULT_PORTS[protocol]),
         ssl: isTlsProtocol(protocol),
-        updateAt: now(),
       }
-      const changedBroker = getUrl(current) !== getUrl(next)
-      // Query parameters and enhanced authentication can carry secrets the dialog cannot edit.
-      if (
-        changedBroker &&
-        (/[?#]/.test(current.path) ||
-          current.properties?.authenticationMethod ||
-          current.properties?.authenticationData?.length)
-      ) {
-        throw new Error('Change the broker for this connection in the MQTTX connection editor.')
+      if (!(await confirmConnection(deps, approval, options, next, changes, current))) return cancelled
+      const latest = await deps.services.connectionService.get(connectionId, { remember: false })
+      if (options.abortSignal?.aborted) return cancelled
+      if (!latest || getUrl(latest) !== getUrl(current) || latest.updateAt?.valueOf() !== current.updateAt?.valueOf()) {
+        throw new Error('The connection changed while waiting for confirmation. Review the connection first.')
       }
-      const needsReview = changedBroker && (current.ssl || next.ssl || hasCredentials(current))
-      if (needsReview) {
-        Object.assign(next, {
-          username: '',
-          password: '',
-          rejectUnauthorized: true,
-          certType: next.ssl ? 'server' : '',
-          ca: '',
-          cert: '',
-          key: '',
-          ALPNProtocols: '',
-        })
-      }
-      if (requestCredentials || needsReview) {
-        if (!(await confirmCredentials(deps, next, changedBroker, abortSignal))) return cancelled
-        const latest = await deps.services.connectionService.get(connectionId)
-        if (abortSignal?.aborted) return cancelled
-        if (!latest || getUrl(latest) !== getUrl(current) || String(latest.updateAt) !== String(current.updateAt)) {
-          throw new Error('The connection changed while the form was open. Review the connection first.')
-        }
-      }
+      next.updateAt = now()
       const updated = await deps.services.connectionService.update(connectionId, next).catch(() => undefined)
       if (!updated) throw new Error(`Connection ${connectionId} could not be updated`)
       if (groupId !== undefined) {

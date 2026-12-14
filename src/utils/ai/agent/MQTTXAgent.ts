@@ -72,6 +72,8 @@ export class MQTTXAgent {
   private model: App['model']
   private currentLang: Language
   private deps: AgentToolDeps
+  // The SDK can start execution before its tool-call event reaches the stream reader.
+  private earlyRequests = new Map<string, { endpoint: string } | undefined>()
   private gate: ApprovalGate
   private allowedTools: Set<string>
   private maxSteps: number
@@ -315,6 +317,10 @@ export class MQTTXAgent {
           continue
         }
         responseMessage.parts = parts
+        if (part.type === 'tool-call' && this.earlyRequests.has(part.toolCallId)) {
+          this.markWaiting(responseMessage, part.toolCallId, this.earlyRequests.get(part.toolCallId))
+          this.earlyRequests.delete(part.toolCallId)
+        }
 
         if (isFirstChunk) {
           isFirstChunk = false
@@ -362,6 +368,11 @@ export class MQTTXAgent {
     }
   }
 
+  private markWaiting(message: AgentMessage, id: string, credentials?: { endpoint: string }) {
+    const state = credentials ? 'awaiting-credentials' : 'awaiting-approval'
+    message.parts = setToolState(message.parts || [], id, state, credentials)
+  }
+
   /**
    * Builds the tool set for one reply: MQTT tools plus MCP tools, with approval on every write
    */
@@ -370,11 +381,13 @@ export class MQTTXAgent {
       gate: this.gate,
       getMode: (): PermissionMode => this.deps.getPermissionMode(),
       allowedTools: this.allowedTools,
-      onAwaiting: (toolCallId: string) => {
-        responseMessage.parts = setToolState(responseMessage.parts || [], toolCallId, 'awaiting-approval')
-        if (this.onUpdate) {
-          this.onUpdate({ ...responseMessage })
+      onAwaiting: (toolCallId: string, credentials?: { endpoint: string }) => {
+        if (!responseMessage.parts?.some((part) => part.type === 'tool' && part.toolCallId === toolCallId)) {
+          this.earlyRequests.set(toolCallId, credentials)
+          return
         }
+        this.markWaiting(responseMessage, toolCallId, credentials)
+        this.onUpdate?.({ ...responseMessage })
       },
       // The reply keeps its own copy of the parts, so it must leave the waiting state too
       onApproved: (toolCallId: string) => {
@@ -386,8 +399,13 @@ export class MQTTXAgent {
     }
 
     const tools: ToolSet = {}
-    const mqttTools = createMQTTTools(this.deps)
+    const mqttTools = createMQTTTools(this.deps, context)
     for (const [name, definition] of Object.entries(mqttTools)) {
+      // These tools choose between ordinary approval and the private form once the destination is known.
+      if (name === 'create_connection' || name === 'update_connection') {
+        tools[name] = definition
+        continue
+      }
       const alwaysAsk = AGENT_ALWAYS_ASK_TOOLS.has(name)
       tools[name] =
         AGENT_WRITE_TOOLS.has(name) || alwaysAsk ? withApproval(name, definition, context, alwaysAsk) : definition

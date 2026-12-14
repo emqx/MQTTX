@@ -54,7 +54,7 @@ Work through the steps below in order and stop as soon as you have the root caus
 ## 5. Conclude
 
 - State the root cause, the evidence (which log line, which reason code, which certificate field) and the concrete fix.
-- Offer `update_connection` for connection settings. Set `changes.requestCredentials: true` for the user to edit credentials or TLS in the private form.
+- Offer `update_connection` for connection settings. Set `changes.requestCredentials: true` for login details or `changes.configureTls: true` for TLS settings. Users enter values in the local form.
 - To cross-check outside MQTTX, load the MQTTX CLI skill with `use_skill('mqttx_cli', reference: 'troubleshooting')` and give the user an equivalent command to run on another machine.
 
 Rules: never print passwords, private key contents or tokens; the log tools already redact secrets. Distinguish "connected", "subscription accepted", "published" and "message observed" — they are four different facts.

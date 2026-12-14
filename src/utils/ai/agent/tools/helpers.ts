@@ -1,7 +1,13 @@
 import time from '@/utils/time'
+import { getUrl } from '@/utils/mqttUtils'
 
 export const MASKED = '***'
 export const PAYLOAD_LIMIT = 2000
+
+export const credentialEndpoint = (record: ConnectionModel): string =>
+  getUrl(record)
+    .split(/[?#]/, 1)[0]
+    .replace(/^(\w+:\/\/)[^/]*@/, '$1')
 
 export const hasCredentials = (record: ConnectionModel): boolean =>
   Boolean(

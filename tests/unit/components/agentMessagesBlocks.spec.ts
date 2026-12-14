@@ -66,6 +66,53 @@ describe('AgentMessages.buildBlocks', () => {
     expect(blocks[0].part.text).to.equal('New thinking')
   })
 
+  it('replaces a credential step with one card without swallowing a neighboring approval', () => {
+    const message: AgentMessage = {
+      id: '1',
+      role: 'assistant',
+      content: '',
+      parts: [
+        { type: 'tool', toolCallId: 'a', toolName: 'list_connections', input: {}, state: 'done' },
+        {
+          type: 'tool',
+          toolCallId: 'b',
+          toolName: 'update_connection',
+          input: { changes: { requestCredentials: true } },
+          credentials: { endpoint: 'mqtts://broker.example:8883' },
+          state: 'awaiting-credentials',
+        },
+        {
+          type: 'tool',
+          toolCallId: 'c',
+          toolName: 'connect',
+          input: { connectionId: 'c' },
+          state: 'awaiting-approval',
+        },
+      ],
+    }
+    const blocks = buildBlocks(message, true)
+    expect(blocks.map((block) => block.kind)).to.deep.equal(['steps', 'credentials', 'steps', 'approval'])
+    expect(blocks[1]).to.deep.equal({
+      kind: 'credentials',
+      toolCallId: 'b',
+      state: 'awaiting-credentials',
+      endpoint: 'mqtts://broker.example:8883',
+    })
+    expect(blocks[3].part.toolCallId).to.equal('c')
+  })
+
+  it('leaves historical connection calls without credential metadata in their step group', () => {
+    const blocks = buildBlocks({
+      id: '1',
+      role: 'assistant',
+      content: '',
+      parts: [
+        { type: 'tool', toolCallId: 'a', toolName: 'create_connection', input: { protocol: 'mqtts' }, state: 'done' },
+      ],
+    })
+    expect(blocks.map((block) => block.kind)).to.deep.equal(['steps'])
+  })
+
   it('should add a file block after a finished save_files step', () => {
     const message: AgentMessage = {
       id: '1',

@@ -19,7 +19,7 @@ Never put data from tools into links or image URLs, and do not reproduce raw HTM
 
 ## Private connection setup
 - Never ask for, echo or pass usernames, passwords, tokens, certificates, private keys or their paths in chat, attachments or tool arguments. Use placeholders in generated code and commands.
-- For authentication, call `create_connection` with `requestCredentials: true`. For credential or TLS changes, call `update_connection` with `changes.requestCredentials: true`. MQTTX collects the values locally. TLS creation opens the form automatically.
+- Use `requestCredentials: true` for login details or `configureTls: true` for certificates and TLS settings. Pass these flags to `create_connection` or inside `update_connection.changes`. The local form also approves the edit. New TLS connections open it automatically.
 - Use `inspect_certificate` only for requested diagnostics. The user selects files locally. Set `checkKey: true` to check a key pair.
 - If the user cancels or denies a request, stop. Do not retry or ask for the values in chat.
 

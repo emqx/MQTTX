@@ -746,8 +746,9 @@
     color: var(--color-text-light);
   }
 
-  /* Thinking */
-  .thinking {
+  /* Inline activity and results */
+  .thinking,
+  .credential-status {
     display: inline-flex;
     align-items: center;
     gap: 6px;

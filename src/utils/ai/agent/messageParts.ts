@@ -218,8 +218,12 @@ export const setToolState = (
   parts: AgentMessagePart[],
   toolCallId: string,
   state: AgentToolState,
+  credentials?: ToolPart['credentials'],
 ): AgentMessagePart[] =>
-  parts.map((part) => (part.type === 'tool' && part.toolCallId === toolCallId ? { ...part, state } : part))
+  parts.map((part) => {
+    if (part.type !== 'tool' || part.toolCallId !== toolCallId) return part
+    return credentials ? { ...part, state, credentials } : { ...part, state }
+  })
 
 /**
  * Marks an approved tool part as running again; its duration counts from the approval, not the request
@@ -245,7 +249,10 @@ export const appendStepLimit = (parts: AgentMessagePart[], steps: number): Agent
  */
 export const stopParts = (parts: AgentMessagePart[], reason = 'Stopped by user'): AgentMessagePart[] =>
   parts.map((part) => {
-    if (part.type === 'tool' && (part.state === 'running' || part.state === 'awaiting-approval')) {
+    if (
+      part.type === 'tool' &&
+      (part.state === 'running' || part.state === 'awaiting-approval' || part.state === 'awaiting-credentials')
+    ) {
       return { ...part, state: 'error' as const, error: reason }
     }
     if (part.type === 'reasoning' && part.finishedAt === undefined) {

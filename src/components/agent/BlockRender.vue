@@ -5,6 +5,12 @@
     :connection-names="connectionNames"
     @view="$emit('view', $event)"
   />
+  <agent-credential-card
+    v-else-if="block.kind === 'credentials'"
+    :state="block.state"
+    :endpoint="block.endpoint"
+    @action="$emit('credentials', { toolCallId: block.toolCallId, action: $event })"
+  />
   <agent-approval-card
     v-else-if="block.kind === 'approval'"
     :part="block.part"
@@ -37,11 +43,14 @@
 import { Component, Vue, Prop } from 'vue-property-decorator'
 import AgentStepGroup from './AgentStepGroup.vue'
 import AgentApprovalCard from './AgentApprovalCard.vue'
+import AgentCredentialCard from './AgentCredentialCard.vue'
 import AgentThinking from './AgentThinking.vue'
 import AgentFileCard from './AgentFileCard.vue'
 import MessageRender from './MessageRender.vue'
 
-@Component({ components: { AgentStepGroup, AgentApprovalCard, AgentThinking, AgentFileCard, MessageRender } })
+@Component({
+  components: { AgentStepGroup, AgentApprovalCard, AgentCredentialCard, AgentThinking, AgentFileCard, MessageRender },
+})
 export default class BlockRender extends Vue {
   @Prop({ required: true }) readonly block!: any
   @Prop({ default: () => ({}) }) readonly connectionNames!: Record<string, string>

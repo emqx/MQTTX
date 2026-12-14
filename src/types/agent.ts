@@ -14,7 +14,7 @@ export type AgentRole = 'system' | 'user' | 'assistant'
 /**
  * Lifecycle state of a tool call shown in the conversation
  */
-export type AgentToolState = 'awaiting-approval' | 'running' | 'done' | 'error' | 'denied'
+export type AgentToolState = 'awaiting-approval' | 'awaiting-credentials' | 'running' | 'done' | 'error' | 'denied'
 
 /**
  * Kind of a file the user attached to a message
@@ -89,6 +89,8 @@ export type AgentMessagePart =
       title?: string
       input: unknown
       state: AgentToolState
+      /** Display only. Never store the local form or the WebSocket query here. */
+      credentials?: { endpoint: string }
       output?: unknown
       error?: string
       startedAt?: number
