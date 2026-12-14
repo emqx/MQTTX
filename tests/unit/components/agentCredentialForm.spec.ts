@@ -40,6 +40,13 @@ describe('Agent inline credential form', () => {
     await wrapper.vm.$nextTick()
   }
 
+  const switchTo = async (section: 'login' | 'certificates' | 'advanced') => {
+    wrapper.find(`button[data-section="${section}"]`).trigger('click')
+    await wrapper.vm.$nextTick()
+  }
+
+  const valueOf = (field: string) => (wrapper.find('#agent-' + field).element as HTMLInputElement).value
+
   beforeEach(() => {
     record = { ...getDefaultRecord(), id: 'one', host: 'broker.example', username: 'user', password: 'saved' }
   })
@@ -76,13 +83,21 @@ describe('Agent inline credential form', () => {
       messages: [],
       context: undefined,
     })
+    expect(wrapper.find('form').attributes('aria-label')).to.equal('agent.credentials.title')
     expect(wrapper.find('.primary').text()).to.contain('connections.newConnections')
+    expect(wrapper.find('#agent-ca').exists()).to.equal(false)
     wrapper.find('#agent-username').setValue('local-user')
     wrapper.find('#agent-password').setValue('local-secret')
     expect(wrapper.find('#agent-alpn').exists()).to.equal(false)
-    wrapper.find('.advanced').trigger('click')
-    await wrapper.vm.$nextTick()
+    await switchTo('advanced')
+    expect(wrapper.find('#agent-password').exists()).to.equal(false)
+    expect(wrapper.find('#agent-ca').exists()).to.equal(false)
+    expect(wrapper.find('input[type=checkbox]').exists()).to.equal(true)
     wrapper.find('#agent-alpn').setValue('local-alpn')
+    await switchTo('login')
+    expect(valueOf('username')).to.equal('local-user')
+    expect(valueOf('password')).to.equal('local-secret')
+    expect(wrapper.find('#agent-alpn').exists()).to.equal(false)
     await submit()
     const result = await pending
     expect(saved).to.include({ username: 'local-user', password: 'local-secret', ALPNProtocols: 'local-alpn' })
@@ -99,6 +114,7 @@ describe('Agent inline credential form', () => {
     expect(wrapper.find('code').text()).to.equal('mqtt://broker.example:1883')
     expect(wrapper.text()).to.contain('agent.credentials.noTls')
     expect(wrapper.text()).to.contain('agent.credentialCard.private')
+    expect(wrapper.find('[data-section]').exists()).to.equal(false)
     expect(document.activeElement).to.equal(wrapper.find('#agent-username').element)
     expect(wrapper.find('#agent-ca').exists()).to.equal(false)
     const password = wrapper.find('#agent-password').element as HTMLInputElement
@@ -125,9 +141,10 @@ describe('Agent inline credential form', () => {
       ALPNProtocols: 'mqtt',
     })
     render(record, false, { toolCallId: 'password', focus: 'password' })
-    expect(wrapper.text()).to.contain('agent.credentials.passwordTitle')
+    expect(wrapper.find('form').attributes('aria-label')).to.equal('agent.credentials.passwordTitle')
     expect(document.activeElement).to.equal(wrapper.find('#agent-password').element)
     expect(wrapper.findAll('input').length).to.equal(1)
+    expect(valueOf('password')).to.equal('')
     expect(wrapper.find('#agent-password').attributes('placeholder')).to.equal('agent.credentials.newPassword')
     expect(wrapper.find('#agent-ca').exists()).to.equal(false)
     expect(wrapper.text()).to.contain('agent.credentials.unverified')
@@ -147,25 +164,34 @@ describe('Agent inline credential form', () => {
     Object.assign(record, { name: 'Office', ssl: true, protocol: 'wss', path: '/mqtt?token=local-only' })
     const changes = '<b>Keep Alive</b> 90'
     render(record, false, { toolCallId: 'tls', focus: 'tls', changes, previousName: 'Test' })
-    expect(wrapper.text()).to.contain('agent.credentials.tlsTitle')
+    expect(wrapper.find('form').attributes('aria-label')).to.equal('agent.credentials.tlsTitle')
     expect(wrapper.text()).to.contain('Test → Office')
     expect(wrapper.find('code').text()).to.equal('wss://broker.example:1883/mqtt')
     expect(wrapper.text()).not.to.contain('local-only')
     expect(wrapper.text()).to.contain(changes)
     expect(wrapper.find('b').exists()).to.equal(false)
-    expect(wrapper.find('#agent-password').exists()).to.equal(false)
-    expect(wrapper.find('#agent-alpn').exists()).to.equal(false)
+    expect(wrapper.find('input').exists()).to.equal(false)
+    expect(wrapper.find('#agent-cert').exists()).to.equal(true)
+    expect(wrapper.find('#agent-key').exists()).to.equal(true)
     expect(document.activeElement).to.equal(wrapper.find('#agent-ca').element)
     wrapper.find('.cancel').trigger('click')
     expect(wrapper.emitted().decide).to.deep.equal([['deny']])
   })
 
-  it('requires a username for MQTT 3.1.1 unless the saved password is removed', async () => {
-    record.mqttVersion = '3.1.1'
-    render(record)
+  it('returns to login when MQTT 3.1.1 needs a username unless the saved password is removed', async () => {
+    Object.assign(record, { protocol: 'mqtts', ssl: true, mqttVersion: '3.1.1' })
+    render(record, false, { toolCallId: 'password', focus: 'password' })
+    wrapper.find('.edit-login').trigger('click')
+    await wrapper.vm.$nextTick()
+    expect(valueOf('username')).to.equal('user')
+    expect(valueOf('password')).to.equal('')
     wrapper.find('#agent-username').setValue('')
+    await switchTo('advanced')
     await submit()
     expect(wrapper.text()).to.contain('agent.credentials.usernameRequired')
+    expect(wrapper.emitted().decide).to.equal(undefined)
+    expect(valueOf('username')).to.equal('')
+    expect(wrapper.find('#agent-alpn').exists()).to.equal(false)
     expect(record.password).to.equal('saved')
     wrapper.find('input[type=checkbox]').setChecked(true)
     await submit()
@@ -189,17 +215,21 @@ describe('Agent inline credential form', () => {
     expect(wrapper.find('code').text()).to.equal('wss://broker.example:8084/mqtt')
     expect(wrapper.text()).to.contain('agent.credentials.changedBroker')
     for (const field of ['username', 'password']) {
-      expect((wrapper.find('#agent-' + field).element as HTMLInputElement).value).to.equal('')
+      expect(valueOf(field)).to.equal('')
     }
-    wrapper.find('.advanced').trigger('click')
-    await wrapper.vm.$nextTick()
-    expect(wrapper.text()).not.to.contain('test-key.pem')
     wrapper.find('#agent-password').setValue(' new password ')
+    await switchTo('certificates')
+    expect(wrapper.text()).not.to.contain('test-key.pem')
     await pick('cert', cert)
     expect(wrapper.text()).to.contain('test-cert.pem')
     expect(wrapper.html()).not.to.contain(cert)
+    await switchTo('login')
+    expect(valueOf('password')).to.equal(' new password ')
     await submit()
     expect(wrapper.text()).to.contain('agent.credentials.pairRequired')
+    expect(wrapper.emitted().decide).to.equal(undefined)
+    expect(wrapper.find('#agent-password').exists()).to.equal(false)
+    expect(wrapper.text()).to.contain('test-cert.pem')
     await pick('key', 'missing.key')
     await submit()
     expect(wrapper.text()).to.contain('agent.credentials.fileError')

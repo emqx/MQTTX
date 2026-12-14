@@ -1,27 +1,86 @@
 <template>
   <div class="composer-wrap credential-prompt" @keydown.esc.stop.prevent="$emit('decide', 'deny')">
     <form class="approval composer" autocomplete="off" :aria-label="title" @submit.prevent="confirm">
-      <div class="credential-body">
-        <div class="approval-head">
-          <i class="dot" aria-hidden="true"></i>
-          <strong class="text">{{ title }}</strong>
-          <span v-if="prompt.name">· {{ prompt.name }}</span>
-          <code dir="ltr">{{ prompt.endpoint }}</code>
+      <div class="credential-body" @input="error = ''">
+        <div class="credential-header">
+          <div class="approval-head">
+            <i class="dot" aria-hidden="true"></i>
+            <strong class="text">{{ prompt.name || title }}</strong>
+            <code dir="ltr">{{ prompt.endpoint }}</code>
+          </div>
+          <button
+            v-if="section === 'password'"
+            type="button"
+            class="icon-btn edit-login"
+            :aria-label="$t('settings.settings')"
+            :title="$t('settings.settings')"
+            @click="selectSection('login')"
+          >
+            <i class="el-icon-setting"></i>
+          </button>
+          <div v-else-if="prompt.tls" class="credential-sections" role="group" :aria-label="title">
+            <button
+              v-for="(label, key) in sections"
+              :key="key"
+              type="button"
+              class="btn"
+              :data-section="key"
+              :aria-pressed="String(section === key)"
+              @click="selectSection(key)"
+            >
+              {{ $t(label) }}
+            </button>
+          </div>
         </div>
         <div v-if="prompt.changes">{{ prompt.changes }}</div>
         <div v-if="prompt.changedBroker" role="alert">{{ $t('agent.credentials.changedBroker') }}</div>
         <div v-if="!prompt.tls" role="alert">{{ $t('agent.credentials.noTls') }}</div>
         <div v-else-if="!form.rejectUnauthorized" role="alert">{{ $t('agent.credentials.unverified') }}</div>
-        <div v-if="prompt.focus !== 'tls' || expanded" class="credential-fields">
-          <label v-if="showUsername">
+
+        <div v-if="section === 'certificates'" key="certificates" class="credential-files">
+          <div v-for="field in files" :key="field">
+            <button :id="'agent-' + field" type="button" class="btn" @click="chooseFile(field)">
+              <i class="el-icon-folder-opened"></i>
+              {{ $t('agent.credentials.' + field) }}
+              <span v-if="form[field]">{{ fileName(form[field]) }}</span>
+            </button>
+            <button
+              v-if="form[field]"
+              type="button"
+              class="icon-btn"
+              :aria-label="$t('agent.attachments.remove') + ' ' + $t('agent.credentials.' + field)"
+              @click="setFile(field, '')"
+            >
+              <i class="el-icon-close"></i>
+            </button>
+          </div>
+        </div>
+        <div v-else-if="section === 'advanced'" key="advanced" class="credential-fields tls-options">
+          <label class="alpn">
+            ALPN
+            <input id="agent-alpn" v-model.trim="form.ALPNProtocols" autocomplete="off" spellcheck="false" />
+          </label>
+          <label class="check">
+            <input v-model="form.rejectUnauthorized" type="checkbox" />
+            {{ $t('agent.credentials.verifyServer') }}
+          </label>
+        </div>
+        <div v-else key="login" class="credential-fields">
+          <label v-if="section === 'login'" key="username">
             {{ $t('connections.username') }}
             <input id="agent-username" v-model="form.username" autocomplete="off" spellcheck="false" />
           </label>
-          <label>
-            <span v-if="showUsername">{{ $t('connections.password') }}</span>
+          <div key="password" class="password-field">
+            <div v-if="section === 'login'" class="password-label">
+              <label for="agent-password">{{ $t('connections.password') }}</label>
+              <label v-if="prompt.hasPassword" class="check">
+                <input v-model="form.removePassword" type="checkbox" />
+                {{ $t('agent.credentials.removePassword') }}
+              </label>
+            </div>
             <input
               id="agent-password"
-              :class="{ 'password-only': !showUsername }"
+              :class="{ 'password-only': section === 'password' }"
               :aria-label="$t('connections.password')"
               v-model="form.password"
               type="password"
@@ -29,58 +88,18 @@
               :disabled="form.removePassword"
               :placeholder="passwordPlaceholder"
             />
-          </label>
-        </div>
-        <label v-if="prompt.hasPassword && (expanded || form.removePassword)">
-          <input v-model="form.removePassword" type="checkbox" />
-          {{ $t('agent.credentials.removePassword') }}
-        </label>
-        <div v-if="prompt.tls && (prompt.focus === 'tls' || expanded)" class="credential-files">
-          <span v-for="field in files" :key="field">
-            <button :id="'agent-' + field" type="button" class="btn" @click="chooseFile(field)">
-              <i class="el-icon-folder-opened"></i>
-              {{ $t('connections.' + field) }}
-              <span v-if="form[field]">{{ fileName(form[field]) }}</span>
-            </button>
-            <button
-              v-if="form[field]"
-              type="button"
-              class="icon-btn"
-              :aria-label="$t('agent.attachments.remove')"
-              @click="setFile(field, '')"
-            >
-              <i class="el-icon-circle-close"></i>
-            </button>
-          </span>
-        </div>
-        <div v-if="expanded && prompt.tls" class="credential-fields">
-          <label>
-            <input v-model="form.rejectUnauthorized" type="checkbox" />
-            {{ $t('agent.credentials.verifyServer') }}
-          </label>
-          <label
-            >ALPN <input id="agent-alpn" v-model.trim="form.ALPNProtocols" autocomplete="off" spellcheck="false"
-          /></label>
+          </div>
         </div>
         <div v-if="error" role="alert">{{ error }}</div>
       </div>
       <div class="approval-actions">
         <span class="approval-meta"><i class="el-icon-lock"></i>{{ $t('agent.credentialCard.private') }}</span>
-        <button
-          v-if="prompt.tls || prompt.hasPassword || prompt.focus === 'password'"
-          type="button"
-          class="btn text advanced"
-          :aria-expanded="String(expanded)"
-          @click="expanded = !expanded"
-        >
-          {{ $t('settings.advanced') }} <i :class="expanded ? 'el-icon-arrow-down' : 'el-icon-arrow-up'"></i>
-        </button>
-        <button type="button" class="btn text cancel" @click="$emit('decide', 'deny')">
+        <button type="button" class="btn text cancel" title="Esc" @click="$emit('decide', 'deny')">
           {{ $t('common.cancel') }}
         </button>
         <button type="submit" class="btn primary" :disabled="unchanged">
           {{ $t(prompt.editing ? 'common.save' : 'connections.newConnections') }}
-          <span v-if="prompt.focus !== 'tls'" class="kbd">↵</span>
+          <span v-if="section === 'password'" class="kbd">↵</span>
         </button>
       </div>
     </form>
@@ -102,7 +121,12 @@ export default class AgentCredentialCard extends Vue {
 
   private readonly files: FileField[] = ['ca', 'cert', 'key']
   private form = { ...this.prompt.initial }
-  private expanded = false
+  private readonly sections = {
+    login: 'agent.credentials.login',
+    certificates: 'connections.certificates',
+    advanced: 'settings.advanced',
+  }
+  private section = this.initialSection()
   private error = ''
   private picking = false
 
@@ -111,17 +135,16 @@ export default class AgentCredentialCard extends Vue {
     return this.$tc('agent.credentials.' + key)
   }
 
-  get showUsername(): boolean {
-    return (
-      this.expanded ||
-      this.prompt.focus === 'default' ||
-      (!this.prompt.initial.username && this.prompt.mqttVersion !== '5.0')
-    )
+  private initialSection(): keyof typeof this.sections | 'password' {
+    if (this.prompt.focus === 'tls') return 'certificates'
+    const { username } = this.prompt.initial
+    if (this.prompt.focus === 'password' && (username || this.prompt.mqttVersion === '5.0')) return 'password'
+    return 'login'
   }
 
   get passwordPlaceholder(): string {
     if (this.form.removePassword) return ''
-    if (!this.showUsername) return this.$tc('agent.credentials.newPassword')
+    if (this.section === 'password') return this.$tc('agent.credentials.newPassword')
     return this.prompt.hasPassword ? this.$tc('agent.credentials.keepPassword') : ''
   }
 
@@ -151,6 +174,11 @@ export default class AgentCredentialCard extends Vue {
     this.form.password = ''
   }
 
+  private selectSection(section: keyof typeof this.sections) {
+    this.section = section
+    this.error = ''
+  }
+
   private fileName(file: string) {
     return path.basename(file)
   }
@@ -174,12 +202,19 @@ export default class AgentCredentialCard extends Vue {
   }
 
   private validate(): string {
-    const { ca, cert, key, username, password, removePassword } = this.form
+    const { username, password, removePassword } = this.form
     if (this.prompt.mqttVersion !== '5.0' && !removePassword && (this.prompt.hasPassword || password) && !username) {
-      this.expanded = true
+      this.section = 'login'
       return this.$tc('agent.credentials.usernameRequired')
     }
     if (!this.filesChanged) return ''
+    const error = this.validateFiles()
+    if (error) this.section = 'certificates'
+    return error
+  }
+
+  private validateFiles(): string {
+    const { ca, cert, key } = this.form
     if (Boolean(cert) !== Boolean(key)) return this.$tc('agent.credentials.pairRequired')
     try {
       if (ca) readCertificates(readCertificateFile(ca))
@@ -213,6 +248,7 @@ export default class AgentCredentialCard extends Vue {
   .approval {
     width: 100%;
     min-height: 0;
+    gap: var(--agent-space-3);
     padding: var(--agent-space-3);
   }
   .credential-body {
@@ -225,49 +261,132 @@ export default class AgentCredentialCard extends Vue {
     overflow-wrap: anywhere;
     font-size: 13px;
   }
-  .approval-head,
-  .credential-fields,
-  .credential-files {
+  .credential-header,
+  .approval-head {
     display: flex;
     flex-wrap: wrap;
     gap: var(--agent-space-2);
+  }
+  .credential-header {
+    align-items: center;
+    justify-content: space-between;
   }
   .approval-head code {
     color: var(--color-text-light);
     font-size: 12px;
   }
-  .credential-fields label,
-  .credential-files > span {
+  .credential-sections {
     display: flex;
-    gap: var(--agent-space-2);
-    align-items: center;
-    min-width: 0;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 2px;
+    background: var(--agent-chip-bg);
+    border-radius: var(--agent-radius-sm);
+    .btn {
+      height: 24px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: var(--agent-radius-xs);
+      color: var(--color-text-default);
+      background: transparent;
+      font-size: 12px;
+      &:hover {
+        color: var(--color-main-green);
+      }
+      &[aria-pressed='true'] {
+        background: var(--color-bg-normal);
+        color: var(--color-text-title);
+        box-shadow: 0 1px 3px var(--color-shadow-card);
+      }
+    }
   }
-  .credential-fields label {
-    flex: 1 1 210px;
+  .credential-fields,
+  .credential-files {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: var(--agent-space-3);
+    align-items: center;
+  }
+  .credential-fields > label,
+  .password-field {
+    min-width: 0;
+    display: grid;
+    line-height: 18px;
+    gap: 6px;
+    color: var(--color-text-default);
+    font-size: 12px;
+  }
+  .password-label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--agent-space-1);
+  }
+  .credential-files,
+  .tls-options {
+    // Match the login fields so the section buttons stay under the pointer.
+    min-height: 60px;
+  }
+  .tls-options {
+    grid-auto-columns: minmax(0, 1fr) auto;
+    column-gap: var(--agent-space-6);
+    .alpn {
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: center;
+      font-size: 13px;
+    }
+  }
+  .credential-fields .check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    input {
+      margin: 0;
+      accent-color: var(--color-main-green);
+    }
+  }
+  .tls-options .check {
+    font-size: 13px;
   }
   input:not([type='checkbox']) {
-    flex: 1;
     min-width: 0;
     border: 1px solid var(--color-border-default);
-    border-radius: var(--agent-radius-xs);
+    border-radius: var(--agent-radius-sm);
     color: var(--color-text-title);
     background: var(--color-bg-normal);
     font: inherit;
-    padding: 6px 8px;
+    font-size: 13px;
+    padding: 0 10px;
+    height: 36px;
     &:focus {
       border-color: var(--color-main-green);
     }
     &.password-only {
+      height: auto;
       padding: 2px 0;
       border: 0;
     }
   }
-  .credential-files .btn {
+  .credential-files > div {
+    display: flex;
+    align-items: center;
     min-width: 0;
+    .btn {
+      flex: 1;
+      min-height: 36px;
+      height: auto;
+      padding: 6px;
+      white-space: normal;
+      min-width: 0;
+      justify-content: center;
+    }
     span {
+      white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      color: var(--color-text-light);
     }
   }
   .approval-actions {
@@ -279,18 +398,24 @@ export default class AgentCredentialCard extends Vue {
     gap: var(--agent-space-1);
     align-items: center;
   }
-  input[type='checkbox'] {
-    accent-color: var(--color-main-green);
-  }
-  .btn.advanced:hover {
-    color: var(--color-main-green);
-  }
   .btn.primary:disabled {
     opacity: 0.5;
     cursor: default;
   }
   [role='alert'] {
     color: var(--color-minor-red);
+  }
+}
+
+.agent-panel.is-narrow .credential-prompt {
+  .credential-fields,
+  .credential-files {
+    grid-auto-flow: row;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+  .tls-options {
+    min-height: 132px;
+    align-content: center;
   }
 }
 </style>
