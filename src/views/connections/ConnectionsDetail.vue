@@ -419,7 +419,7 @@ import type AgentPanel from '@/components/agent/AgentPanel.vue'
 import AgentIcon from '@/components/agent/AgentIcon.vue'
 
 import sandbox from '@/utils/sandbox'
-import { hasMessagePayloadID, hasMessageHeaderID } from '@/utils/historyRecordUtils'
+import { hasMessagePayloadID, hasMessageHeaderID, compareMessageOrder } from '@/utils/historyRecordUtils'
 import useServices from '@/database/useServices'
 import { getMessageId, getSubscriptionId } from '@/utils/idGenerator'
 import getContextmenuPosition from '@/utils/getContextmenuPosition'
@@ -1680,7 +1680,10 @@ export default class ConnectionsDetail extends Vue {
       return (this.searchParams.topic === '' && this.searchParams.payload === '') || this.searchMessage(msg)
     })
     const appended = matching.slice(-MAX_MESSAGES_COUNT).map((msg) => Object.freeze({ ...msg }))
-    this.recordMsgs.list = this.recordMsgs.list.concat(appended).slice(-MAX_MESSAGES_COUNT)
+    // Keep the window in database order (createAt, then id) so the pagination cursors taken from its
+    // first and last messages stay valid when messages sharing a timestamp arrive in any id order.
+    const sorted = this.recordMsgs.list.concat(appended).sort(compareMessageOrder)
+    this.recordMsgs.list = sorted.slice(-MAX_MESSAGES_COUNT)
   }
 
   // Render message
