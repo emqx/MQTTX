@@ -18,7 +18,7 @@ export interface CredentialPrompt extends CredentialRequest {
   endpoint: string
   tls: boolean
   mqttVersion: string
-  save(form: CredentialForm, updateFiles: boolean): void
+  save(form: CredentialForm, filesChanged: boolean): void
 }
 
 // Only the live panel owns the prompt. The message and approval gate carry no form data.
@@ -27,6 +27,7 @@ export const createCredentialPrompt = (
   changedBroker: boolean,
   options: CredentialRequest,
 ): CredentialPrompt => {
+  const editing = !!draft.id
   const useFiles = !changedBroker && draft.ssl && draft.certType === 'self'
   const initial = {
     username: changedBroker ? '' : draft.username,
@@ -44,7 +45,7 @@ export const createCredentialPrompt = (
     initial,
     hasPassword,
     changedBroker,
-    editing: !!draft.id,
+    editing,
     name: options.previousName ? `${options.previousName} → ${draft.name}` : draft.name,
     endpoint: getUrl(draft)
       .split(/[?#]/, 1)[0]
@@ -52,14 +53,14 @@ export const createCredentialPrompt = (
     tls: draft.ssl,
     mqttVersion: draft.mqttVersion,
     // A blank password keeps the saved value without ever putting that value in an input.
-    save(form: CredentialForm, updateFiles: boolean) {
+    save(form: CredentialForm, filesChanged: boolean) {
       draft.username = form.username
       if (form.removePassword) draft.password = ''
       else if (!hasPassword || form.password) draft.password = form.password
       if (!draft.ssl) return
       draft.rejectUnauthorized = form.rejectUnauthorized
       draft.ALPNProtocols = form.ALPNProtocols
-      if (updateFiles) {
+      if (filesChanged || changedBroker || !editing) {
         const { ca, cert, key } = form
         Object.assign(draft, { ca, cert, key, certType: ca || cert ? 'self' : 'server' })
       }

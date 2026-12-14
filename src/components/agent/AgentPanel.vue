@@ -261,7 +261,6 @@ export default class AgentPanel extends Vue {
   private allowedTools = new Set<string>()
   private pendingStreamMessage: AgentMessage | null = null
   private updateFrame: number | null = null
-  private runConversationId: string | null = null
   // The open "needs approval" notification, closed once nothing waits anymore
   private awaitingNotice: { close: () => void } | null = null
   private namesSyncedFor = new Set<string>()
@@ -888,22 +887,19 @@ export default class AgentPanel extends Vue {
   private async generateAIResponse(forceCompact = false): Promise<void> {
     // The names are only needed while rendering tool steps, so this does not block the request
     this.refreshConnections().catch((error) => this.$log.warn(`[Agent] Failed to refresh connection names: ${error}`))
-    this.initializeAgent()
-    const agent = this.aiAgent
+    const agent = this.initializeAgent()
     const gate = this.gate
-    if (!agent) throw new Error('AI Agent not initialized')
 
     this.isSending = true
     this.isResponseStream = true
     this.streamingMessage = null
-    this.runConversationId = this.conversationId
     this.emitStatus()
     this.startCancelled = false
     // The history comes from the database, so replies do not depend on what the page has loaded,
     // and the older turns are compacted first when the conversation no longer fits the context window
     let history: AgentMessage[]
     try {
-      history = await this.historyForModel(forceCompact)
+      history = await this.historyForModel(agent, forceCompact)
     } catch (error) {
       this.$log.warn(`[Agent] Failed to read the conversation history, sending the loaded messages: ${error}`)
       history = this.messages
@@ -920,9 +916,8 @@ export default class AgentPanel extends Vue {
    * The messages to send: the whole conversation, or its newest part after the older turns were
    * compacted into a summary. `forceCompact` is used when the provider already refused the request.
    */
-  private async historyForModel(forceCompact: boolean): Promise<AgentMessage[]> {
-    const agent = this.aiAgent
-    if (!this.conversationId || !agent) return this.messages
+  private async historyForModel(agent: MQTTXAgent, forceCompact: boolean): Promise<AgentMessage[]> {
+    if (!this.conversationId) return this.messages
     const { agentMessageService } = useServices()
     const messages = ((await agentMessageService.getAll(this.conversationId)) ?? []) as AgentMessage[]
     if (!messages.length) return this.messages
@@ -968,12 +963,6 @@ export default class AgentPanel extends Vue {
     else this.messages.splice(boundary + 1, 0, marker)
   }
 
-  /** Records what the provider reported for the reply that is running */
-  private setUsage(tokens: number): void {
-    // The reply keeps its own conversation even when the user looks at another one
-    if (this.runConversationId) this.$set(this.usageByConversation, this.runConversationId, tokens)
-  }
-
   /**
    * The context size of the conversation on screen: what its last reply reported, or the system prompt
    * plus the history that would be sent now. Runs on its own, so sending never waits for it.
@@ -1002,7 +991,7 @@ export default class AgentPanel extends Vue {
       : 0
   }
 
-  private initializeAgent(): void {
+  private initializeAgent(): MQTTXAgent {
     const gate = new ApprovalGate()
     this.gate = gate
     const conversationId = this.conversationId ?? undefined
@@ -1024,7 +1013,7 @@ export default class AgentPanel extends Vue {
         if (gate === this.gate) this.scheduleStreamUpdate(responseMessage)
       },
       onUsage: (tokens) => {
-        if (gate === this.gate) this.setUsage(tokens)
+        if (gate === this.gate && conversationId) this.$set(this.usageByConversation, conversationId, tokens)
       },
       onError: async (error, partialMessage) => {
         if (gate !== this.gate) return finish(partialMessage)
@@ -1049,6 +1038,7 @@ export default class AgentPanel extends Vue {
       onAbort: finish,
     })
     this.$log.info(`[Agent] AI Agent initialized with Model: "${this.model}" from "${this.openAIAPIHost}"`)
+    return this.aiAgent
   }
 
   private scheduleStreamUpdate(responseMessage: AgentMessage): void {

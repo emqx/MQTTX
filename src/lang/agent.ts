@@ -1515,23 +1515,6 @@ export default {
       ko: 'p12 / pfx는 먼저 PEM으로 변환해 주세요',
     },
     kindImage: { zh: '图片', en: 'Image', tr: 'Resim', ja: '画像', hu: 'Kép', ko: '이미지' },
-    kindCertificate: { zh: '证书', en: 'Certificate', tr: 'Sertifika', ja: '証明書', hu: 'Tanúsítvány', ko: '인증서' },
-    kindPrivateKey: {
-      zh: '私钥',
-      en: 'Private key',
-      tr: 'Özel anahtar',
-      ja: '秘密鍵',
-      hu: 'Privát kulcs',
-      ko: '개인 키',
-    },
-    kindBundle: {
-      zh: '证书包',
-      en: 'Certificate bundle',
-      tr: 'Sertifika paketi',
-      ja: '証明書バンドル',
-      hu: 'Tanúsítványcsomag',
-      ko: '인증서 번들',
-    },
     kindText: {
       zh: '文本文件',
       en: 'Text file',

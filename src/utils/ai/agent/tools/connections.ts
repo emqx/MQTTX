@@ -1,7 +1,7 @@
 import { z } from 'zod/v4'
 import { tool, ToolSet } from 'ai'
 import { getDefaultRecord, getMQTTProtocol, getUrl } from '@/utils/mqttUtils'
-import type { AgentToolDeps } from './types'
+import type { AgentToolDeps, CredentialRequest } from './types'
 import { ApprovalContext, requestApproval } from '../approval'
 import { hasCredentials, now, sanitizeConnection } from './helpers'
 import { findGroup } from './groups'
@@ -11,7 +11,7 @@ import { provisionZeroEmqx } from '../zeroEmqx'
 const PROTOCOLS = ['mqtt', 'mqtts', 'ws', 'wss'] as const
 const DEFAULT_PORTS: Record<(typeof PROTOCOLS)[number], number> = { mqtt: 1883, mqtts: 8883, ws: 8083, wss: 8084 }
 
-const connectionFields = {
+const createSchema = z.strictObject({
   name: z.string().describe('Display name of the connection'),
   host: z
     .string()
@@ -38,14 +38,13 @@ const connectionFields = {
     .nullable()
     .optional()
     .describe('Move the connection into this group; null moves it to the top level'),
-}
+})
 
-const createSchema = z.strictObject(connectionFields)
 const updateSchema = z.strictObject({
   connectionId: z.string(),
   changes: createSchema.partial(),
 })
-type ConnectionInput = Partial<z.infer<typeof createSchema>>
+type ConnectionInput = z.infer<typeof updateSchema>['changes']
 
 const isTlsProtocol = (protocol: Protocol): boolean => protocol === 'mqtts' || protocol === 'wss'
 const cancelled = { denied: true, message: 'The request was cancelled. No changes were saved. Do not retry.' }
@@ -107,33 +106,35 @@ const confirmConnection = async (
   if (abortSignal?.aborted) return false
   if (input.configureTls && !draft.ssl) throw new Error('Choose mqtts or wss before configuring TLS.')
   const changedBroker = !!current && getUrl(current) !== getUrl(draft)
-  const reviewTarget = current ? changedBroker && (current.ssl || draft.ssl || hasCredentials(current)) : draft.ssl
-  if (current && changedBroker) {
-    // Query parameters and enhanced authentication can carry secrets the card cannot edit.
-    if (
-      /[?#]/.test(current.path) ||
+  // Query parameters and enhanced authentication can carry secrets the card cannot edit.
+  if (
+    changedBroker &&
+    (/[?#]/.test(current.path) ||
       current.properties?.authenticationMethod ||
-      current.properties?.authenticationData?.length
-    ) {
-      throw new Error('Change the broker for this connection in the MQTTX connection editor.')
-    }
-    if (reviewTarget) {
-      Object.assign(draft, {
-        username: '',
-        password: '',
-        rejectUnauthorized: true,
-        certType: draft.ssl ? 'server' : '',
-        ca: '',
-        cert: '',
-        key: '',
-        ALPNProtocols: '',
-      })
-    }
+      current.properties?.authenticationData?.length)
+  ) {
+    throw new Error('Change the broker for this connection in the MQTTX connection editor.')
   }
 
-  if (input.requestCredentials || input.configureTls || reviewTarget) {
+  const resetCredentials = changedBroker && (current.ssl || draft.ssl || hasCredentials(current))
+  if (resetCredentials) {
+    Object.assign(draft, {
+      username: '',
+      password: '',
+      rejectUnauthorized: true,
+      certType: draft.ssl ? 'server' : '',
+      ca: '',
+      cert: '',
+      key: '',
+      ALPNProtocols: '',
+    })
+  }
+
+  if (input.requestCredentials || input.configureTls || resetCredentials || (!current && draft.ssl)) {
     if (!deps.requestCredentials) return false
-    const focus = input.configureTls ? 'tls' : current && !changedBroker ? 'password' : 'default'
+    let focus: CredentialRequest['focus'] = 'default'
+    if (input.configureTls) focus = 'tls'
+    else if (current && !changedBroker) focus = 'password'
     approval?.onAwaiting(toolCallId, 'awaiting-credentials')
     const saved = await deps
       .requestCredentials(draft, changedBroker, {

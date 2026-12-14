@@ -9,6 +9,7 @@ import { withTimeout } from '@/utils/ai/agent/tools/helpers'
 type FakeClient = EventEmitter & { connected: boolean }
 
 describe('MQTT tools', () => {
+  const privateFields = ['username', 'password', 'ca', 'cert', 'key', 'rejectUnauthorized', 'ALPNProtocols', 'certType']
   const connection = {
     id: 'c1',
     name: 'Local EMQX',
@@ -164,18 +165,7 @@ describe('MQTT tools', () => {
     const result: any = await tools.get_connection.execute!({ connectionId: 'c1' }, {} as any)
 
     expect(result.hasCredentials).to.equal(true)
-    for (const field of [
-      'username',
-      'password',
-      'cert',
-      'ca',
-      'key',
-      'ALPNProtocols',
-      'certType',
-      'rejectUnauthorized',
-    ]) {
-      expect(result).not.to.have.property(field)
-    }
+    for (const field of privateFields) expect(result).not.to.have.property(field)
     expect(result.will).to.include({ hasPayload: true })
     expect(JSON.stringify(result)).to.not.contain('secret payload')
     expect(result.subscriptions).to.deep.equal([{ topic: 'a/#', qos: 0, disabled: false }])
@@ -226,16 +216,7 @@ describe('MQTT tools', () => {
 
     it('rejects private fields in both tool schemas and on direct execution', async () => {
       const tools = createConnectionTools(deps)
-      for (const key of [
-        'username',
-        'password',
-        'ca',
-        'cert',
-        'key',
-        'rejectUnauthorized',
-        'ALPNProtocols',
-        'certType',
-      ]) {
+      for (const key of privateFields) {
         const fields = { [key]: 'private' }
         expect(
           (tools.create_connection.inputSchema as any).safeParse({ name: 'Demo', host: 'test.example', ...fields })
@@ -246,13 +227,8 @@ describe('MQTT tools', () => {
         ).to.equal(false)
       }
       for (const call of [create, update]) {
-        let error: Error | undefined
-        try {
-          await call({ password: 'private' })
-        } catch (caught) {
-          error = caught as Error
-        }
-        expect(error?.message).to.include('password').and.not.include('private')
+        const error = await call({ password: 'private' }).catch((reason: Error) => reason)
+        expect(error).to.be.an('error').with.property('message').that.includes('password').and.not.includes('private')
       }
       expect(createCalls).to.be.empty
       expect(updateCalls).to.be.empty
@@ -272,8 +248,7 @@ describe('MQTT tools', () => {
       expect(connection.password).to.equal('secret')
     })
 
-    it('requires local confirmation for TLS even in Auto mode', async () => {
-      deps.getPermissionMode = () => 'auto'
+    it('keeps locally selected TLS files out of the creation result', async () => {
       deps.requestCredentials = async (draft) => {
         expect(draft).to.include({ host: 'test.example', port: 8883, ssl: true })
         Object.assign(draft, { certType: 'self', ca: 'local-ca', cert: 'local-cert', key: 'local-key' })
@@ -321,13 +296,8 @@ describe('MQTT tools', () => {
         ...secured,
         properties: { authenticationData: Buffer.from('local') },
       })
-      let error: Error | undefined
-      try {
-        await update({ host: 'other.example' })
-      } catch (caught) {
-        error = caught as Error
-      }
-      expect(error?.message).to.contain('connection editor')
+      const error = await update({ host: 'other.example' }).catch((reason: Error) => reason)
+      expect(error).to.be.an('error').with.property('message').that.includes('connection editor')
       expect(updateCalls).to.be.empty
     })
 

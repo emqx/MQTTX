@@ -155,9 +155,7 @@
             </span>
             <span class="attachment-text">
               <span class="attachment-name" :title="attachment.name">{{ attachment.name }}</span>
-              <span class="attachment-meta"
-                >{{ attachmentKindLabel(attachment.kind) }} · {{ formatSize(attachment.size) }}</span
-              >
+              <span class="attachment-meta">{{ attachmentMeta(attachment) }}</span>
             </span>
             <button
               class="attachment-remove"
@@ -322,16 +320,9 @@ import {
 } from '@/utils/ai/agent/mentions'
 
 interface ComposerAttachment extends PendingAttachment {
+  kind: 'image' | 'text'
   id: string
   previewUrl?: string
-}
-
-const KIND_KEYS: Record<AgentAttachmentKind, string> = {
-  image: 'agent.attachments.kindImage',
-  certificate: 'agent.attachments.kindCertificate',
-  'private-key': 'agent.attachments.kindPrivateKey',
-  bundle: 'agent.attachments.kindBundle',
-  text: 'agent.attachments.kindText',
 }
 
 const LIMIT_KEYS: Record<AttachmentLimitError, string> = {
@@ -806,12 +797,9 @@ export default class AgentComposer extends Vue {
     this.addFiles(files)
   }
 
-  private attachmentKindLabel(kind: AgentAttachmentKind): string {
-    return this.$t(KIND_KEYS[kind]) as string
-  }
-
-  private formatSize(size: number): string {
-    return formatBytes(size)
+  private attachmentMeta({ kind, size }: ComposerAttachment): string {
+    const label = kind === 'image' ? 'agent.attachments.kindImage' : 'agent.attachments.kindText'
+    return `${this.$t(label)} · ${formatBytes(size)}`
   }
 
   private warn(key: string) {

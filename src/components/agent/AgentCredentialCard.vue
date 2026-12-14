@@ -11,7 +11,7 @@
           <button
             v-if="section === 'password'"
             type="button"
-            class="icon-btn edit-login"
+            class="icon-btn"
             :aria-label="$t('settings.settings')"
             :title="$t('settings.settings')"
             @click="selectSection('login')"
@@ -24,7 +24,6 @@
               :key="key"
               type="button"
               class="btn"
-              :data-section="key"
               :aria-pressed="String(section === key)"
               @click="selectSection(key)"
             >
@@ -94,10 +93,10 @@
       </div>
       <div class="approval-actions">
         <span class="approval-meta"><i class="el-icon-lock"></i>{{ $t('agent.credentialCard.private') }}</span>
-        <button type="button" class="btn text cancel" title="Esc" @click="$emit('decide', 'deny')">
+        <button type="button" class="btn text" title="Esc" @click="$emit('decide', 'deny')">
           {{ $t('common.cancel') }}
         </button>
-        <button type="submit" class="btn primary" :disabled="unchanged">
+        <button type="submit" class="btn primary" :disabled="saveDisabled">
           {{ $t(prompt.editing ? 'common.save' : 'connections.newConnections') }}
           <span v-if="section === 'password'" class="kbd">↵</span>
         </button>
@@ -120,12 +119,12 @@ export default class AgentCredentialCard extends Vue {
   @Prop({ required: true }) readonly prompt!: CredentialPrompt
 
   private readonly files: FileField[] = ['ca', 'cert', 'key']
-  private form = { ...this.prompt.initial }
   private readonly sections = {
     login: 'agent.credentials.login',
     certificates: 'connections.certificates',
     advanced: 'settings.advanced',
   }
+  private form = { ...this.prompt.initial }
   private section = this.initialSection()
   private error = ''
   private picking = false
@@ -136,9 +135,9 @@ export default class AgentCredentialCard extends Vue {
   }
 
   private initialSection(): keyof typeof this.sections | 'password' {
-    if (this.prompt.focus === 'tls') return 'certificates'
-    const { username } = this.prompt.initial
-    if (this.prompt.focus === 'password' && (username || this.prompt.mqttVersion === '5.0')) return 'password'
+    const { focus, initial, mqttVersion } = this.prompt
+    if (focus === 'tls') return 'certificates'
+    if (focus === 'password' && (initial.username || mqttVersion === '5.0')) return 'password'
     return 'login'
   }
 
@@ -152,21 +151,16 @@ export default class AgentCredentialCard extends Vue {
     return this.files.some((key) => this.form[key] !== this.prompt.initial[key])
   }
 
-  get unchanged(): boolean {
+  get saveDisabled(): boolean {
+    if (this.picking) return true
     const { initial, editing, changedBroker, previousName, changes } = this.prompt
-    return (
-      this.picking ||
-      (editing &&
-        !changedBroker &&
-        !previousName &&
-        !changes &&
-        (Object.keys(initial) as (keyof typeof initial)[]).every((key) => this.form[key] === initial[key]))
-    )
+    if (!editing || changedBroker || previousName || changes) return false
+    const fields = Object.keys(initial) as (keyof typeof initial)[]
+    return fields.every((key) => this.form[key] === initial[key])
   }
 
   mounted() {
-    const focus = this.prompt.focus
-    const target = focus === 'password' ? 'password' : focus === 'tls' ? 'ca' : 'username'
+    const target = { default: 'username', password: 'password', tls: 'ca' }[this.prompt.focus]
     this.$el.querySelector<HTMLElement>('#agent-' + target)?.focus()
   }
 
@@ -203,7 +197,8 @@ export default class AgentCredentialCard extends Vue {
 
   private validate(): string {
     const { username, password, removePassword } = this.form
-    if (this.prompt.mqttVersion !== '5.0' && !removePassword && (this.prompt.hasPassword || password) && !username) {
+    const usesPassword = !removePassword && (this.prompt.hasPassword || password)
+    if (this.prompt.mqttVersion !== '5.0' && usesPassword && !username) {
       this.section = 'login'
       return this.$tc('agent.credentials.usernameRequired')
     }
@@ -218,12 +213,10 @@ export default class AgentCredentialCard extends Vue {
     if (Boolean(cert) !== Boolean(key)) return this.$tc('agent.credentials.pairRequired')
     try {
       if (ca) readCertificates(readCertificateFile(ca))
-      if (cert) {
-        const [leaf] = readCertificates(readCertificateFile(cert))
-        if (!leaf.checkPrivateKey(crypto.createPrivateKey(readCertificateFile(key)))) {
-          return this.$tc('agent.credentials.pairRequired')
-        }
-      }
+      if (!cert) return ''
+      const [leaf] = readCertificates(readCertificateFile(cert))
+      const privateKey = crypto.createPrivateKey(readCertificateFile(key))
+      if (!leaf.checkPrivateKey(privateKey)) return this.$tc('agent.credentials.pairRequired')
     } catch {
       return this.$tc('agent.credentials.fileError')
     }
@@ -231,10 +224,10 @@ export default class AgentCredentialCard extends Vue {
   }
 
   private confirm() {
-    if (this.unchanged) return
+    if (this.saveDisabled) return
     this.error = this.validate()
     if (this.error) return
-    this.prompt.save(this.form, this.filesChanged || this.prompt.changedBroker || !this.prompt.editing)
+    this.prompt.save(this.form, this.filesChanged)
     this.$emit('decide', 'once')
   }
 }

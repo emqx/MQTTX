@@ -86,6 +86,11 @@ describe('Agent credential approval flow', () => {
     ipcRenderer.invoke = invoke
   })
 
+  const cancelPrompt = () => {
+    const cancel = wrapper.findAll('form button').wrappers.find((button) => button.text() === 'common.cancel')
+    cancel!.trigger('click')
+  }
+
   const agent = () =>
     new MQTTXAgent({
       deps,
@@ -186,7 +191,7 @@ describe('Agent credential approval flow', () => {
     await tick()
     expect(wrapper.text()).to.contain('Test → Office')
     expect(wrapper.text()).to.contain('Keep Alive 90s')
-    wrapper.find('.cancel').trigger('click')
+    cancelPrompt()
     expect(await pending).to.include({ denied: true })
     expect(reads).to.deep.equal([{ remember: false }])
     expect(saved).to.be.empty
@@ -225,7 +230,7 @@ describe('Agent credential approval flow', () => {
     expect(wrapper.find('form').exists()).to.equal(false)
     await wrapper.setData({ floatOpen: true })
     expect((wrapper.find('#agent-password').element as HTMLInputElement).value).to.equal('')
-    wrapper.find('.cancel').trigger('click')
+    cancelPrompt()
     expect(await pending).to.include({ denied: true })
     expect(saved).to.be.empty
   })
@@ -238,13 +243,13 @@ describe('Agent credential approval flow', () => {
     await tick()
     vm.stopRun()
     for (const result of await Promise.all(pending)) expect(result).to.include({ denied: true })
-    expect(vm.credentialQueue).to.be.empty
+    expect(wrapper.find('form').exists()).to.equal(false)
     vm.conversations = [{ id: 'old' }, { id: 'new' }]
     vm.startCancelled = false
     const next = vm.requestCredentials(vm.gate, getDefaultRecord(), false, { toolCallId: 'new', focus: 'default' })
     await vm.finishWithMessage({ conversationId: 'old', content: '' }, gate)
-    expect(vm.credentialPrompt.toolCallId).to.equal('new')
-    wrapper.find('.cancel').trigger('click')
+    expect(wrapper.find('form').exists()).to.equal(true)
+    cancelPrompt()
     expect(await next).to.equal(false)
     expect(saved).to.be.empty
   })
