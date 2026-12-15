@@ -2,6 +2,7 @@ import type { AIModel, AImodelsOptionsModel, ReasoningEffort } from '@/types/age
 
 import basePrompt from './prompts/base.txt'
 import { renderSkillList } from './agent/skills'
+import type { PerplexityProviderSettings } from '@ai-sdk/perplexity'
 import type { LanguageModelV4 } from '@ai-sdk/provider'
 
 export const LANGUAGE_MAP = {
@@ -69,6 +70,33 @@ const createOpenAI = lazy(() => require('@ai-sdk/openai').createOpenAI)
  *
  * The structure follows the AImodelsOptionsModel type defined in types/agent.ts
  */
+export const withPerplexityIntegrationHeader = (
+  options: PerplexityProviderSettings = {},
+): PerplexityProviderSettings => {
+  const { baseURL } = options
+  let isPerplexityHost = baseURL == null
+  if (baseURL != null) {
+    try {
+      isPerplexityHost = new URL(baseURL).hostname.toLowerCase() === 'api.perplexity.ai'
+    } catch {
+      isPerplexityHost = false
+    }
+  }
+  const existingHeaders = options.headers ?? {}
+  const hasIntegrationHeader = Object.keys(existingHeaders).some(
+    (key) => key.toLowerCase() === 'x-pplx-integration',
+  )
+  return isPerplexityHost && !hasIntegrationHeader
+    ? {
+        ...options,
+        headers: {
+          ...existingHeaders,
+          'X-Pplx-Integration': 'mqttx',
+        },
+      }
+    : options
+}
+
 export const AImodelsOptions: AImodelsOptionsModel = [
   {
     value: 'OpenAI' as const,
@@ -474,7 +502,10 @@ export const AImodelsOptions: AImodelsOptionsModel = [
       { value: 'high', label: 'Perplexity Agent (high)', vision: false, reasoningEfforts: PERPLEXITY_EFFORTS },
       { value: 'xhigh', label: 'Perplexity Agent (xhigh)', vision: false, reasoningEfforts: PERPLEXITY_EFFORTS },
     ],
-    providerCreator: lazy(() => require('@ai-sdk/perplexity').createPerplexity),
+    providerCreator: lazy(() => {
+      const createPerplexity = require('@ai-sdk/perplexity').createPerplexity
+      return (options: PerplexityProviderSettings = {}) => createPerplexity(withPerplexityIntegrationHeader(options))
+    }),
   },
   {
     value: 'Vercel AI Gateway',
