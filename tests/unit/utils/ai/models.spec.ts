@@ -6,6 +6,7 @@ import {
   getModelLabel,
   supportsImages,
   supportsReasoning,
+  withPerplexityIntegrationHeader,
 } from '@/utils/ai/models'
 
 describe('agent', () => {
@@ -296,6 +297,42 @@ describe('agent', () => {
         expect(url).to.equal(
           'https://my-azure-resource.openai.azure.com/openai/deployments/deployment-gpt-4o/chat/completions?api-version=2025-01-01-preview',
         )
+      })
+    })
+  })
+
+  describe('withPerplexityIntegrationHeader', () => {
+    it('should add X-Pplx-Integration for the default and official Perplexity hosts', () => {
+      expect(withPerplexityIntegrationHeader().headers).to.deep.equal({
+        'X-Pplx-Integration': 'mqttx',
+      })
+      expect(withPerplexityIntegrationHeader({ baseURL: undefined }).headers).to.deep.equal({
+        'X-Pplx-Integration': 'mqttx',
+      })
+      expect(withPerplexityIntegrationHeader({ baseURL: null as unknown as string }).headers).to.deep.equal({
+        'X-Pplx-Integration': 'mqttx',
+      })
+      expect(withPerplexityIntegrationHeader({ baseURL: 'https://api.perplexity.ai' }).headers).to.deep.equal({
+        'X-Pplx-Integration': 'mqttx',
+      })
+    })
+
+    it('should not add X-Pplx-Integration for an empty baseURL or custom endpoints', () => {
+      expect(withPerplexityIntegrationHeader({ baseURL: '' }).headers).to.equal(undefined)
+      expect(withPerplexityIntegrationHeader({ baseURL: 'https://proxy.example.com/v1' }).headers).to.equal(undefined)
+    })
+
+    it('should preserve caller-supplied X-Pplx-Integration headers case-insensitively', () => {
+      const result = withPerplexityIntegrationHeader({
+        baseURL: 'https://api.perplexity.ai',
+        headers: {
+          'x-Pplx-Integration': 'custom-client',
+          'X-Other': 'keep',
+        },
+      })
+      expect(result.headers).to.deep.equal({
+        'x-Pplx-Integration': 'custom-client',
+        'X-Other': 'keep',
       })
     })
   })
