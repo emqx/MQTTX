@@ -2,6 +2,13 @@ import type useServices from '@/database/useServices'
 import type { ConnectionBridge } from '../connectionBridge'
 import type { PermissionMode } from '../approval'
 
+export interface CredentialRequest {
+  toolCallId: string
+  focus: 'password' | 'tls' | 'default'
+  previousName?: string
+  changes?: string
+}
+
 /**
  * Dependencies of the MQTT tools.
  *
@@ -24,6 +31,7 @@ export interface AgentToolDeps {
     push: (location: string) => Promise<any>
     currentRoute: { path: string; query: any; params: any }
   }
+  requestCredentials?: (draft: ConnectionModel, changedBroker: boolean, options: CredentialRequest) => Promise<boolean>
   getPermissionMode: () => PermissionMode
   getConversationId: () => string
 }

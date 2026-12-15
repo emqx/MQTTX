@@ -120,11 +120,12 @@ export const getClientOptions = (record: ConnectionModel): IClientOptions => {
 }
 
 export const getUrl = (record: ConnectionModel): string => {
-  const { host, port, path } = record
+  const { host, port } = record
   const protocol = getMQTTProtocol(record)
 
   let url = `${protocol}://${host}:${port}`
   if (protocol === 'ws' || protocol === 'wss') {
+    const path = record.path ?? ''
     url = `${url}${path.startsWith('/') ? '' : '/'}${path}`
   }
   return url

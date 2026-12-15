@@ -61,6 +61,7 @@ import { AgentMessagePart, AgentToolApprovalDecision } from '@/types/agent'
 import { escapeHtml } from '@/utils/highlightSearch'
 import { parseMCPToolName } from '@/utils/ai/mcp/MCPUtils'
 import { highlightCode } from '@/utils/ai/agent/markdown'
+import { publicToolData } from '@/utils/ai/agent/messageParts'
 import { getToolMeta, TOOL_STATE_META } from '@/utils/ai/agent/toolMeta'
 import type { AgentToolMeta, ToolStateBadgeMeta } from '@/utils/ai/agent/toolMeta'
 
@@ -210,7 +211,6 @@ export default class AgentStep extends Vue {
         topic: input.topic ?? '',
         name: input.name ?? '',
         skill: input.skill ?? '',
-        file: input.path ? this.baseName(input.path) : '',
         title: input.title ?? '',
       }) as string
     }
@@ -234,13 +234,9 @@ export default class AgentStep extends Vue {
     return withConnection + suffix
   }
 
-  private baseName(value: string): string {
-    return value.split(/[\\/]/).pop() ?? value
-  }
-
   private format(value: unknown): string {
     if (typeof value === 'string') return value
-    return JSON.stringify(value, null, 2)
+    return JSON.stringify(publicToolData(this.part.toolName, value), null, 2)
   }
 
   private copyLabel(section: DetailSectionKey): string {

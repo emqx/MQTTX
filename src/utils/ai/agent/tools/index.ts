@@ -1,4 +1,5 @@
 import { ToolSet } from 'ai'
+import type { ApprovalContext } from '../approval'
 import { AgentToolDeps } from './types'
 import { createConnectionTools } from './connections'
 import { createMessagingTools } from './messaging'
@@ -61,8 +62,8 @@ export const AGENT_ALWAYS_ASK_TOOLS = new Set([
 ])
 
 /** Every MQTT tool, used to tell MQTT tools apart from MCP tools */
-export const createMQTTTools = (deps: AgentToolDeps): ToolSet => ({
-  ...createConnectionTools(deps),
+export const createMQTTTools = (deps: AgentToolDeps, approval?: ApprovalContext): ToolSet => ({
+  ...createConnectionTools(deps, approval),
   ...createMessagingTools(deps),
   ...createAppContextTools(deps),
   ...createSkillTools(),

@@ -944,8 +944,9 @@
     color: var(--color-main-green);
   }
 
-  /* Thinking & Reasoning (inspired by AI Elements Reasoning & Shimmer) */
-  .thinking {
+  /* Inline activity and results */
+  .thinking,
+  .credential-status {
     display: inline-flex;
     align-items: center;
     gap: 8px;

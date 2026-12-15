@@ -97,7 +97,14 @@
             @suggest="sendMessage"
           />
 
+          <agent-credential-card
+            v-if="showAgent && credentialPrompt"
+            :key="credentialPrompt.toolCallId"
+            :prompt="credentialPrompt"
+            @decide="handleCredentials"
+          />
           <agent-composer
+            v-show="!credentialPrompt"
             ref="composer"
             v-model="currentPublishMsg"
             :disabled="isSending || isResponseStream || compacting"
@@ -150,6 +157,7 @@ import AgentHeader from './AgentHeader.vue'
 import AgentSidebar from './AgentSidebar.vue'
 import AgentMessages from './AgentMessages.vue'
 import AgentComposer from './AgentComposer.vue'
+import AgentCredentialCard from './AgentCredentialCard.vue'
 import { AgentAttachmentPart, AgentContextUsage, AgentMessage, AgentMessagePart } from '@/types/agent'
 import { MQTTXAgent } from '@/utils/ai/agent/MQTTXAgent'
 import {
@@ -173,7 +181,8 @@ import type { AgentReasoning } from '@/utils/ai/reasoning'
 import { isConnectionConnected } from '@/utils/ai/agent/mentions'
 import type { ConnectionMention } from '@/utils/ai/agent/mentions'
 import { connectionBridge } from '@/utils/ai/agent/connectionBridge'
-import { AgentToolDeps } from '@/utils/ai/agent/tools/types'
+import { createCredentialPrompt, CredentialPrompt } from '@/utils/ai/agent/credentialPrompt'
+import type { AgentToolDeps, CredentialRequest } from '@/utils/ai/agent/tools/types'
 import { globalEventBus } from '@/utils/globalEventBus'
 import {
   AGENT_ROUTE_NAME,
@@ -202,6 +211,7 @@ import {
 import { trackDrag } from '@/utils/trackDrag'
 
 type Conversation = { id: string; title: string; updateAt: string }
+type ReplyOutcome = 'complete' | 'pause' | 'retry'
 type MessageQueue = { items: OutgoingMessage[]; paused: boolean }
 
 const CONNECTION_CHANGE_TOOLS = new Set([
@@ -211,7 +221,7 @@ const CONNECTION_CHANGE_TOOLS = new Set([
   'delete_connection',
 ])
 
-@Component({ components: { AgentHeader, AgentSidebar, AgentMessages, AgentComposer } })
+@Component({ components: { AgentHeader, AgentSidebar, AgentMessages, AgentComposer, AgentCredentialCard } })
 export default class AgentPanel extends Vue {
   @Getter('openAIAPIHost') private openAIAPIHost!: string
   @Getter('openAIAPIKey') private openAIAPIKey!: string
@@ -265,8 +275,8 @@ export default class AgentPanel extends Vue {
   private queues: Record<string, MessageQueue> = {}
   /** Whether the user dismissed the contextual follow-up bar for the latest reply */
   private followUpsDismissed = false
-  /** Full records of the connections, for the `@` mention menu and the labels of tool steps */
-  private connections: ConnectionModel[] = []
+  private credentialQueue: CredentialPrompt[] = []
+  private connections: Pick<ConnectionModel, 'id' | 'name' | 'host' | 'port'>[] = []
   private permissionMode: PermissionMode = 'ask'
   private autoConfirmed = false
   private showHistory = false
@@ -278,7 +288,6 @@ export default class AgentPanel extends Vue {
   private allowedTools = new Set<string>()
   private pendingStreamMessage: AgentMessage | null = null
   private updateFrame: number | null = null
-  private runConversationId: string | null = null
   // The open "needs approval" notification, closed once nothing waits anymore
   private awaitingNotice: { close: () => void } | null = null
   private namesSyncedFor = new Set<string>()
@@ -394,10 +403,38 @@ export default class AgentPanel extends Vue {
       }))
   }
 
-  private buildDeps(): AgentToolDeps {
-    const conversationId = this.conversationId
+  get credentialPrompt(): CredentialPrompt | undefined {
+    return this.credentialQueue[0]
+  }
+
+  // Parallel tool calls share one input area. Only a decision crosses the approval gate.
+  private async requestCredentials(
+    gate: ApprovalGate,
+    draft: ConnectionModel,
+    changedBroker: boolean,
+    options: CredentialRequest,
+  ): Promise<boolean> {
+    if (gate !== this.gate || this.startCancelled) return false
+    const prompt = createCredentialPrompt(draft, changedBroker, options)
+    this.credentialQueue.push(prompt)
+    this.dragDepth = 0
+    try {
+      const decision = await gate.request(options.toolCallId)
+      return decision === 'once' && gate === this.gate && !this.startCancelled
+    } finally {
+      this.credentialQueue = this.credentialQueue.filter((item) => item !== prompt)
+    }
+  }
+
+  private handleCredentials(decision: 'once' | 'deny') {
+    if (this.credentialPrompt) this.gate.decide(this.credentialPrompt.toolCallId, decision)
+  }
+
+  private buildDeps(gate: ApprovalGate, conversationId?: string): AgentToolDeps {
     return {
       bridge: connectionBridge,
+      requestCredentials: (draft, changedBroker, options) =>
+        this.requestCredentials(gate, draft, changedBroker, options),
       services: useServices(),
       store: this.$store as any,
       router: this.$router as any,
@@ -427,7 +464,7 @@ export default class AgentPanel extends Vue {
     if (!wasOpen) this.loadConversations()
     this.emitStatus()
     // Focus the composer when the window opens, but not when it only changed mode
-    if (!wasOpen) {
+    if (!wasOpen && !this.credentialPrompt) {
       this.$nextTick(() => (this.$refs.composer as AgentComposer | undefined)?.focus())
     }
   }
@@ -532,7 +569,7 @@ export default class AgentPanel extends Vue {
   }
 
   private onDragEnter(event: DragEvent) {
-    if (this.hasDraggedFiles(event)) this.dragDepth += 1
+    if (!this.credentialPrompt && this.hasDraggedFiles(event)) this.dragDepth += 1
   }
 
   private onDragLeave() {
@@ -541,6 +578,7 @@ export default class AgentPanel extends Vue {
 
   private onDrop(event: DragEvent) {
     this.dragDepth = 0
+    if (this.credentialPrompt) return
     const files = Array.from(event.dataTransfer?.files ?? [])
     if (files.length) (this.$refs.composer as AgentComposer | undefined)?.addFiles(files)
   }
@@ -613,7 +651,7 @@ export default class AgentPanel extends Vue {
     globalEventBus.emit('agent:status', { running, awaiting })
     if (awaiting && !open && !this.awaitingNotice) {
       this.awaitingNotice = this.$notify({
-        title: this.$t('agent.needsApproval') as string,
+        title: this.$t(this.awaitingCredentials ? 'agent.credentialCard.waiting' : 'agent.needsApproval') as string,
         message: '',
         type: 'warning',
         duration: 6000,
@@ -627,8 +665,15 @@ export default class AgentPanel extends Vue {
     }
   }
 
+  get awaitingCredentials(): boolean {
+    return !!this.streamingMessage?.parts?.some((part) => part.type === 'tool' && part.state === 'awaiting-credentials')
+  }
+
   get hasAwaitingApproval(): boolean {
-    return (this.streamingMessage?.parts ?? []).some((part: any) => part.state === 'awaiting-approval')
+    return (
+      this.awaitingCredentials ||
+      !!this.streamingMessage?.parts?.some((part) => part.type === 'tool' && part.state === 'awaiting-approval')
+    )
   }
 
   // ---------- conversations ----------
@@ -904,11 +949,10 @@ export default class AgentPanel extends Vue {
     const id = this.conversationId
     if (this.compacting || this.isSending || this.isResponseStream || !id) return
     if (!(await this.checkAPIKey()) || id !== this.conversationId) return
-    this.initializeAgent()
-    const agent = this.aiAgent
+    const agent = this.initializeAgent()
     this.compacting = true
     try {
-      await this.historyForModel(true, true)
+      await this.historyForModel(agent, true, true)
     } catch (error) {
       if (agent === this.aiAgent) this.$message.error(describeAgentError(error))
     } finally {
@@ -1011,21 +1055,18 @@ export default class AgentPanel extends Vue {
   private async generateAIResponse(model = this.model, forceCompact = false): Promise<void> {
     // The names are only needed while rendering tool steps, so this does not block the request
     this.refreshConnections().catch((error) => this.$log.warn(`[Agent] Failed to refresh connection names: ${error}`))
-    this.initializeAgent(model)
-    const agent = this.aiAgent
-    if (!agent) throw new Error('AI Agent not initialized')
+    const agent = this.initializeAgent(model)
 
     this.isSending = true
     this.isResponseStream = true
     this.streamingMessage = null
-    this.runConversationId = this.conversationId
     this.emitStatus()
     this.startCancelled = false
     // The history comes from the database, so replies do not depend on what the page has loaded,
     // and the older turns are compacted first when the conversation no longer fits the context window
     let history: AgentMessage[]
     try {
-      history = await this.historyForModel(forceCompact)
+      history = await this.historyForModel(agent, forceCompact)
     } catch (error) {
       this.$log.warn(`[Agent] Failed to read the conversation history, sending the loaded messages: ${error}`)
       history = this.messages
@@ -1042,10 +1083,9 @@ export default class AgentPanel extends Vue {
    * The messages to send: the whole conversation, or its newest part after the older turns were
    * compacted into a summary. `forceCompact` is used when the provider already refused the request.
    */
-  private async historyForModel(forceCompact: boolean, manual = false): Promise<AgentMessage[]> {
-    const agent = this.aiAgent
+  private async historyForModel(agent: MQTTXAgent, forceCompact: boolean, manual = false): Promise<AgentMessage[]> {
     const conversationId = this.conversationId
-    if (!conversationId || !agent) return this.messages
+    if (!conversationId) return this.messages
     const isCurrent = () => this.aiAgent === agent && this.conversationId === conversationId
     const { agentMessageService } = useServices()
     const messages = ((await agentMessageService.getAll(conversationId)) ?? []) as AgentMessage[]
@@ -1098,12 +1138,6 @@ export default class AgentPanel extends Vue {
     else this.messages.splice(boundary + 1, 0, marker)
   }
 
-  /** Records what the provider reported for the reply that is running */
-  private setUsage(usage: AgentContextUsage): void {
-    // The reply keeps its own conversation even when the user looks at another one
-    if (this.runConversationId) this.$set(this.usageByConversation, this.runConversationId, usage)
-  }
-
   /**
    * The context size of the conversation on screen: what its last reply reported, or the system prompt
    * plus the history that would be sent now. Runs on its own, so sending never waits for it.
@@ -1132,29 +1166,34 @@ export default class AgentPanel extends Vue {
       : 0
   }
 
-  private initializeAgent(model = this.model): void {
-    // Late events from a stopped stream must not act on a different conversation.
-    const agent: MQTTXAgent = new MQTTXAgent({
+  private initializeAgent(model = this.model): MQTTXAgent {
+    // Each reply owns its approval gate, even when the user switches conversations.
+    const gate = new ApprovalGate()
+    this.gate = gate
+    const conversationId = this.conversationId ?? undefined
+    const finish = (message: AgentMessage, outcome: ReplyOutcome) =>
+      this.finishWithMessage({ ...message, conversationId }, gate, outcome)
+    this.aiAgent = new MQTTXAgent({
       openAIAPIHost: this.openAIAPIHost,
       openAIAPIKey: this.openAIAPIKey,
       model,
       currentLang: this.currentLang,
-      deps: this.buildDeps(),
-      gate: this.gate,
+      deps: this.buildDeps(gate, conversationId),
+      gate,
       allowedTools: this.allowedTools,
       maxSteps: this.agentMaxSteps || 50,
       reasoning: this.agentReasoning,
       onStreamStart: () => {
-        if (agent === this.aiAgent) this.isSending = false
+        if (gate === this.gate) this.isSending = false
       },
       onUpdate: (responseMessage) => {
-        if (agent === this.aiAgent) this.scheduleStreamUpdate(responseMessage)
+        if (gate === this.gate) this.scheduleStreamUpdate(responseMessage)
       },
       onUsage: (usage) => {
-        if (agent === this.aiAgent) this.setUsage(usage)
+        if (gate === this.gate && conversationId) this.$set(this.usageByConversation, conversationId, usage)
       },
       onError: async (error, partialMessage) => {
-        if (agent !== this.aiAgent) return
+        if (gate !== this.gate) return finish(partialMessage, 'pause')
         // The provider refused the request as too long: compact now and try once more
         if (!this.startCancelled && !this.overflowRetried && isContextOverflowError(error)) {
           this.overflowRetried = true
@@ -1163,24 +1202,20 @@ export default class AgentPanel extends Vue {
               error,
             )}`,
           )
-          await this.finishWithMessage(partialMessage, 'retry')
-          if (agent === this.aiAgent && !this.startCancelled) await this.generateAIResponse(model, true)
+          await finish(partialMessage, 'retry')
+          if (gate === this.gate && !this.startCancelled) await this.generateAIResponse(model, true)
           return
         }
         this.errorMessage = describeAgentError(error)
         this.$message.error(`[Agent] API Error: ${this.errorMessage}`)
         this.$log.error(`[Agent] API Error: ${this.errorMessage}`)
-        await this.finishWithMessage(partialMessage, 'pause')
+        await finish(partialMessage, 'pause')
       },
-      onComplete: async (responseMessage) => {
-        if (agent === this.aiAgent) await this.finishWithMessage(responseMessage, 'complete')
-      },
-      onAbort: async (responseMessage) => {
-        if (agent === this.aiAgent) await this.finishWithMessage(responseMessage, 'pause')
-      },
+      onComplete: (message) => finish(message, 'complete'),
+      onAbort: (message) => finish(message, 'pause'),
     })
-    this.aiAgent = agent
     this.$log.info(`[Agent] AI Agent initialized with Model: "${model}" from "${this.openAIAPIHost}"`)
+    return this.aiAgent
   }
 
   private scheduleStreamUpdate(responseMessage: AgentMessage): void {
@@ -1196,33 +1231,41 @@ export default class AgentPanel extends Vue {
     })
   }
 
+  private clearStreamUpdate() {
+    if (this.updateFrame !== null) window.cancelAnimationFrame(this.updateFrame)
+    this.updateFrame = null
+    this.pendingStreamMessage = null
+  }
+
   private async finishWithMessage(
     responseMessage: AgentMessage,
-    outcome: 'complete' | 'pause' | 'retry',
+    gate: ApprovalGate,
+    outcome: ReplyOutcome,
   ): Promise<void> {
-    const agent = this.aiAgent
-    const reachedLimit = responseMessage.parts?.some((part) => part.type === 'step-limit')
-    if (outcome === 'pause' || reachedLimit) {
-      this.startCancelled = true
-      this.pauseQueue()
-    }
-    const targetId = responseMessage.conversationId ?? this.runConversationId ?? this.conversationId
+    const targetId = responseMessage.conversationId
     const hasContent = Boolean(responseMessage.content) || (responseMessage.parts?.length ?? 0) > 0
+    if (gate === this.gate) {
+      this.credentialQueue = []
+      this.clearStreamUpdate()
+      if (outcome === 'pause' || responseMessage.parts?.some((part) => part.type === 'step-limit')) {
+        this.startCancelled = true
+        this.pauseQueue()
+      }
+    } else if (!hasContent || !this.conversations.some((conversation) => conversation.id === targetId)) {
+      return
+    }
+    // A stopped reply may still be saved in its original chat, but cannot advance another queue.
     if (hasContent) {
       const { agentMessageService, agentConversationService } = useServices()
-      const saved: AgentMessage = {
-        ...responseMessage,
-        id: getAgentMessageId(),
-        conversationId: targetId ?? undefined,
-      }
+      const saved: AgentMessage = { ...responseMessage, id: getAgentMessageId() }
       await agentMessageService.create(saved)
       // Only show it if the user is still looking at the conversation it belongs to
-      if (agent === this.aiAgent && targetId && targetId === this.conversationId) {
+      if (gate === this.gate && targetId && targetId === this.conversationId) {
         this.messages.push(saved)
       }
       if (targetId) await agentConversationService.touch(targetId)
     }
-    if (agent !== this.aiAgent || targetId !== this.conversationId) return
+    if (gate !== this.gate || targetId !== this.conversationId) return
     this.refreshConnectionsQuietly()
     this.resetResponseState()
     void this.refreshContextUsage()
@@ -1231,11 +1274,8 @@ export default class AgentPanel extends Vue {
   }
 
   private resetResponseState(): void {
-    if (this.updateFrame !== null) window.cancelAnimationFrame(this.updateFrame)
-    this.updateFrame = null
-    this.pendingStreamMessage = null
+    this.clearStreamUpdate()
     this.streamingMessage = null
-    this.runConversationId = null
     this.isSending = false
     this.isResponseStream = false
     this.emitStatus()
@@ -1258,6 +1298,7 @@ export default class AgentPanel extends Vue {
   }
 
   private async regenerate(): Promise<void> {
+    if (this.isResponseStream) return
     const lastUser = [...this.messages].reverse().find((message) => message.role === 'user')
     const lastAssistant = [...this.messages].reverse().find((message) => message.role === 'assistant')
     if (!lastUser) return
@@ -1289,7 +1330,8 @@ export default class AgentPanel extends Vue {
 
   private async refreshConnections(): Promise<void> {
     const { connectionService } = useServices()
-    this.connections = (await connectionService.getAll()) ?? []
+    const connections = (await connectionService.getAll()) ?? []
+    this.connections = connections.map(({ id, name, host, port }) => ({ id, name, host, port }))
   }
 
   /** Refreshes the `@` menu and history names; failures only warn, never throw */
@@ -1343,6 +1385,7 @@ export default class AgentPanel extends Vue {
     this.startCancelled = true
     this.aiAgent?.abort()
     this.gate.denyAll()
+    this.credentialQueue = []
   }
 
   private onGlobalKeydown(event: KeyboardEvent) {

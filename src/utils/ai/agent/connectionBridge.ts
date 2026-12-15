@@ -1,6 +1,31 @@
 import Vue from 'vue'
 import type { MqttClient } from 'mqtt'
 
+const CONNECTION_ERROR_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ENOTFOUND',
+  'ETIMEDOUT',
+  'EAI_AGAIN',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'ENOENT',
+  'EACCES',
+  'CERT_HAS_EXPIRED',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+])
+
+/** TLS errors can contain local paths and certificate data. Only share known codes with the Agent. */
+export const connectionErrorSummary = (error: unknown): string => {
+  const code = (error as { code?: unknown })?.code ?? (error instanceof Error ? error.message : undefined)
+  if (typeof code === 'number' && Number.isInteger(code) && code >= 0 && code <= 255) return `MQTT reason code ${code}`
+  return typeof code === 'string' && CONNECTION_ERROR_CODES.has(code) ? code : 'Connection failed'
+}
+
 /**
  * What ConnectionsDetail exposes to the agent. Implemented by ConnectionsDetail itself.
  *
@@ -98,9 +123,13 @@ export class ConnectionBridge {
     return this.waitForView(connectionId, timeoutMs)
   }
 
-  /** Start connecting and resolve when connected; reject with the broker error or on timeout */
+  /** Start connecting and resolve when connected, or report a safe diagnostic on failure. */
   public async connect(view: ConnectionView, timeoutMs = 15000): Promise<void> {
-    await view.connect()
+    try {
+      await view.connect()
+    } catch (error) {
+      throw new Error(connectionErrorSummary(error))
+    }
 
     const client = view.getClient()
     if (client.connected) return
@@ -120,7 +149,7 @@ export class ConnectionBridge {
         callback()
       }
       const onConnect = () => finish(resolve)
-      const onError = (error: Error) => finish(() => reject(error instanceof Error ? error : new Error(String(error))))
+      const onError = (error: Error) => finish(() => reject(new Error(connectionErrorSummary(error))))
       const timer = setTimeout(() => {
         view.cancelConnect()
         finish(() => reject(new Error(`Connection timed out after ${Math.round(timeoutMs / 1000)}s`)))

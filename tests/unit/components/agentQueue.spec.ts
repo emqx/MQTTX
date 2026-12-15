@@ -8,6 +8,7 @@ import Vue from 'vue'
 import AgentPanel from '@/components/agent/AgentPanel.vue'
 import type { OutgoingMessage } from '@/utils/ai/agent/attachments'
 import { ApprovalGate } from '@/utils/ai/agent/approval'
+import { getDefaultRecord } from '@/utils/mqttUtils'
 
 const { methods, computed } = (AgentPanel as any).options
 const message = (content: string): OutgoingMessage => ({ content, attachments: [] })
@@ -32,6 +33,7 @@ const createPanel = () => {
     $log: { info: () => undefined, error: () => undefined, warn: () => undefined },
     conversationId: 'A',
     queues: {},
+    usageByConversation: {},
     drafts: new Map(),
     messages: [],
     gate: new ApprovalGate(),
@@ -52,8 +54,9 @@ const createPanel = () => {
     historyForModel: async () => [],
     buildDeps: () => ({}),
     initializeAgent(model?: string) {
-      methods.initializeAgent.call(this, model)
-      this.aiAgent.generateResponse = () => this.aiAgent.onStreamStart()
+      const agent = methods.initializeAgent.call(this, model)
+      agent.generateResponse = () => agent.onStreamStart()
+      return agent
     },
   }
   return { panel, sent, errors, warnings, composer }
@@ -192,9 +195,20 @@ describe('Agent conversation queue', () => {
     await panel.sendMessage('new')
     panel.enqueueMessage(message('next'))
     composer.draft = message('draft B')
+    const prompt = panel.requestCredentials(panel.gate, getDefaultRecord(), false, {
+      toolCallId: 'login',
+      focus: 'default',
+    })
+    panel.aiAgent.onUsage({ totalTokens: 12, inputTokens: 10, outputTokens: 2 })
+    oldAgent.onUsage({ totalTokens: 99 })
     await oldAgent.onComplete({})
+    expect(panel.usageByConversation).to.deep.equal({ B: { totalTokens: 12, inputTokens: 10, outputTokens: 2 } })
+    expect(panel.credentialQueue).to.have.length(1)
+    expect(panel.credentialQueue[0].toolCallId).to.equal('login')
     expect(panel.isResponseStream).to.equal(true)
     expect(sent).to.deep.equal(['B:new'])
+    panel.gate.decide('login', 'deny')
+    expect(await prompt).to.equal(false)
     await panel.aiAgent.onComplete({})
     expect(sent).to.deep.equal(['B:new', 'B:next'])
     panel.activateConversation('A')

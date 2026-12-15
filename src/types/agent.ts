@@ -14,7 +14,7 @@ export type AgentRole = 'system' | 'user' | 'assistant'
 /**
  * Lifecycle state of a tool call shown in the conversation
  */
-export type AgentToolState = 'awaiting-approval' | 'running' | 'done' | 'error' | 'denied'
+export type AgentToolState = 'awaiting-approval' | 'awaiting-credentials' | 'running' | 'done' | 'error' | 'denied'
 
 /**
  * Recorded user approval outcome for a tool call that requested confirmation
@@ -39,8 +39,8 @@ export interface AgentContextUsage {
 export type AgentAttachmentKind = 'image' | 'certificate' | 'private-key' | 'bundle' | 'text'
 
 /**
- * A file the user attached to their message. Credentials only keep their path; images keep a
- * relative path inside agent-files; text files keep their (possibly truncated) content.
+ * Images keep a relative path inside agent-files. Text files keep their (possibly truncated) content.
+ * Only older messages may contain credential file paths.
  */
 export interface AgentAttachmentPart {
   type: 'attachment'
@@ -106,6 +106,8 @@ export type AgentMessagePart =
       title?: string
       input: unknown
       state: AgentToolState
+      /** Only a marker. The local form never enters the transcript. */
+      credentials?: boolean
       approvalDecision?: AgentToolApprovalDecision
       output?: unknown
       error?: string

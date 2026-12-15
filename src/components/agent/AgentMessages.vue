@@ -94,7 +94,7 @@
               @continue="$emit('continue')"
               @view="$emit('view', $event)"
             />
-            <div class="msg-actions" :class="{ always: message === lastAssistant && !streamingMessage && !isSending }">
+            <div class="msg-actions" :class="{ always: message === lastAssistant }">
               <button
                 type="button"
                 class="icon-btn"
@@ -147,7 +147,7 @@
         </div>
       </div>
 
-      <div v-if="!compacting && (streamingMessage || isSending)" class="turn-agent is-streaming">
+      <div v-if="!compacting && (isSending || streamingBlocks.length)" class="turn-agent is-streaming">
         <div class="avatar"><agent-icon :size="16" colored /></div>
         <div class="agent-content">
           <agent-thinking
@@ -155,17 +155,15 @@
             :reasoning="''"
             :is-streaming="true"
           />
-          <template v-if="streamingMessage">
-            <block-render
-              v-for="(block, index) in blocksOf(streamingMessage, true)"
-              :key="index"
-              :block="block"
-              :connection-names="connectionNames"
-              @approve="$emit('approve', $event)"
-              @continue="$emit('continue')"
-              @view="$emit('view', $event)"
-            />
-          </template>
+          <block-render
+            v-for="(block, index) in streamingBlocks"
+            :key="index"
+            :block="block"
+            :connection-names="connectionNames"
+            @approve="$emit('approve', $event)"
+            @continue="$emit('continue')"
+            @view="$emit('view', $event)"
+          />
         </div>
       </div>
 
@@ -256,11 +254,15 @@ export default class AgentMessages extends Vue {
   }
 
   get lastAssistant(): AgentMessage | null {
+    if (this.streamingMessage || this.isSending) return null
     return [...this.messages].reverse().find((message) => message.role === 'assistant') ?? null
   }
 
-  private blocksOf(message: AgentMessage, streaming = false) {
-    if (streaming) return AgentMessages.buildBlocks(message, true)
+  get streamingBlocks() {
+    return this.streamingMessage ? AgentMessages.buildBlocks(this.streamingMessage, true) : []
+  }
+
+  private blocksOf(message: AgentMessage) {
     // Historical messages never change, so their blocks are built once
     const cached = AgentMessages.blockCache.get(message)
     if (cached) return cached
@@ -312,6 +314,12 @@ export default class AgentMessages extends Vue {
       } else if (part.type === 'step-limit') {
         flush()
         blocks.push({ kind: 'stepLimit', steps: part.steps })
+      } else if (part.type === 'tool' && part.credentials) {
+        // The pending prompt occupies the composer. Only its result belongs in the transcript.
+        if (streaming && part.state === 'awaiting-credentials') continue
+        flush()
+        const stale = !streaming && (part.state === 'awaiting-credentials' || part.state === 'running')
+        blocks.push({ kind: 'credentials', state: stale ? 'error' : part.state })
       } else if (part.type === 'tool') {
         steps.push(part)
         if (part.state === 'awaiting-approval') pendingApprovals.push(part)
