@@ -258,6 +258,26 @@ describe('message batches and pagination', () => {
     }
   })
 
+  it('keeps the database-order tail when one large batch shares a createAt', () => {
+    const createAt = '2026-01-01T00:00:00.000Z'
+    // One batch larger than the window, arriving in descending id order (opposite of the database order).
+    const arrived = Array.from({ length: MAX_MESSAGES_COUNT * 2 }, (_, i) => ({
+      ...message(`batch-${String(MAX_MESSAGES_COUNT * 2 - 1 - i).padStart(3, '0')}`),
+      createAt,
+    }))
+    const stored = arrived.slice().sort((a, b) => ((a.id as string) < (b.id as string) ? -1 : 1))
+    const context = {
+      recordMsgs: { list: [] as MessageModel[] },
+      activeTopic: '',
+      searchParams: { topic: '', payload: '' },
+      isMessageTypeActive: () => true,
+    }
+    options.methods.batchUpdateMsgs.call(context, arrived)
+    expect(context.recordMsgs.list.map((m: MessageModel) => m.id)).to.deep.equal(
+      stored.slice(-MAX_MESSAGES_COUNT).map((m) => m.id),
+    )
+  })
+
   it('keeps retained references when loading older and newer pages', () => {
     for (const mode of ['before', 'after']) {
       const retained = Object.freeze(message('retained'))
