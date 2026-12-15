@@ -206,6 +206,12 @@ describe('MQTT tools', () => {
 
   describe('private connection settings', () => {
     const secured: ConnectionModel = { ...connection, protocol: 'wss', port: 8443, ssl: true, certType: 'self' }
+    const importedWebSocket: ConnectionModel = {
+      ...connection,
+      protocol: 'ws',
+      // @ts-expect-error The database allows a null path on imported connections.
+      path: null,
+    }
     const create = async (fields: Record<string, unknown>) =>
       createConnectionTools(deps).create_connection.execute!(
         { name: 'Demo', host: 'test.example', ...fields },
@@ -289,6 +295,36 @@ describe('MQTT tools', () => {
       expect(updateCalls).to.have.length(4)
       for (const record of updateCalls) expect(record.password).to.equal('replacement')
       expect(secured.password).to.equal('secret')
+    })
+
+    it('resets credentials when changing a null WebSocket path to /mqtt', async () => {
+      deps.services.connectionService.get = async () => importedWebSocket
+      let brokerChanged: boolean | undefined
+      deps.requestCredentials = async (_draft, changedBroker) => {
+        brokerChanged = changedBroker
+        return true
+      }
+
+      await update({ path: '/mqtt' })
+      expect(brokerChanged).to.equal(true)
+      expect(updateCalls[0]).to.include({ path: '/mqtt', username: '', password: '' })
+    })
+
+    it('keeps credentials when renaming a connection with a null WebSocket path', async () => {
+      deps.services.connectionService.get = async () => importedWebSocket
+      let prompted = false
+      deps.requestCredentials = async () => {
+        prompted = true
+        return true
+      }
+
+      await update({ name: 'Renamed' })
+      expect(prompted).to.equal(false)
+      expect(updateCalls[0]).to.include({
+        name: 'Renamed',
+        username: connection.username,
+        password: connection.password,
+      })
     })
 
     it('requires the full editor to change a broker with enhanced authentication', async () => {
