@@ -454,6 +454,21 @@ type CommandType =
   | 'useScript'
   | 'newWindow'
 
+const retryableSocketErrors = [
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'EADDRINUSE',
+  'ENOTFOUND',
+  'ETIMEDOUT',
+  'EPIPE',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'EAI_AGAIN',
+  'ECONNABORTED',
+  'ENETDOWN',
+  'EHOSTDOWN',
+]
+
 @Component({
   components: {
     AgentIcon,
@@ -1305,12 +1320,13 @@ export default class ConnectionsDetail extends Vue {
 
   // Error callback
   private onError(error: Error) {
-    let msgTitle = this.$tc('connections.connectFailed')
-    if (error) {
-      msgTitle = error.toString()
+    const { code } = error as NodeJS.ErrnoException
+    if ((this.client.options?.reconnectPeriod ?? 0) > 0 && code && retryableSocketErrors.includes(code)) {
+      this.$log.warn(`Connection for ${this.record.name} interrupted: ${error.message}`)
+      return
     }
     this.forceCloseTheConnection()
-    this.notifyMsgWithAgent(msgTitle)
+    this.notifyMsgWithAgent(error.toString())
     this.$log.error(
       `Connection for ${this.record.name}@${this.record.host} failed, MQTT.js onError trigger, Error: ${error.stack}`,
     )

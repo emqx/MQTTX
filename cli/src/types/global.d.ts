@@ -224,15 +224,6 @@ declare global {
     scenarios: boolean
   }
 
-  interface IDisconnectPacket {
-    cmd: 'disconnect'
-    qos: QoS
-    dup: boolean
-    retain: boolean
-    reasonCode: number
-    length: number
-  }
-
   interface ConfigModel {
     output: 'text' | 'log'
     mqtt: {

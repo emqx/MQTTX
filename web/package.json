@@ -35,7 +35,7 @@
     "markdown-it": "^14.1.0",
     "moment": "^2.29.4",
     "monaco-editor": "^0.25.2",
-    "mqtt": "4.3.7",
+    "mqtt": "5.18.0",
     "rxjs": "6.2.0",
     "vue": "~2.6.10",
     "vue-class-component": "^7.0.2",

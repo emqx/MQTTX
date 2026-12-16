@@ -4,7 +4,11 @@ import SubscriptionsList from '@/components/SubscriptionsList.vue'
 
 describe('Subscription completion', () => {
   const methods = (SubscriptionsList as any).options.methods
-  type SubscribeCallback = (error: Error | null, granted?: { topic: string; qos: number }[]) => Promise<unknown>
+  type SubscribeCallback = (
+    error: Error | null,
+    granted?: { topic: string; qos: number }[],
+    packet?: { granted: number[] },
+  ) => Promise<unknown>
 
   const createContext = () => {
     const callbacks: SubscribeCallback[] = []
@@ -99,6 +103,27 @@ describe('Subscription completion', () => {
     expect(context.subLoading).to.equal(false)
     expect(context.subsList).to.have.length(0)
     await completion
+  })
+
+  it('saves only accepted topics when MQTT.js returns a mixed SUBACK with an error', async () => {
+    const { context, callbacks } = createContext()
+    context.multiTopics = true
+    context.subRecord.topic = 'allowed,denied'
+    const errors: [string, number][] = []
+    context.handleSubError = (topic: string, code: number) => errors.push([topic, code])
+    const completion = methods.subscribe.call(context, context.subRecord)
+    await callbacks[0](
+      new Error('Subscribe error'),
+      [
+        { topic: 'allowed', qos: 1 },
+        { topic: 'denied', qos: 1 },
+      ],
+      { granted: [0, 135] },
+    )
+    await completion
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(context.subsList.map((sub: SubscriptionModel) => sub.topic)).to.deep.equal(['allowed'])
+    expect(errors).to.deep.equal([['denied', 135]])
   })
 
   it('emits a rejected grant error before subscribe resolves', async () => {

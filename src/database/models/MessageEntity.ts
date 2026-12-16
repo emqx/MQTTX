@@ -50,8 +50,20 @@ export default class MessageEntity {
   @Column({ type: 'varchar', nullable: true })
   userProperties?: string
 
-  @Column({ type: 'integer', nullable: true })
-  subscriptionIdentifier?: number
+  // Overlapping subscriptions can yield several IDs. SQLite keeps existing scalar IDs as integers.
+  @Column({
+    type: 'integer',
+    nullable: true,
+    transformer: {
+      to: (ids: number | number[] | null) => (Array.isArray(ids) ? JSON.stringify(ids) : ids),
+      from: (ids: number | string | null) => {
+        // Older versions bound arrays directly to sqlite3, losing the IDs but not the message.
+        if (ids === '[object Object]') return undefined
+        return typeof ids === 'string' ? JSON.parse(ids) : ids
+      },
+    },
+  })
+  subscriptionIdentifier?: number | number[]
 
   @Column({ type: 'varchar', nullable: true })
   contentType?: string

@@ -136,13 +136,7 @@ export const createClient = (
   return new Promise((resolve, reject) => {
     const options: IClientOptions = getClientOptions(record)
     const url = getUrl(record)
-    // Map options.properties.topicAliasMaximum to options.topicAliasMaximum, as that is where MQTT.js looks for it.
-    // TODO: remove after bug fixed in MQTT.js.
-    const tempOptions = {
-      ...options,
-      topicAliasMaximum: options.properties ? options.properties.topicAliasMaximum : undefined,
-    }
-    const { password, username, protocolVersion } = tempOptions
+    const { password, username, protocolVersion } = options
     if (password && (username === undefined || username === '') && protocolVersion !== 5) {
       return reject(new Error('MQTT 3.1.1 requires a Username if a Password is set'))
     }
@@ -150,10 +144,10 @@ export const createClient = (
     // MQTT 5.0 Enhanced Authentication configuration
     let scramAuth: ScramAuth | undefined
     if (protocolVersion === 5 && record.properties?.authenticationMethod && record.username && record.password) {
-      scramAuth = setupScramAuth(record, tempOptions)
+      scramAuth = setupScramAuth(record, options)
     }
 
-    const curConnectClient: MqttClient = mqtt.connect(url, tempOptions)
+    const curConnectClient: MqttClient = mqtt.connect(url, options)
 
     // MQTT 5.0 Enhanced Authentication handler setup
     if (scramAuth && record.properties?.authenticationMethod) {

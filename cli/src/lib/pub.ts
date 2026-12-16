@@ -261,6 +261,7 @@ const send = (
   })
 
   client.on('error', (err) => {
+    if (shouldRetryConnectionError(err, connOpts.reconnectPeriod)) return basicLog.error(err)
     exitWithPublishError(client, err)
   })
 
@@ -286,7 +287,7 @@ const send = (
     }
   })
 
-  client.on('disconnect', (packet: IDisconnectPacket) => {
+  client.on('disconnect', (packet) => {
     basicLog.disconnect(packet)
   })
   return client
@@ -320,17 +321,20 @@ const multiSend = (
     basicLog.responseInformation(connOpts, packet)
     setTimeout(triggerExitInfo, 1000)
     retryTimes = 0
-    isNewConnection &&
-      pump(process.stdin, split2(), sender, (err) => {
-        client.end()
-        if (err) {
-          basicLog.error(err)
-          process.exit(1)
-        }
-      })
+    sender.uncork()
+    if (!isNewConnection) return
+    isNewConnection = false
+    pump(process.stdin, split2(), sender, (err) => {
+      client.end()
+      if (err) {
+        basicLog.error(err)
+        process.exit(1)
+      }
+    })
   })
 
   client.on('error', (err) => {
+    if (shouldRetryConnectionError(err, connOpts.reconnectPeriod)) return basicLog.error(err)
     exitWithPublishError(client, err)
   })
 
@@ -343,23 +347,28 @@ const multiSend = (
       })
     } else {
       basicLog.reconnecting(retryTimes, maximumReconnectTimes)
-      isNewConnection = false
-      sender.uncork()
     }
   })
 
   client.on('close', () => {
     basicLog.close()
     const { reconnectPeriod } = connOpts
-    reconnectPeriod ? sender.cork() : process.exit(1)
+    if (!reconnectPeriod) process.exit(1)
+    if (!sender.writableCorked) sender.cork()
   })
 
-  client.on('disconnect', (packet: IDisconnectPacket) => {
+  client.on('disconnect', (packet) => {
     basicLog.disconnect(packet)
   })
 }
 
-const handlePipedMultiline = (connOpts: IClientOptions, pubOpts: { topic: string; opts: IClientPublishOptions }) => {
+const handlePipedMultiline = (
+  connOpts: IClientOptions,
+  pubOpts: { topic: string; opts: IClientPublishOptions },
+  maximumReconnectTimes: number,
+) => {
+  let retryTimes = 0
+  let started = false
   const client = createMqttClient(connOpts)
   const messageQueue: string[] = []
   let publishedCount = 0
@@ -382,13 +391,15 @@ const handlePipedMultiline = (connOpts: IClientOptions, pubOpts: { topic: string
   client.on('connect', (packet) => {
     basicLog.connected()
     basicLog.responseInformation(connOpts, packet)
+    if (started) return
     if (messageQueue.length > 0) {
+      started = true
       logWrapper.await(`Publishing ${messageQueue.length} messages...`)
       messageQueue.forEach((message) => {
         client.publish(pubOpts.topic, Buffer.from(message), pubOpts.opts, (err) => {
-          // MQTT.js can invoke a publish callback again while removing a rejected packet.
           if (failed) return
-          if (err) return fail(err)
+          // MQTT.js flushes pending callbacks before emitting the underlying protocol error.
+          if (err) return queueMicrotask(() => fail(err))
           publishedCount++
           if (publishComplete()) {
             logWrapper.success(`Successfully published ${publishedCount} messages`)
@@ -403,7 +414,18 @@ const handlePipedMultiline = (connOpts: IClientOptions, pubOpts: { topic: string
     }
   })
 
-  client.on('error', fail)
+  client.on('error', (err) => {
+    if (!started && shouldRetryConnectionError(err, connOpts.reconnectPeriod)) return basicLog.error(err)
+    fail(err)
+  })
+
+  client.on('reconnect', () => {
+    if (publishComplete()) return client.end()
+    if (started) return failIncompletePublish()
+    retryTimes += 1
+    if (retryTimes > maximumReconnectTimes) return fail(new Error('Maximum reconnect times reached'))
+    basicLog.reconnecting(retryTimes, maximumReconnectTimes)
+  })
 
   client.on('close', () => {
     if (!publishComplete() && (!connOpts.reconnectPeriod || client.disconnecting)) {
@@ -515,7 +537,7 @@ const pub = (input: PublishInputOptions) => {
     // Multiline mode
     const isPiped = !process.stdin.isTTY
     return isPiped
-      ? handlePipedMultiline(connOpts, pubOpts)
+      ? handlePipedMultiline(connOpts, pubOpts, options.maximumReconnectTimes)
       : multiSend(loadOptions, connOpts, pubOpts, options.maximumReconnectTimes)
   }
 
@@ -882,7 +904,7 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
         }
       })
 
-      client.on('disconnect', (packet: IDisconnectPacket) => {
+      client.on('disconnect', (packet) => {
         basicLog.disconnect(packet, opts.clientId!)
       })
     })(i, connOpts)
