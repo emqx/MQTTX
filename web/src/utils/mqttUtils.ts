@@ -27,7 +27,7 @@ const getClientOptions = (record: ConnectionModel): IClientOptions => {
   const mqttVersionDict = {
     '3.1.1': 4,
     '5.0': 5,
-  }
+  } as const
   const {
     clientId,
     username,
@@ -139,13 +139,7 @@ export const createClient = async (
     scramAuth = await setupScramAuth(record, options)
   }
 
-  // Map options.properties.topicAliasMaximum to options.topicAliasMaximum, as that is where MQTT.js looks for it.
-  // TODO: remove after bug fixed in MQTT.js v5.
-  const optionsTempWorkAround = Object.assign(
-    { topicAliasMaximum: options.properties ? options.properties.topicAliasMaximum : undefined },
-    options,
-  )
-  const curConnectClient: MqttClient = mqtt.connect(url, optionsTempWorkAround)
+  const curConnectClient: MqttClient = mqtt.connect(url, options)
 
   // Setup SCRAM auth handler if we have SCRAM auth configured
   if (scramAuth && record.properties?.authenticationMethod) {

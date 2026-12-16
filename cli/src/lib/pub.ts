@@ -181,30 +181,25 @@ const splitBatch = (packet: BatchMessage, options: PublishOptions, maximum: numb
 
 const unknownDelivery = 'Delivery of unacknowledged batches is unknown.'
 
-// MQTT.js 4 replays its synchronous in-memory store before the connect event.
+// MQTT.js replays its synchronous in-memory store before the connect event.
 // Close only the transport on a blocked resume. end(true) also discards the store.
 const abortBatchResume = (client: mqtt.MqttClient) => {
+  // MQTT.js 5 suppresses reconnect on a refused CONNACK. Only retry an interrupted batch resume.
+  const { reconnectOnConnackError } = client.options
+  client.options.reconnectOnConnackError = true
   client.disconnecting = true
   client.prependOnceListener('close', () => {
+    client.options.reconnectOnConnackError = reconnectOnConnackError
     client.disconnecting = false
   })
-  const { stream } = client as mqtt.MqttClient & { stream: mqtt.IStream }
-  stream.destroy()
+  client.stream.destroy()
 }
 
 const watchBatchConnection = (client: mqtt.MqttClient, options: PublishOptions | BenchPublishOptions) => {
   const checkSelection = createBatchSelectionCheck(client.options.properties?.userProperties, options.batchNegotiate)
-  const localLimit = client.options.properties?.maximumPacketSize
   const mqtt5 = options.mqttVersion === 5
   const state = { unknown: false }
   let hasSession = false
-  client.on('close', () => {
-    // MQTT.js 4 copies the broker's limit into our next CONNECT.
-    if (mqtt5 && client.options.properties) {
-      if (localLimit) client.options.properties.maximumPacketSize = localLimit
-      else delete client.options.properties.maximumPacketSize
-    }
-  })
   client.on('connect', () => {
     // All callbacks for the resumed exchange have run by now.
     state.unknown = false
@@ -244,11 +239,10 @@ const watchBatchConnection = (client: mqtt.MqttClient, options: PublishOptions |
         throw new Error(`Invalid Topic Alias ${alias}. Broker Topic Alias Maximum is ${aliasMaximum}.`)
       }
       // The retry store already contains the full topic without the old alias.
-      while (pending) {
+      while (store && pending) {
         if (limits?.maximumPacketSize !== undefined) {
           checkBatchPacketSize(calculatePublishSize(pending, 5), limits.maximumPacketSize)
         }
-        pending.dup = true
         pending = store.read()
       }
       hasSession = true
@@ -371,16 +365,15 @@ const send = (
       const pubOpts = batch ? source.batches[index] : source
       const { topic, message, schemaOptions, format } = pubOpts
       const publishMessage = schemaOptions || format ? processPublishMessage(message, schemaOptions, format) : message
-      let settled = false
       pending = true
       client.publish(topic, publishMessage, pubOpts.opts, (err) => {
-        // MQTT.js 4 calls back again when deleting a rejected outgoing packet.
-        if (settled) return
-        settled = true
         pending = false
         if (guard?.unknown) return client.end(false, {}, () => process.exit(1))
         if (err) {
-          return exitWithPublishError(client, err)
+          // MQTT.js flushes pending callbacks before emitting the underlying protocol error.
+          return queueMicrotask(() => {
+            if (!client.disconnecting) exitWithPublishError(client, err)
+          })
         }
         if (batch && index + 1 < source.batches.length) {
           index += 1
@@ -405,8 +398,9 @@ const send = (
   })
 
   client.on('error', (err) => {
-    if (batch && (client.disconnecting || (pending && shouldRetryConnectionError(err, connOpts.reconnectPeriod))))
-      return
+    const retryable = shouldRetryConnectionError(err, connOpts.reconnectPeriod)
+    if (batch && (client.disconnecting || (pending && retryable))) return
+    if (!batch && retryable) return basicLog.error(err)
     exitWithPublishError(client, err)
   })
 
@@ -429,7 +423,7 @@ const send = (
     basicLog.reconnecting(++retryTimes, maximumReconnectTimes)
   })
 
-  client.on('disconnect', (packet: IDisconnectPacket) => {
+  client.on('disconnect', (packet) => {
     basicLog.disconnect(packet)
   })
 }
@@ -462,17 +456,20 @@ const multiSend = (
     basicLog.responseInformation(connOpts, packet)
     setTimeout(triggerExitInfo, 1000)
     retryTimes = 0
-    isNewConnection &&
-      pump(process.stdin, split2(), sender, (err) => {
-        client.end()
-        if (err) {
-          basicLog.error(err)
-          process.exit(1)
-        }
-      })
+    sender.uncork()
+    if (!isNewConnection) return
+    isNewConnection = false
+    pump(process.stdin, split2(), sender, (err) => {
+      client.end()
+      if (err) {
+        basicLog.error(err)
+        process.exit(1)
+      }
+    })
   })
 
   client.on('error', (err) => {
+    if (shouldRetryConnectionError(err, connOpts.reconnectPeriod)) return basicLog.error(err)
     exitWithPublishError(client, err)
   })
 
@@ -485,23 +482,28 @@ const multiSend = (
       })
     } else {
       basicLog.reconnecting(retryTimes, maximumReconnectTimes)
-      isNewConnection = false
-      sender.uncork()
     }
   })
 
   client.on('close', () => {
     basicLog.close()
     const { reconnectPeriod } = connOpts
-    reconnectPeriod ? sender.cork() : process.exit(1)
+    if (!reconnectPeriod) process.exit(1)
+    if (!sender.writableCorked) sender.cork()
   })
 
-  client.on('disconnect', (packet: IDisconnectPacket) => {
+  client.on('disconnect', (packet) => {
     basicLog.disconnect(packet)
   })
 }
 
-const handlePipedMultiline = (connOpts: IClientOptions, pubOpts: { topic: string; opts: IClientPublishOptions }) => {
+const handlePipedMultiline = (
+  connOpts: IClientOptions,
+  pubOpts: { topic: string; opts: IClientPublishOptions },
+  maximumReconnectTimes: number,
+) => {
+  let retryTimes = 0
+  let started = false
   const client = createMqttClient(connOpts)
   const messageQueue: string[] = []
   let publishedCount = 0
@@ -524,13 +526,15 @@ const handlePipedMultiline = (connOpts: IClientOptions, pubOpts: { topic: string
   client.on('connect', (packet) => {
     basicLog.connected()
     basicLog.responseInformation(connOpts, packet)
+    if (started) return
     if (messageQueue.length > 0) {
+      started = true
       logWrapper.await(`Publishing ${messageQueue.length} messages...`)
       messageQueue.forEach((message) => {
         client.publish(pubOpts.topic, Buffer.from(message), pubOpts.opts, (err) => {
-          // MQTT.js can invoke a publish callback again while removing a rejected packet.
           if (failed) return
-          if (err) return fail(err)
+          // MQTT.js flushes pending callbacks before emitting the underlying protocol error.
+          if (err) return queueMicrotask(() => fail(err))
           publishedCount++
           if (publishComplete()) {
             logWrapper.success(`Successfully published ${publishedCount} messages`)
@@ -545,7 +549,18 @@ const handlePipedMultiline = (connOpts: IClientOptions, pubOpts: { topic: string
     }
   })
 
-  client.on('error', fail)
+  client.on('error', (err) => {
+    if (!started && shouldRetryConnectionError(err, connOpts.reconnectPeriod)) return basicLog.error(err)
+    fail(err)
+  })
+
+  client.on('reconnect', () => {
+    if (publishComplete()) return client.end()
+    if (started) return failIncompletePublish()
+    retryTimes += 1
+    if (retryTimes > maximumReconnectTimes) return fail(new Error('Maximum reconnect times reached'))
+    basicLog.reconnecting(retryTimes, maximumReconnectTimes)
+  })
 
   client.on('close', () => {
     if (!publishComplete() && (!connOpts.reconnectPeriod || client.disconnecting)) {
@@ -650,7 +665,7 @@ const pub = (input: PublishInputOptions) => {
     // Multiline mode
     const isPiped = !process.stdin.isTTY
     return isPiped
-      ? handlePipedMultiline(connOpts, pubOpts)
+      ? handlePipedMultiline(connOpts, pubOpts, options.maximumReconnectTimes)
       : multiSend(loadOptions, connOpts, pubOpts, options.maximumReconnectTimes)
   }
 
@@ -1036,7 +1051,7 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
         }
       })
 
-      client.on('disconnect', (packet: IDisconnectPacket) => {
+      client.on('disconnect', (packet) => {
         basicLog.disconnect(packet, opts.clientId!)
       })
     })(i, connOpts)

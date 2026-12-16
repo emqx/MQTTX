@@ -476,7 +476,6 @@ const parseConnectOptions = (
         Object.entries(willProperties).filter(([_, v]) => v !== null && v !== undefined),
       ))
   }
-  let optionsTempWorkAround
   if (mqttVersion === 3) {
     connectOptions.protocolId = 'MQIsdp'
   } else if (mqttVersion === 5) {
@@ -507,15 +506,9 @@ const parseConnectOptions = (
     connectOptions.properties = Object.fromEntries(
       Object.entries(properties).filter(([_, v]) => v !== null && v !== undefined),
     )
-    // Map options.properties.topicAliasMaximum to options.topicAliasMaximum, as that is where MQTT.js looks for it.
-    // TODO: remove after bug fixed in MQTT.js v5.
-    optionsTempWorkAround = Object.assign(
-      { topicAliasMaximum: connectOptions.properties ? connectOptions.properties.topicAliasMaximum : undefined },
-      connectOptions,
-    )
   }
 
-  return optionsTempWorkAround || connectOptions
+  return connectOptions
 }
 
 const parsePublishOptions = (options: PublishOptions) => {

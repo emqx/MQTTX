@@ -11,7 +11,7 @@ jest.setTimeout(30000)
 // listen(0) only hands out ephemeral ports, so no parallel test broker can take this one.
 const REFUSED_PORT = 1
 
-describe('benchmark reconnection after connection errors', () => {
+describe('reconnection after connection errors', () => {
   const sockets = new Set<Socket>()
   let server: Server
   let port: number
@@ -142,6 +142,44 @@ describe('benchmark reconnection after connection errors', () => {
       await new Promise((resolve) => setTimeout(resolve, 10))
     }
   }
+
+  it.each(['conn', 'sub', 'pub'])('recovers a regular %s command after a refused connection', async (command) => {
+    await stopBroker()
+    const args = command === 'conn' ? [] : ['-t', 'test/reconnect']
+    if (command === 'pub') args.push('-m', 'once')
+    child = spawn(
+      process.execPath,
+      ['bin/index.js', command, '-h', '127.0.0.1', '-p', String(port), '-V', '3.1.1', '-rp', '50', ...args],
+      { env: { ...process.env, HOME: directory, USERPROFILE: directory } },
+    )
+    child.stdout!.on('data', (data) => (output += data.toString()))
+    child.stderr!.on('data', (data) => (output += data.toString()))
+    await waitFor(() => output.includes('ECONNREFUSED'))
+    await listen()
+    await waitFor(() => output.includes('Connected'))
+    if (command === 'pub') {
+      await waitFor(() => child!.exitCode !== null)
+      expect(child!.exitCode).toBe(0)
+      expect(publications).toEqual(['once'])
+    }
+    if (command === 'sub') {
+      await waitFor(() => output.includes('Subscribed to test/reconnect'))
+      connections[0].socket.destroy()
+      await waitFor(() => subscribeRequests === 2)
+      connections[1].socket.write(
+        generate({
+          cmd: 'publish',
+          topic: 'test/reconnect',
+          payload: 'after-reconnect',
+          qos: 0,
+          retain: false,
+          dup: false,
+        }),
+      )
+      await waitFor(() => output.includes('after-reconnect'))
+      expect(child!.exitCode).toBeNull()
+    }
+  })
 
   it.each(['conn', 'pub', 'sub'])('%s retries an initially refused connection and becomes ready', async (command) => {
     await stopBroker()
