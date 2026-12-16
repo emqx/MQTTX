@@ -168,7 +168,8 @@ export class StreamDataExporter {
     for (const connection of connections) {
       const messages = await this.streamMessages(connection.id!, onProgress)
       const connectionWithMessages = { ...connection, messages }
-      const jsonContent = replaceSpecialDataTypes(JSON.stringify(connectionWithMessages))
+      // The XML value markers match JSON fields with a space after the colon.
+      const jsonContent = replaceSpecialDataTypes(JSON.stringify(connectionWithMessages, null, 2))
       let xmlContent = XMLConvert.json2xml(jsonContent, { compact: true, ignoreComment: true, spaces: 2 })
       xmlContent = xmlContent.replace(/<([0-9]*)>/g, '<oneConnection>').replace(/<(\/[0-9]*)>/g, '</oneConnection>')
 

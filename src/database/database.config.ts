@@ -61,6 +61,7 @@ import { agentConversations1792085966435 } from './migration/1792085966435-agent
 import { willPayloadType1793247861166 } from './migration/1793247861166-willPayloadType'
 import { batchPublishing1794317483954 } from './migration/1794317483954-batchPublishing'
 import { messageIndexes1796515200000 } from './migration/1796515200000-messageIndexes'
+import { socksProxy1797403646000 } from './migration/1797403646000-socksProxy'
 
 // Get store path; fall back when running in CLI (no Electron app)
 let STORE_PATH: string
@@ -131,6 +132,7 @@ const ORMConfig = {
     willPayloadType1793247861166,
     batchPublishing1794317483954,
     messageIndexes1796515200000,
+    socksProxy1797403646000,
   ],
   migrationsTableName: 'temp_migration_table',
   entities: [

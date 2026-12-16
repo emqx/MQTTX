@@ -276,7 +276,15 @@ declare global {
     properties?: WillPropertiesModel
   }
 
+  interface SocksProxyConfig {
+    host: string
+    port: number
+    username?: string
+    encryptedPassword?: string
+  }
+
   interface ConnectionModel extends SSLPath {
+    socksProxy?: SocksProxyConfig | null
     readonly id?: string
     clientId: string
     name: string

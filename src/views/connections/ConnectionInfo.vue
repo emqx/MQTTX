@@ -73,6 +73,11 @@
             }}</el-checkbox>
           </el-form-item>
         </el-col>
+        <el-col v-if="connection.socksProxy" :span="24">
+          <el-form-item :label="$t('connections.socksProxy')">
+            <el-input size="mini" readonly :value="connection.socksProxy.host + ':' + connection.socksProxy.port" />
+          </el-form-item>
+        </el-col>
         <el-col v-if="isClientConnected" :span="24" class="batch-negotiation">
           {{ $t('connections.batchNegotiationLabel') }}: {{ $t(`connections.${batchNegotiation}`) }} ·
           {{ $t('connections.brokerMaximumPacketSize') }}: {{ maximumPacketSizeLabel }}
