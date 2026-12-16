@@ -522,9 +522,10 @@ export default class SubscriptionsList extends Vue {
         rap = undefined
         rh = undefined
       }
-      this.client.subscribe(topicsArr, { qos, nl, rap, rh, properties }, async (error, granted) => {
+      this.client.subscribe(topicsArr, { qos, nl, rap, rh, properties }, async (error, granted, packet) => {
         this.subLoading = false
-        if (error) {
+        // MQTT.js leaves requested QoS in granted when any topic is rejected.
+        if (error && (!packet || packet.granted.length !== granted?.length)) {
           this.$emit('onSubError', error.toString(), `Topics: ${JSON.stringify(topicsArr)}`)
           this.$log.error(`Error subscribing to topic: ${error}`)
           finish()
@@ -534,12 +535,14 @@ export default class SubscriptionsList extends Vue {
         if (!granted) {
           this.$log.error('Error subscribing to topic: granted empty')
         } else {
-          granted.forEach((grant) => {
-            if ([0, 1, 2].includes(grant.qos)) {
+          granted.forEach((grant, index) => {
+            const code = packet?.granted[index] ?? grant.qos
+            if (typeof code !== 'number') return
+            if ([0, 1, 2].includes(code)) {
               successSubscriptions.push(grant.topic)
             } else {
               setTimeout(() => {
-                this.handleSubError(grant.topic, grant.qos)
+                this.handleSubError(grant.topic, code)
               }, 0)
             }
           })
@@ -627,9 +630,9 @@ export default class SubscriptionsList extends Vue {
         return false
       }
       this.unsubLoading = true
-      const { topic, qos } = row
+      const { topic } = row
       if (this.client.unsubscribe) {
-        this.client.unsubscribe(topic, { qos }, async (error) => {
+        this.client.unsubscribe(topic, async (error) => {
           this.unsubLoading = false
           if (error) {
             this.$emit('onSubError', error.toString(), `Topic: ${topic}`)

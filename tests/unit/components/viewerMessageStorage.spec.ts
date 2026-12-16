@@ -1,6 +1,6 @@
 import '../mocks/browserStorage'
-import { EventEmitter } from 'events'
-import type { MqttClient } from 'mqtt'
+import { PassThrough } from 'stream'
+import { MqttClient } from 'mqtt'
 import { tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
 import { expect } from 'chai'
 import { shallowMount, Wrapper } from '@vue/test-utils'
@@ -81,9 +81,16 @@ describe('Viewer message storage', () => {
   })
 
   it('links the last buffered message when leaving before the next batch', async () => {
-    const client = new EventEmitter() as MqttClient
+    const client = new MqttClient(() => new PassThrough(), { manualConnect: true })
     const wrapper = await open(TopicTree, { conn: { client } })
-    const packet = { cmd: 'publish', topic: 'lab/temperature', payload: Buffer.from('22'), qos: 1, retain: false }
+    const packet = {
+      cmd: 'publish',
+      topic: 'lab/temperature',
+      payload: Buffer.from('22'),
+      qos: 1,
+      retain: false,
+      dup: false,
+    } as const
     const page = {
       $log: log,
       processReceivedMessage: () => ({ id: 'last', topic: packet.topic, payload: '22', qos: 1, out: false }),

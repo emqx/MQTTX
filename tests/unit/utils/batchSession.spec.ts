@@ -61,6 +61,7 @@ async function session(
   }
   return {
     client,
+    connack,
     close,
     sent,
     results,
@@ -127,13 +128,16 @@ describe('Desktop batch session recovery', () => {
     }
   })
 
-  it('withdraws outstanding batches before MQTT 5 replay on session loss and leaves manual sends alone', async () => {
+  it('reports unknown batch delivery and lets MQTT.js handle manual sends after MQTT 5 session loss', async () => {
     const { client, sent, results, publish, reconnect } = await session()
     publish()
-    client.publish('manual', 'payload', { qos: 1, properties: markers })
+    const manual = new Promise<Error | undefined>((resolve) =>
+      client.publish('manual', 'payload', { qos: 1, properties: markers }, (error) => resolve(error)),
+    )
     await reconnect(false)
     expect(results).to.deep.equal(['unknown'])
-    expect(sent.map((packet) => packet.topic)).to.deep.equal(['demo', 'manual', 'manual'])
+    expect((await manual)?.message).to.include('Session lost')
+    expect(sent.map((packet) => packet.topic)).to.deep.equal(['demo', 'manual'])
     client.end(true)
   })
 
@@ -175,8 +179,8 @@ describe('Desktop batch session recovery', () => {
     client.end(true)
   })
 
-  it('keeps the pending exchange across a refused CONNACK', async () => {
-    const { client, sent, results, publish, reconnect, ack } = await session()
+  it('automatically retries the pending exchange across a refused CONNACK', async () => {
+    const { client, sent, results, publish, reconnect, connack, ack } = await session(5, { reconnectPeriod: 30 })
     // Mirror Desktop's normal connection-error policy unless the guard already closed the transport.
     client.once('error', () => {
       if (!client.disconnecting) client.end(true)
@@ -186,7 +190,8 @@ describe('Desktop batch session recovery', () => {
     expect(client.connected).to.equal(false)
     expect(sent).to.have.length(1)
     expect(results).to.deep.equal([])
-    await reconnect(true)
+    await new Promise<void>((resolve) => client.once('reconnect', () => resolve()))
+    await connack(true, offer)
     expect(sent[1]).to.deep.equal({ ...sent[0], dup: true })
     await ack()
     expect(results).to.deep.equal([undefined])

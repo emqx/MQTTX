@@ -785,11 +785,8 @@ export default class ConnectionsDetail extends Vue {
   }
 
   // Error callback
-  private onError(error: string) {
-    let msgTitle = this.$tc('connections.connectFailed')
-    if (error) {
-      msgTitle = error
-    }
+  private onError(error: Error) {
+    const msgTitle = error.message || this.$tc('connections.connectFailed')
     this.client.end!(true)
     this.retryTimes = 0
     this.connectLoading = false

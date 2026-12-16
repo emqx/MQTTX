@@ -1,7 +1,17 @@
 import shouldRetryConnectionError from '../../utils/shouldRetryConnectionError'
 
 describe('shouldRetryConnectionError', () => {
-  it.each(['ECONNREFUSED', 'ECONNRESET', 'EADDRINUSE', 'ENOTFOUND'])('retries %s when enabled', (code) => {
+  it.each([
+    'ECONNREFUSED',
+    'ECONNRESET',
+    'EADDRINUSE',
+    'ENOTFOUND',
+    'ETIMEDOUT',
+    'EPIPE',
+    'EHOSTUNREACH',
+    'ENETUNREACH',
+    'EAI_AGAIN',
+  ])('retries %s when enabled', (code) => {
     const error = Object.assign(new Error('Socket error'), { code })
     expect(shouldRetryConnectionError(error, 1000)).toBe(true)
     expect(shouldRetryConnectionError(error)).toBe(true)

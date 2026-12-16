@@ -42,11 +42,13 @@ describe('batch sub', () => {
     ])
   })
 
-  it('keeps item text in clean JSON', async () => {
+  it('keeps MQTT.js debug traces out of clean JSON', async () => {
     const { port, messages } = await quoteBroker()
-    const clean = launch(port, 'sub -b -t demo --output-mode clean'.split(' '))
+    const clean = launch(port, 'sub -b -t demo --output-mode clean --debug'.split(' '))
     await clean.until('"batch":')
-    const output = JSON.parse((await broker.stop(clean, 'SIGINT')).stdout)
+    const result = await broker.stop(clean, 'SIGINT')
+    expect(result.output).toContain('mqttjs:client')
+    const output = JSON.parse(result.stdout)
     expect(output.batch.items).toEqual(messages)
     expect(output).not.toHaveProperty('payload')
   })

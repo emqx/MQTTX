@@ -468,6 +468,21 @@ type CommandType =
   | 'useScript'
   | 'newWindow'
 
+const retryableSocketErrors = [
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'EADDRINUSE',
+  'ENOTFOUND',
+  'ETIMEDOUT',
+  'EPIPE',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'EAI_AGAIN',
+  'ECONNABORTED',
+  'ENETDOWN',
+  'EHOSTDOWN',
+]
+
 @Component({
   components: {
     AgentIcon,
@@ -1359,6 +1374,11 @@ export default class ConnectionsDetail extends Vue {
   // Error callback
   private onError(error: Error) {
     const summary = connectionErrorSummary(error)
+    const code = (error as NodeJS.ErrnoException)?.code
+    if (code && retryableSocketErrors.includes(code) && (this.client.options?.reconnectPeriod ?? 0) > 0) {
+      this.$log.warn(`Connection for ${this.record.name} interrupted: ${summary}`)
+      return
+    }
     this.forceCloseTheConnection()
     this.notifyMsgWithAgent(error?.toString() || this.$tc('connections.connectFailed'), { prompt: summary })
     this.$log.error(
