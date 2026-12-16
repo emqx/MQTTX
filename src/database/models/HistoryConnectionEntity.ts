@@ -27,6 +27,9 @@ export default class HistoryConnectionEntity {
   @Column({ type: 'integer' })
   port!: number
 
+  @Column({ type: 'simple-json', nullable: true })
+  socksProxy?: SocksProxyConfig | null
+
   @Column({ type: 'integer', default: 60 })
   keepalive!: number
 

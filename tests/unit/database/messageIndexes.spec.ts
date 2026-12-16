@@ -26,7 +26,7 @@ describe('Message indexes (SQLite)', () => {
       type: 'sqlite',
       database: ':memory:',
       entities,
-      migrations: migrationsThrough(1796515200000),
+      migrations: migrationsThrough(1797403646000),
       logger: {
         logQuery: (sql, parameters) => {
           statements.push({ sql, parameters })
@@ -118,6 +118,8 @@ describe('Message indexes (SQLite)', () => {
   })
 
   it('upgrades an existing database without changing messages and runs the index migration only once', async () => {
+    // Service queries need the proxy column, so undo that migration before the index migration.
+    await database.undoLastMigration()
     await database.undoLastMigration()
     const before = await repository.find({ order: { id: 'ASC' } })
     expect(before).to.have.length(12)
@@ -126,7 +128,10 @@ describe('Message indexes (SQLite)', () => {
     ).not.to.include.members(indexNames)
 
     const applied = await database.runMigrations()
-    expect(applied.map((migration) => migration.name)).to.deep.equal(['messageIndexes1796515200000'])
+    expect(applied.map((migration) => migration.name)).to.deep.equal([
+      'messageIndexes1796515200000',
+      'socksProxy1797403646000',
+    ])
     expect(await repository.find({ order: { id: 'ASC' } })).to.deep.equal(before)
     expect(
       (await database.query(`PRAGMA index_list('MessageEntity')`)).map((index: any) => index.name),
