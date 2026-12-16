@@ -19,7 +19,7 @@ module.exports = {
     config.externals(
       [
         config.get('externals'),
-        { vm2: 'commonjs vm2', mqtt: 'commonjs mqtt', 'livekit-client': 'commonjs livekit-client' },
+        { vm2: 'commonjs vm2', mqtt: 'commonjs mqtt', ws: 'commonjs ws', 'livekit-client': 'commonjs livekit-client' },
       ].filter(Boolean),
     )
     // The AI SDK v5+ packages rely on package `exports` subpaths that webpack 4
@@ -92,6 +92,7 @@ module.exports = {
       // Keep the native SQLite driver out of the webpack test bundle.
       config.externals({
         mqtt: 'commonjs mqtt',
+        ws: 'commonjs ws',
         sqlite3: 'commonjs sqlite3',
         vm2: 'commonjs vm2',
         typescript: 'commonjs typescript',
@@ -156,7 +157,7 @@ module.exports = {
       mainProcessWatch: ['src/main/cloud/**/*.ts'],
       // Prevent bundling of certain imported packages and instead retrieve these external dependencies at runtime.
       // In order to connect to websocket.
-      externals: ['mqtt', 'vm2', 'log4js', 'typeorm', '@napi-rs/keyring'],
+      externals: ['mqtt', 'ws', 'vm2', 'log4js', 'typeorm', '@napi-rs/keyring'],
       chainWebpackMainProcess: (config) => {
         config.entry('cloud-install-worker').add(path.resolve(__dirname, 'src/main/cloud/installer-worker.ts'))
         // The MCP SDK is only reachable through package `exports` subpaths and ships syntax

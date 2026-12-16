@@ -1,5 +1,6 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
+import { ipcRenderer } from 'electron'
 import Vue from 'vue'
 import VueRouter, { RawLocation, Route } from 'vue-router'
 import Vuex from 'vuex'
@@ -106,6 +107,36 @@ describe('Creating Desktop connections in the selected group', () => {
     return context
   }
 
+  it('encrypts the proxy password and keeps the proxy when editing or reusing a connection', async () => {
+    const form = await createForm(createRoute())
+    const proxy = { host: 'proxy.example.org', port: 1080, username: 'proxy-user' }
+    form.record.socksProxy = { ...proxy }
+    form.proxyPassword = 'my-password'
+    const invoke = ipcRenderer.invoke
+    ipcRenderer.invoke = async (channel, password) => {
+      expect([channel, password]).to.deep.equal(['proxy:encrypt', 'my-password'])
+      return 'encrypted'
+    }
+    try {
+      const saving = form.saveData()
+      form.record.socksProxy.host = 'another.example.org'
+      form.proxyPassword = ''
+      const saved = await saving
+      const stored = { ...proxy, encryptedPassword: 'encrypted' }
+      expect((await service.get(saved.id))?.socksProxy).to.deep.equal(stored)
+      expect((await service.getHistoryByClientID(saved.clientId))?.socksProxy).to.deep.equal(stored)
+      const edit = await createForm(createRoute())
+      edit.oper = 'edit'
+      await edit.loadDetail(saved.id)
+      expect(edit.proxyPassword).to.equal('')
+      expect((await edit.saveData()).socksProxy).to.deep.equal(stored)
+      edit.record.socksProxy = null
+      expect((await edit.saveData()).socksProxy).to.equal(null)
+    } finally {
+      ipcRenderer.invoke = invoke
+    }
+  })
+
   for (const nested of [false, true]) {
     it(`saves a connection inside the selected ${nested ? 'nested' : 'top-level'} group`, async () => {
       const repo = database.getRepository(CollectionEntity)
@@ -157,7 +188,7 @@ describe('Creating Desktop connections in the selected group', () => {
     }
   })
 
-  it('shows the default group and saves the group chosen in the visible selector', async () => {
+  it('saves the selected group and clears saved proxy credentials when changing endpoints', async () => {
     const repo = database.getRepository(CollectionEntity)
     const initial = await repo.save({ name: 'Initial' })
     const chosen = await repo.save({ name: 'Chosen', parent: initial })
@@ -207,6 +238,25 @@ describe('Creating Desktop connections in the selected group', () => {
       await localVue.nextTick()
       await localVue.nextTick()
       expect((select.find('input').element as HTMLInputElement).value).to.equal('')
+      form.advancedVisible = true
+      await localVue.nextTick()
+      const proxyItem = wrapper
+        .findAll({ name: 'ElFormItem' })
+        .wrappers.find((item) => item.props('label') === 'connections.socksProxy')!
+      const toggle = proxyItem.find({ name: 'ElSwitch' })
+      expect(toggle.props('value')).to.equal(false)
+      toggle.vm.$emit('input', true)
+      await localVue.nextTick()
+      expect(form.record.socksProxy.port).to.equal(1080)
+      form.record.socksProxy = { host: 'old.example.org', port: 1080, username: 'alice', encryptedPassword: 'saved' }
+      await localVue.nextTick()
+      await wrapper.find('input[placeholder="127.0.0.1"]').setValue('new.example.org')
+      expect(form.record.socksProxy.host).to.equal('new.example.org')
+      expect(form.record.socksProxy.encryptedPassword).to.equal(undefined)
+      toggle.vm.$emit('input', false)
+      await localVue.nextTick()
+      expect(form.record.socksProxy).to.equal(null)
+      expect(wrapper.find('input[placeholder="127.0.0.1"]').exists()).to.equal(false)
       form.record.name = 'Ungrouped'
       const ungrouped = await form.saveData()
       expect((await database.getRepository(ConnectionEntity).findOne(ungrouped.id))?.parentId).to.equal(null)
