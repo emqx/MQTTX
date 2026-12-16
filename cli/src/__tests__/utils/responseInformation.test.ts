@@ -46,7 +46,7 @@ describe('Response Information', () => {
     expect(stderr).not.toHaveBeenCalled()
   })
 
-  it.each([3, 4])('does not print for MQTT protocol version %s', (protocolVersion) => {
+  it.each<3 | 4>([3, 4])('does not print for MQTT protocol version %s', (protocolVersion) => {
     basicLog.responseInformation({ ...requested, protocolVersion }, connack('responses/client-1'))
     expect(stderr).not.toHaveBeenCalled()
   })

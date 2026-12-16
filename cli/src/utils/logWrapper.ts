@@ -4,7 +4,7 @@ import { inspect } from 'util'
 import getErrorReason from './mqttErrorReason'
 import state from '../state'
 import type ora from 'ora'
-import type { IClientOptions, IConnackPacket } from 'mqtt'
+import type { IClientOptions, IConnackPacket, IDisconnectPacket } from 'mqtt'
 
 const isLogFormat = state.getConfig('output') === 'log'
 
@@ -140,7 +140,7 @@ const basicLog = {
     logWrapper.await(`Reconnecting...[${retryTimes}/${maxReTryTimes}]`),
   reconnectTimesLimit: () => logWrapper.fail('Exceed the maximum reconnect times limit, stop retry'),
   disconnect: (packet: IDisconnectPacket, clientId?: string) => {
-    const { reasonCode } = packet
+    const { reasonCode = 0 } = packet
     const reason = reasonCode === 0 ? 'Normal disconnection' : getErrorReason(reasonCode)
     logWrapper.warn(
       `${

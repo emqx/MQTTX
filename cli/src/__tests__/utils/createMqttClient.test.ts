@@ -1,4 +1,5 @@
 import { expect, describe, jest } from '@jest/globals'
+import type { IClientOptions } from 'mqtt'
 import { createMqttClient } from '../../utils/mqttConnect'
 
 // Mock mqtt.connect
@@ -11,7 +12,7 @@ jest.mock('mqtt', () => ({
 
 describe('createMqttClient', () => {
   test('should create MQTT client successfully', () => {
-    const connOpts = {
+    const connOpts: IClientOptions = {
       protocolVersion: 5,
       hostname: 'localhost',
       port: 1883,
@@ -26,7 +27,7 @@ describe('createMqttClient', () => {
   })
 
   test('should create MQTT client with hostname broker.emqx.io', () => {
-    const connOpts = {
+    const connOpts: IClientOptions = {
       protocolVersion: 5,
       hostname: 'broker.emqx.io',
       port: 1883,
@@ -40,7 +41,7 @@ describe('createMqttClient', () => {
   })
 
   test('should create MQTT client for MQTT 3.1.1', () => {
-    const connOpts = {
+    const connOpts: IClientOptions = {
       protocolVersion: 4,
       hostname: 'localhost',
       port: 1883,
@@ -54,7 +55,7 @@ describe('createMqttClient', () => {
   })
 
   test('should create MQTT client without credentials', () => {
-    const connOpts = {
+    const connOpts: IClientOptions = {
       protocolVersion: 5,
       hostname: 'localhost',
       port: 1883,

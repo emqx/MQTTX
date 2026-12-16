@@ -67,6 +67,41 @@ describe('Message indexes (SQLite)', () => {
     if (database?.isConnected) await database.close()
   })
 
+  it('keeps history and export readable when the old SQLite driver lost overlapping IDs', async () => {
+    await database.query("UPDATE MessageEntity SET subscriptionIdentifier = '[object Object]' WHERE id = 'm3'")
+    const { list } = await service.get('conn')
+    const exported: MessageModel[] = []
+    for await (const batch of service.streamMessagesForExport('conn', 5)) exported.push(...batch)
+    for (const messages of [list, exported]) {
+      expect(messages).to.have.length(12)
+      const legacy = messages.find((message) => message.id === 'm3')
+      expect(legacy?.payload).to.equal('payload-3')
+      expect(legacy?.properties?.subscriptionIdentifier).to.equal(undefined)
+    }
+  })
+
+  it('round-trips single and overlapping subscription identifiers in message history', async () => {
+    for (const subscriptionIdentifier of [7, [7, 42]]) {
+      await service.pushMsgsToConnection(
+        {
+          id: 'overlap-' + subscriptionIdentifier,
+          createAt: '2026-01-02 00:00:00',
+          out: false,
+          payload: 'hello',
+          qos: 1,
+          retain: false,
+          topic: 'a/b',
+          properties: { subscriptionIdentifier },
+        },
+        'conn',
+      )
+      const saved = await repository.findOneOrFail('overlap-' + subscriptionIdentifier)
+      expect(MessageService.entityToModel(saved).properties?.subscriptionIdentifier).to.deep.equal(
+        subscriptionIdentifier,
+      )
+    }
+  })
+
   it('migrates both indexes with matching metadata, and reverts idempotently', async () => {
     const indexes = await database.query(`PRAGMA index_list('MessageEntity')`)
     expect(indexes.map((index: any) => index.name)).to.include.members(indexNames)

@@ -12,7 +12,7 @@ export const createMqttClient = (connOpts: IClientOptions): mqtt.MqttClient => {
   let scramAuth = undefined
   const authMethod = connOpts.properties?.authenticationMethod
   if (connOpts.protocolVersion === 5 && authMethod && connOpts.username && connOpts.password) {
-    scramAuth = setupScramAuth(connOpts.username, connOpts.password, authMethod, connOpts)
+    scramAuth = setupScramAuth(connOpts.username, connOpts.password.toString(), authMethod, connOpts)
   }
 
   const client = mqtt.connect(connOpts)

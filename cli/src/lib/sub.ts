@@ -103,6 +103,26 @@ const cleanBatchItem = (item: string | Buffer): string | { b64: string } => {
   return !text.includes('\ufffd') || Buffer.from(text).equals(item) ? text : { b64: item.toString('base64') }
 }
 
+interface SubscriptionResult {
+  topic: string
+  qos: number
+}
+
+const subscribeTopic = (client: mqtt.MqttClient, topic: string, options: mqtt.IClientSubscribeOptions) =>
+  new Promise<SubscriptionResult[]>((resolve, reject) => {
+    client.subscribe(topic, options, (error, grants, packet) => {
+      // MQTT.js reports a rejected SUBACK as an error and leaves the requested QoS in grants.
+      const code = packet?.granted[0]
+      if (error && packet?.granted.length === 1 && typeof code === 'number' && code >= 128) {
+        resolve([{ topic, qos: code }])
+      } else if (error) {
+        reject(error)
+      } else {
+        resolve(grants ?? [])
+      }
+    })
+  })
+
 const sub = (options: SubscribeOptions) => {
   const { loadOptions, saveOptions } = options
 
@@ -120,7 +140,9 @@ const sub = (options: SubscribeOptions) => {
 
   const connOpts = parseConnectOptions(options, 'sub')
 
-  const client = createMqttClient(connOpts)
+  // The connect handler owns resubscription so MQTT.js does not skip duplicate topics with empty grants.
+  const client = createMqttClient({ ...connOpts, resubscribe: false })
+  let subscribed = false
 
   const { outputMode, maximumReconnectTimes } = options
 
@@ -140,8 +162,11 @@ const sub = (options: SubscribeOptions) => {
       basicLog.responseInformation(connOpts, packet)
     }
 
-    retryTimes = 0
-
+    if (subscribed && packet.sessionPresent) {
+      retryTimes = 0
+      return
+    }
+    subscribed = false
     const subOptsArray = parseSubscribeOptions(options)
     const { topic } = options
 
@@ -149,43 +174,25 @@ const sub = (options: SubscribeOptions) => {
       topic.forEach((t: string) => basicLog.subscribing(t))
     }
 
-    const subscribePromises = topic.map((t: string, index: number) => {
-      const subOpts = subOptsArray[index]
-      return new Promise<{ successfulSubs: mqtt.ISubscriptionGrant[]; failedSubs: mqtt.ISubscriptionGrant[] }>(
-        (resolve, reject) => {
-          client.subscribe(t, subOpts, (err, result) => {
-            if (err) {
-              if (!outputModeClean) basicLog.error(err)
-              return reject(err)
-            }
-
-            const successfulSubs: mqtt.ISubscriptionGrant[] = []
-            const failedSubs: mqtt.ISubscriptionGrant[] = []
-
-            result.forEach((sub) => {
-              if (sub.qos > 2) {
-                failedSubs.push(sub)
-                if (!outputModeClean) basicLog.subscriptionNegated(sub)
-              } else {
-                successfulSubs.push(sub)
-                if (!outputModeClean) basicLog.subscribed(sub.topic)
-              }
-            })
-
-            resolve({ successfulSubs, failedSubs })
-          })
-        },
-      )
+    const subscribePromises = topic.map(async (t: string, index: number) => {
+      const grants = await subscribeTopic(client, t, subOptsArray[index])
+      if (!outputModeClean) {
+        for (const grant of grants) {
+          if (grant.qos > 2) basicLog.subscriptionNegated(grant)
+          else basicLog.subscribed(grant.topic)
+        }
+      }
+      return grants
     })
 
     try {
       const results = await Promise.all(subscribePromises)
-      const allSuccessfulSubs = results.flatMap((r) => r.successfulSubs)
-
-      if (allSuccessfulSubs.length === 0) {
-        process.exit(1)
-      }
+      subscribed = results.flat().some((grant) => grant.qos <= 2)
+      if (!subscribed) process.exit(1)
+      retryTimes = 0
     } catch (error) {
+      if (client.reconnecting && error instanceof Error && error.message === 'Connection closed') return
+      if (!outputModeClean && error instanceof Error) basicLog.error(error)
       process.exit(1)
     }
   }
@@ -295,7 +302,7 @@ const sub = (options: SubscribeOptions) => {
 
   client.on('error', (err) => {
     !outputModeClean && basicLog.error(err)
-    client.end()
+    if (!shouldRetryConnectionError(err, connOpts.reconnectPeriod)) client.end()
   })
 
   client.on('reconnect', () => {
@@ -313,7 +320,7 @@ const sub = (options: SubscribeOptions) => {
     !outputModeClean && basicLog.close()
   })
 
-  client.on('disconnect', (packet: IDisconnectPacket) => {
+  client.on('disconnect', (packet) => {
     !outputModeClean && basicLog.disconnect(packet)
   })
 }
@@ -351,8 +358,8 @@ const benchSub = async (options: BenchSubscribeOptions) => {
   let connectedCount = 0
   let exhaustedCount = 0
   let subscribedCount = 0
-  const allSuccessfulSubs: mqtt.ISubscriptionGrant[] = []
-  const failedSubs: { clientId: string; subItem: mqtt.ISubscriptionGrant }[] = []
+  const allSuccessfulSubs: SubscriptionResult[] = []
+  const failedSubs: { clientId: string; subItem: SubscriptionResult }[] = []
 
   process.once('SIGINT', () => {
     const elapsed = readyAt === undefined ? 0 : Number(process.hrtime.bigint() - readyAt) / 1e9
@@ -410,14 +417,7 @@ const benchSub = async (options: BenchSubscribeOptions) => {
             if (opts.username) name = name.replaceAll('%u', opts.username)
             return { name, options: subOptsArray[index] }
           })
-          const subscribePromises = subscriptions.map(({ name, options }) => {
-            return new Promise<mqtt.ISubscriptionGrant[]>((resolve, reject) => {
-              client.subscribe(name, options, (err, result) => {
-                if (err) return reject(err)
-                resolve(result)
-              })
-            })
-          })
+          const subscribePromises = subscriptions.map(({ name, options }) => subscribeTopic(client, name, options))
 
           try {
             const grants = await Promise.all(subscribePromises)
@@ -512,7 +512,7 @@ const benchSub = async (options: BenchSubscribeOptions) => {
         }
       })
 
-      client.on('disconnect', (packet: IDisconnectPacket) => {
+      client.on('disconnect', (packet) => {
         basicLog.disconnect(packet, opts.clientId!)
       })
     })(i, connOpts)

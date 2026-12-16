@@ -328,14 +328,14 @@ declare global {
   }
 
   // MQTT 5 feature
-  interface PushPropertiesModel {
+  interface PushPropertiesModel<SubscriptionId = number | number[]> {
     payloadFormatIndicator?: boolean | null
     messageExpiryInterval?: number | null
     topicAlias?: number | null
     responseTopic?: string | null
     correlationData?: string | Buffer | null
     userProperties?: { [key: string]: string | string[] } | null
-    subscriptionIdentifier?: number | null
+    subscriptionIdentifier?: SubscriptionId | null
     contentType?: string | null
   }
 

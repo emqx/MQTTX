@@ -562,7 +562,7 @@ export default class ConnectionService {
     return leatest?.id
   }
 
-  public async addPushProp(properties: MessageModel['properties'], connectionId: string) {
+  public async addPushProp(properties: PushPropertiesModel<number> | undefined, connectionId: string) {
     if (!properties) return
     const query = await this.connectionRepository.findOne(connectionId)
     if (!query) {
@@ -592,7 +592,7 @@ export default class ConnectionService {
     await this.connectionRepository.update(connectionId, { pushMessage })
   }
 
-  public async getPushProp(connectionId: string): Promise<MessageModel['properties'] | undefined> {
+  public async getPushProp(connectionId: string): Promise<PushPropertiesModel<number> | undefined> {
     const query = await this.connectionRepository.findOne(connectionId)
     if (!query) {
       return
@@ -606,6 +606,6 @@ export default class ConnectionService {
       userProperties: query.pushPropsUserProperties ? JSON.parse(query.pushPropsUserProperties) : undefined,
       subscriptionIdentifier: query.pushPropsSubscriptionIdentifier,
       contentType: query.pushPropsContentType,
-    } as MessageModel['properties']
+    }
   }
 }

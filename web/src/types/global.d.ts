@@ -215,7 +215,7 @@ declare global {
     responseTopic?: string | null
     correlationData?: string | Buffer | null
     userProperties?: { [key: string]: string | string[] } | null
-    subscriptionIdentifier?: number | null
+    subscriptionIdentifier?: number | number[] | null
     contentType?: string | null
   }
 

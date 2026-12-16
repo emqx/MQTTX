@@ -56,6 +56,15 @@ module.exports = {
     ],
     module: {
       rules: [
+        // Webpack 4 cannot parse the private methods and optional chaining in MQTT.js.
+        {
+          test: /mqtt\.esm\.js$/,
+          loader: 'ts-loader',
+          options: {
+            transpileOnly: true,
+            compilerOptions: { allowJs: true, target: 'es2019' },
+          },
+        },
         {
           test: /\.mjs$/,
           include: /node_modules/,
