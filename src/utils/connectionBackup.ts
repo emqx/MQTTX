@@ -1,5 +1,5 @@
 import moment from 'moment'
-import { isValidProxyAddress } from './socksProxyConfig'
+import { isValidProxyAddress, isValidProxyType } from './proxyConfig'
 import { sqliteDateFormat } from './time'
 
 export type CollectionBackup = Pick<CollectionModel, 'id' | 'name' | 'isCollection' | 'orderId'> & {
@@ -63,11 +63,12 @@ export function readConnectionBackup(data: unknown): {
       const proxy = record.socksProxy
       if (
         !isObject(proxy) ||
+        !isValidProxyType(proxy.type) ||
         !isValidProxyAddress(proxy.host, proxy.port) ||
         (proxy.username !== undefined && typeof proxy.username !== 'string') ||
-        Object.keys(proxy).some((key) => !['host', 'port', 'username'].includes(key))
+        Object.keys(proxy).some((key) => !['type', 'host', 'port', 'username'].includes(key))
       ) {
-        throw new Error('Invalid SOCKS5 proxy settings')
+        throw new Error('Invalid proxy settings')
       }
     }
     if ((record.ssl && !record.certType) || (record.certType === 'self' && !record.ca)) {

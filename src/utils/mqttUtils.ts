@@ -1,6 +1,6 @@
 import mqtt, { MqttClient, IClientOptions } from 'mqtt'
 import { ipcRenderer } from 'electron'
-import { connectViaSocks } from './mqttProxy'
+import { connectViaProxy } from './mqttProxy'
 import Store from '@/store'
 import { getClientId } from '@/utils/idGenerator'
 import time from '@/utils/time'
@@ -162,7 +162,7 @@ export const createClient = async (
   const proxyPassword = proxy?.encryptedPassword
     ? await ipcRenderer.invoke('proxy:decrypt', proxy.encryptedPassword)
     : ''
-  const curConnectClient = proxy ? connectViaSocks(url, options, proxy, proxyPassword) : mqtt.connect(url, options)
+  const curConnectClient = proxy ? connectViaProxy(url, options, proxy, proxyPassword) : mqtt.connect(url, options)
 
   // MQTT 5.0 Enhanced Authentication handler setup
   if (scramAuth && record.properties?.authenticationMethod) {
