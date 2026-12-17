@@ -14,6 +14,14 @@ See [Request Response](https://mqttx.app/docs/advanced#request-response) for the
 
 ![MQTT 5.0 connection settings](../use-desktop/assets/connection-advanced.png)
 
+### Connect Through a Proxy
+
+In **Advanced**, turn on **Proxy**, select **SOCKS5**, **HTTP**, or **HTTPS**, and enter the proxy server's hostname or IP address and port. If the proxy requires authentication, enter both the proxy username and password. Keep the broker address and credentials in the original connection fields.
+
+The proxy applies only to this connection and works with MQTT, MQTTS, WS, and WSS. HTTP and HTTPS proxies must allow `CONNECT` to the broker port. If the proxy connection fails, MQTTX does not fall back to a direct connection.
+
+Connection backups exclude proxy passwords. After importing a backup, re-enter the password if the proxy requires authentication.
+
 ## Configure Last Will and Testament
 
 In **Last Will and Testament**, configure the message that the broker publishes if the client disconnects unexpectedly.
