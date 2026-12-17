@@ -278,16 +278,8 @@ declare global {
     properties?: WillPropertiesModel
   }
 
-  type MqttProxyType = 'socks5' | 'http' | 'https'
-
-  interface MqttProxyConfig {
-    // Existing SOCKS5 records and backups have no type.
-    type?: MqttProxyType
-    host: string
-    port: number
-    username?: string
-    encryptedPassword?: string
-  }
+  type MqttProxyType = import('../../cli/src/shared/proxyConfig').MqttProxyType
+  type MqttProxyConfig = import('../../cli/src/shared/proxyConfig').MqttProxyConfig
 
   interface ConnectionModel extends SSLPath {
     socksProxy?: MqttProxyConfig | null

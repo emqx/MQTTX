@@ -1,6 +1,6 @@
 import mqtt, { MqttClient, IClientOptions } from 'mqtt'
 import { ipcRenderer } from 'electron'
-import { connectViaProxy } from './mqttProxy'
+import { connectViaProxy } from '../../cli/src/shared/mqttProxy'
 import Store from '@/store'
 import { getClientId } from '@/utils/idGenerator'
 import time from '@/utils/time'

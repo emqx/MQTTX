@@ -106,6 +106,22 @@ Once you've installed MQTTX CLI, you can immediately begin exploring its capabil
 
 For additional information on usage and advanced features, please consult our [Getting Started Guide](https://mqttx.app/docs/cli/get-started).
 
+## Connect through a proxy
+
+Use `--proxy <URL>` with `conn`, `pub`, `sub`, `bench conn`, `bench pub`, `bench sub` or `simulate`. The broker transport (`-l mqtt`, `mqtts`, `ws` or `wss`) is independent of the proxy type. Default proxy ports are 1080 for SOCKS5, 80 for HTTP and 443 for HTTPS.
+
+```shell
+mqttx conn -h broker.example.com -p 1883 --proxy socks5://127.0.0.1:1080
+mqttx sub -h broker.example.com -p 8084 -l wss -t hello --proxy http://127.0.0.1:8080
+mqttx pub -h broker.example.com -p 8883 -l mqtts -t hello -m hi --proxy 'https://alice:p%40ss@proxy.example.com:8443'
+```
+
+HTTP and HTTPS proxies must allow CONNECT to the broker port. HTTPS verifies the proxy certificate independently of the broker's `--ca` and `--insecure` settings. For a private proxy CA, set `NODE_EXTRA_CA_CERTS` before starting MQTTX CLI.
+
+Supply both proxy credentials or omit both. Percent-encode reserved characters in credentials (for example, `%40` for `@`). The broker still uses `-u` and `-P`. HTTP Basic and SOCKS5 username/password authentication send credentials without transport encryption. Command-line arguments may appear in shell history and process listings.
+
+`--save-options` omits the proxy password. When loading a saved authenticated proxy, pass the complete `--proxy` URL again. If the proxy fails, the client never switches to a direct connection.
+
 ## Better Together with EMQX
 
 MQTTX is designed to connect to test MQTT Brokers such as EMQX, The one-click connection and simple graphical interface make it easy to connect to EMQX or EMQX Cloud to debug and explore functional features.

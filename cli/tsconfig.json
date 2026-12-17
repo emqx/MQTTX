@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "incremental": true,
+    "tsBuildInfoFile": "./dist/tsconfig.tsbuildinfo",
     "target": "ES2022",
     "useDefineForClassFields": false,
     "module": "commonjs",
