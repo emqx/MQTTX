@@ -6,6 +6,7 @@ import {
   validateClientCount,
   validateMaxInflight,
   parseProtocol,
+  parseProxy,
   parseMQTTVersion,
   parseKeyValues,
   parseQoS,
@@ -34,6 +35,32 @@ const mockExit = jest.spyOn(process, 'exit').mockImplementation((code?: Paramete
 describe('parse utilities', () => {
   afterEach(() => {
     jest.clearAllMocks()
+  })
+
+  describe('parseProxy', () => {
+    it.each([
+      ['http://proxy.test', 'http', 'proxy.test', 80],
+      ['https://[::1]', 'https', '::1', 443],
+      ['socks5://localhost', 'socks5', 'localhost', 1080],
+      ['socks5://127.0.0.1:1081', 'socks5', '127.0.0.1', 1081],
+    ])('parses %s', (value, type, host, port) => {
+      expect(parseProxy(String(value)).endpoint).toMatchObject({ type, host, port })
+    })
+
+    it.each([
+      '',
+      'proxy.test',
+      'ftp://proxy.test',
+      'http://a/b',
+      'http://user:secret@proxy:0',
+      'socks5://a:65536',
+      'https://alice:secret%xx@proxy',
+      'https://a%3Ab:secret@proxy',
+      'socks5://alice@proxy',
+    ])('rejects invalid proxy settings without echoing the URL', (value) => {
+      expect(() => parseProxy(value)).toThrow('Process exited with code 1')
+      expect(logWrapper.fail).toHaveBeenCalledWith(expect.not.stringContaining('secret'))
+    })
   })
 
   describe('parseFileRead', () => {

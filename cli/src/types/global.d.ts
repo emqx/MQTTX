@@ -35,6 +35,7 @@ declare global {
     password?: string
     protocol?: Protocol
     path?: string
+    proxy?: string
     wsHeaders?: Record<string, string>
     key?: string
     cert?: string

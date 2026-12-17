@@ -747,6 +747,7 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
   }
 
   const connOpts = parseConnectOptions(options, commandType)
+  if (commandType === 'simulate' && connOpts.proxy) options.proxy = connOpts.proxy.safeUrl
 
   const pubOpts = parsePublishOptions(options)
 

@@ -1,6 +1,17 @@
 import { isIP } from 'net'
 import { domainToASCII } from 'url'
 
+export type MqttProxyType = 'socks5' | 'http' | 'https'
+
+export interface MqttProxyConfig {
+  // Existing SOCKS5 records and backups have no type.
+  type?: MqttProxyType
+  host: string
+  port: number
+  username?: string
+  encryptedPassword?: string
+}
+
 export function isValidProxyAddress(host: string, port: number): boolean {
   if (typeof host !== 'string' || !Number.isInteger(port) || port < 1 || port > 65535) return false
   if (isIP(host)) return true
