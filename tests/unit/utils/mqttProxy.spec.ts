@@ -4,11 +4,11 @@ import type { Duplex } from 'stream'
 import { readFileSync } from 'fs'
 import { createServer as createHttpServer } from 'http'
 import { createServer as createHttpsServer } from 'https'
-import { connectViaProxy } from '@/utils/mqttProxy'
+import { connectViaProxy } from '../../../cli/src/shared/mqttProxy'
 import { createServer, Socket } from 'net'
 import { ipcRenderer } from 'electron'
 import { createClient, getDefaultRecord } from '@/utils/mqttUtils'
-import { isValidProxyAddress, validateProxy } from '@/utils/proxyConfig'
+import { isValidProxyAddress, validateProxy } from '../../../cli/src/shared/proxyConfig'
 
 async function read(socket: Socket, length: number): Promise<Buffer> {
   let data = socket.read(length)
@@ -72,6 +72,38 @@ describe('Desktop proxy handshakes and SOCKS5 authentication', () => {
         }
       })
     }
+  }
+
+  for (const protocol of ['mqtt', 'ws'] as const) {
+    it(`retries a stalled SOCKS5 handshake for ${protocol}`, async () => {
+      const incoming = once(server, 'connection')
+      const client = connectViaProxy(
+        `${protocol}://broker.invalid:1886/mqtt`,
+        { connectTimeout: 300, reconnectPeriod: 50 },
+        { type: 'socks5', host: '127.0.0.1', port },
+        '',
+      )
+      const errors: Error[] = []
+      client.on('error', (error) => errors.push(error))
+      const failure = once(client, 'error')
+      const [first] = await incoming
+      try {
+        await read(first, 3)
+        const retry = once(server, 'connection')
+        const [error] = await failure
+        expect(error.code).to.equal('ETIMEDOUT')
+        const [second] = await retry
+        try {
+          expect(errors).to.deep.equal([error])
+          expect(await read(second, 3)).to.deep.equal(Buffer.from([5, 1, 0]))
+        } finally {
+          second.destroy()
+        }
+      } finally {
+        client.end(true)
+        first.destroy()
+      }
+    })
   }
 
   for (const protocol of ['mqtt', 'mqtts', 'ws', 'wss'] as const) {

@@ -1,15 +1,7 @@
 import type { OptionValueSource } from 'commander'
-import {
-  fileExists,
-  writeFile,
-  readFile,
-  processPath,
-  stringifyToYamlOrJson,
-  parseYamlOrJson,
-  isYaml,
-} from './fileUtils'
+import { fileExists, writeFile, processPath, stringifyToYamlOrJson, readOptionsFile, isYaml } from './fileUtils'
 import logWrapper from './logWrapper'
-import { parseQoSValue } from './parse'
+import { parseProxy, parseQoSValue } from './parse'
 
 const defaultPath = `${process.cwd()}/mqttx-cli-options.json`
 
@@ -25,6 +17,7 @@ const removeUselessOptions = (
     | BenchSubscribeOptions,
 ) => {
   const { saveOptions, loadOptions, ...rest } = opts
+  if (rest.proxy !== undefined) rest.proxy = parseProxy(rest.proxy).safeUrl
   return rest
 }
 
@@ -75,7 +68,7 @@ const handleSaveOptions = (
     let data: Options = {}
     data[commandType] = removeUselessOptions(opts)
     if (fileExists(filePath)) {
-      const config: Options = parseYamlOrJson(readFile(filePath).toString(), isYaml(filePath))
+      const config = readOptionsFile(filePath)
       data = mergeOptions(config, data)
     }
     const content = stringifyToYamlOrJson(data, isYaml(filePath))
@@ -126,8 +119,7 @@ function handleLoadOptions(commandType: CommandType, savePath: boolean | string,
   try {
     const filePath = processPath(savePath, defaultPath)
     if (fileExists(filePath)) {
-      const data = readFile(filePath).toString()
-      const config = parseYamlOrJson(data, isYaml(filePath))
+      const config = readOptionsFile(filePath)
       validateOptions(commandType, filePath, config)
       const options = { ...config[commandType], ...filterOptions('cli', opts) }
       if ('willQos' in options && options.willQos !== undefined) {

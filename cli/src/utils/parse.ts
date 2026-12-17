@@ -1,4 +1,7 @@
 import * as fs from 'fs'
+import { isIP } from 'net'
+import { domainToASCII } from 'url'
+import { validateProxy, type MqttProxyConfig } from '../shared/proxyConfig'
 import logWrapper from './logWrapper'
 import { getSpecialTypesOption } from '../utils/generator'
 import { processPath } from '../utils/fileUtils'
@@ -353,6 +356,34 @@ const parseWsHeaders = (wsHeaders: Record<string, string>, protocol: Protocol) =
   }
 }
 
+export const parseProxy = (value: string) => {
+  const invalid = 'Invalid --proxy URL. Expected socks5://, http:// or https:// with a host and optional port.'
+  if (typeof value !== 'string' || !/^(socks5|https?):\/\/[^/?#\\\s]+\/?$/i.test(value) || !URL.canParse(value)) {
+    return fail(invalid)
+  }
+  const url = new URL(value)
+  const type = url.protocol.slice(0, -1)
+  if (type !== 'socks5' && type !== 'http' && type !== 'https') return fail(invalid)
+  const host = url.hostname.replace(/^\[|\]$/g, '')
+  const port = Number(url.port || { socks5: 1080, http: 80, https: 443 }[type])
+  let username: string
+  let password: string
+  try {
+    username = decodeURIComponent(url.username)
+    password = decodeURIComponent(url.password)
+  } catch {
+    return fail('Invalid percent encoding in proxy credentials.')
+  }
+  const endpoint: MqttProxyConfig = { type, host: isIP(host) ? host : domainToASCII(host), port, username }
+  const error = validateProxy(endpoint, password)
+  if (error === 'proxyAddressError') return fail(invalid)
+  if (error) return fail('Invalid proxy credentials. Supply both username and password in --proxy or omit both.')
+  url.password = ''
+  return { endpoint, password, safeUrl: url.href }
+}
+
+export type ClientOptions = IClientOptions & { proxy?: ReturnType<typeof parseProxy> }
+
 const parseConnectOptions = (
   options: ConnectOptions | PublishOptions | SubscribeOptions,
   commandType?: CommandType,
@@ -395,7 +426,7 @@ const parseConnectOptions = (
     willUserProperties,
   } = options
 
-  const connectOptions: IClientOptions = {
+  const connectOptions: ClientOptions = {
     protocolVersion: mqttVersion,
     hostname,
     port,
@@ -407,6 +438,14 @@ const parseConnectOptions = (
     protocol,
     path,
     reconnectPeriod,
+  }
+
+  if (options.proxy !== undefined) {
+    if (port !== undefined) validateIntegerRange(port, 'broker port', 1, 65535)
+    if (hostname !== undefined && (!domainToASCII(hostname) || /[/?#@\\]/.test(hostname)) && !isIP(hostname)) {
+      fail('Invalid broker hostname.')
+    }
+    connectOptions.proxy = parseProxy(options.proxy)
   }
 
   if (key) {

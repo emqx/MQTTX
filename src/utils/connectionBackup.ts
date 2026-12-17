@@ -1,5 +1,5 @@
 import moment from 'moment'
-import { isValidProxyAddress, isValidProxyType } from './proxyConfig'
+import { isValidProxyAddress, isValidProxyType } from '../../cli/src/shared/proxyConfig'
 import { sqliteDateFormat } from './time'
 
 export type CollectionBackup = Pick<CollectionModel, 'id' | 'name' | 'isCollection' | 'orderId'> & {

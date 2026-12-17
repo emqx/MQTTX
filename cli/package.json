@@ -54,7 +54,9 @@
     "pump": "^3.0.0",
     "readable-stream": "^3.6.0",
     "signale": "^1.4.0",
-    "split2": "^4.1.0"
+    "socks": "^2.8.6",
+    "split2": "^4.1.0",
+    "ws": "^8.18.3"
   },
   "devDependencies": {
     "@types/concat-stream": "^2.0.0",

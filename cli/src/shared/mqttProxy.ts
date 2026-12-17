@@ -1,4 +1,5 @@
 import { once } from 'events'
+import { callbackify } from 'util'
 import { Agent as HttpAgent, request as httpRequest } from 'http'
 import { Agent as HttpsAgent, request as httpsRequest, RequestOptions } from 'https'
 import { isIP, Socket } from 'net'
@@ -7,7 +8,7 @@ import { connect as connectTLS } from 'tls'
 import { IClientOptions, MqttClient } from 'mqtt'
 import WebSocket from 'ws'
 import { SocksClient } from 'socks'
-import { validateProxy } from './proxyConfig'
+import { MqttProxyConfig, validateProxy } from './proxyConfig'
 
 // socks exposes SOCKS5 reply codes only through its error messages.
 const socksErrorCodes: Record<string, string> = {
@@ -141,7 +142,7 @@ export function connectViaProxy(
   const invalid = validateProxy(proxy, password)
   if (invalid === 'proxyAddressError') throw new Error('Invalid proxy address')
   if (invalid || (username && !password)) {
-    throw new Error('Invalid proxy credentials. Edit the connection and enter the proxy username and password.')
+    throw new Error('Invalid proxy credentials. Enter the proxy username and password.')
   }
   const target = new URL(url)
   const host = target.hostname.replace(/^\[|\]$/g, '')
@@ -151,13 +152,14 @@ export function connectViaProxy(
   }
   const port = Number(target.port || { mqtt: 1883, mqtts: 8883, ws: 80, wss: 443 }[protocol])
   const secure = protocol === 'mqtts' || protocol === 'wss'
-  let httpTunnelPending = false
+  let proxyTunnelPending = false
   const open = async (signal: AbortSignal): Promise<Socket> => {
-    httpTunnelPending = proxy.type === 'http' || proxy.type === 'https'
-    const socket = httpTunnelPending
-      ? await openHttpTunnel(proxy, password, `${target.hostname}:${port}`, signal)
-      : await openSocksTunnel(proxy, password, { host, port }, options.connectTimeout, signal)
-    httpTunnelPending = false
+    proxyTunnelPending = true
+    const socket =
+      proxy.type === 'http' || proxy.type === 'https'
+        ? await openHttpTunnel(proxy, password, `${target.hostname}:${port}`, signal)
+        : await openSocksTunnel(proxy, password, { host, port }, options.connectTimeout, signal)
+    proxyTunnelPending = false
     try {
       if (!secure) return socket
       const { ca, cert, key, rejectUnauthorized, ALPNProtocols } = options
@@ -169,7 +171,7 @@ export function connectViaProxy(
         cert,
         key,
         rejectUnauthorized,
-        ALPNProtocols,
+        ALPNProtocols: Array.isArray(ALPNProtocols) ? ALPNProtocols.map(String) : ALPNProtocols,
       })
     } catch (error) {
       socket.destroy()
@@ -185,11 +187,21 @@ export function connectViaProxy(
       const controller = new AbortController()
       const Agent = secure ? HttpsAgent : HttpAgent
       const agent = new (class extends Agent {
-        createConnection(_options: unknown, done: (error: Error | null, socket?: Socket) => void) {
-          open(controller.signal).then((socket) => done(null, socket), done)
+        createConnection(_options: unknown, done?: (error: Error | null, socket: Duplex) => void) {
+          if (!done) throw new Error('Proxy connection requires an asynchronous HTTP agent')
+          callbackify(open)(controller.signal, done)
+          return undefined
         }
       })()
-      const ws = new WebSocket(url, options.protocolVersion === 3 ? 'mqttv3.1' : 'mqtt', { agent })
+      const headers = options.wsOptions && 'headers' in options.wsOptions ? options.wsOptions.headers : undefined
+      const ws = new WebSocket(url, options.protocolVersion === 3 ? 'mqttv3.1' : 'mqtt', { headers, agent })
+      // MQTT.js ignores stream errors without a code, including rejected WebSocket upgrades.
+      const onHandshakeError = (error: NodeJS.ErrnoException) => {
+        // Destroying a pending stream after a timeout also closes ws and emits a cancellation error.
+        if (!stream.destroyed && !error.code) error.code = 'WS_HANDSHAKE'
+      }
+      ws.once('error', onHandshakeError)
+      ws.once('open', () => ws.off('error', onHandshakeError))
       const stream = WebSocket.createWebSocketStream(ws)
       ws.once('close', () => {
         controller.abort()
@@ -199,10 +211,10 @@ export function connectViaProxy(
     },
     { ...options, host, hostname: host, port, protocol },
   )
-  // MQTT.js starts its CONNACK timer before CONNECT finishes. Reuse that deadline for the tunnel.
+  // MQTT.js starts its CONNACK timer before the proxy handshake finishes. Reuse that deadline for the tunnel.
   client.on('error', (error) => {
-    if (httpTunnelPending && error.message === 'connack timeout') {
-      Object.assign(error, { code: 'ETIMEDOUT', message: 'Proxy CONNECT timed out' })
+    if (proxyTunnelPending && error.message === 'connack timeout') {
+      Object.assign(error, { code: 'ETIMEDOUT', message: 'Proxy handshake timed out' })
     }
   })
   return client

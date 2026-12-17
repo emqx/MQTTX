@@ -179,6 +179,22 @@ mqttx --help
 | bench    | MQTT 性能测试                    |
 | simulate | MQTT 模拟器                      |
 
+### 通过代理连接
+
+在 `conn`、`pub`、`sub`、`bench conn`、`bench pub`、`bench sub` 和 `simulate` 中使用 `--proxy <URL>` 指定代理。Broker 的传输协议由 `-l` 单独指定，可选 `mqtt`、`mqtts`、`ws` 或 `wss`。SOCKS5、HTTP 和 HTTPS 代理的默认端口分别为 1080、80 和 443。
+
+```shell
+mqttx conn -h broker.example.com -p 1883 --proxy socks5://127.0.0.1:1080
+mqttx sub -h broker.example.com -p 8084 -l wss -t hello --proxy http://127.0.0.1:8080
+mqttx pub -h broker.example.com -p 8883 -l mqtts -t hello -m hi --proxy 'https://alice:p%40ss@proxy.example.com:8443'
+```
+
+HTTP 和 HTTPS 代理需要允许向 Broker 端口建立 CONNECT 隧道。HTTPS 代理独立校验证书，Broker 的 `--ca` 和 `--insecure` 不会改变代理的校验设置。使用私有代理 CA 时，可在启动 CLI 前设置 `NODE_EXTRA_CA_CERTS`。
+
+代理用户名和密码需同时填写或同时省略，特殊字符需进行百分号编码，例如将 `@` 写为 `%40`。Broker 的用户名和密码仍使用 `-u` 和 `-P`。HTTP Basic 和 SOCKS5 用户名密码认证不会加密传输凭据，命令行参数也可能出现在 Shell 历史或进程列表中。
+
+`--save-options` 不保存代理密码。加载需要认证的代理配置时，请通过 `--proxy` 重新传入完整 URL。代理连接失败时不会自动切换为直连。
+
 ### 连接
 
 ```shell

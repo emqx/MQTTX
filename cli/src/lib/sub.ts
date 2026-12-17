@@ -302,12 +302,16 @@ const sub = (options: SubscribeOptions) => {
 
   client.on('error', (err) => {
     !outputModeClean && basicLog.error(err)
-    if (!shouldRetryConnectionError(err, connOpts.reconnectPeriod)) client.end()
+    if (!shouldRetryConnectionError(err, connOpts.reconnectPeriod)) {
+      if (connOpts.proxy) process.exitCode = 1
+      client.end()
+    }
   })
 
   client.on('reconnect', () => {
     retryTimes += 1
     if (retryTimes > maximumReconnectTimes) {
+      if (connOpts.proxy) process.exitCode = 1
       client.end(false, {}, () => {
         !outputModeClean && basicLog.reconnectTimesLimit()
       })
