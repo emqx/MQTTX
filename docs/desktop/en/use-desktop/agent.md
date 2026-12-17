@@ -4,13 +4,13 @@ MQTTX Agent is an AI Agent built into the desktop client for operating MQTTX thr
 
 Start with the provider and permission settings below. Then follow a task example to manage connections and messages, interact with a device using its supplied MQTT protocol, investigate traffic, or prepare code and payload processing. Keep tool results in the same conversation when continuing a task.
 
-![MQTTX Agent panel](https://mqttx.app/images/mqttx-agent.png)
+![MQTTX Agent panel](./assets/mqttx-agent.png)
 
 ## Set up your model provider
 
 1. Open **Settings → MQTTX Agent** and turn on **Enable MQTTX Agent**.
 2. Configure your provider's **API Host**, **API Key**, and **Model**. Choose a model that supports tool calls for operations in MQTTX.
-3. Open the Agent from the star button in the left sidebar. To use it alongside another view, open the floating window with `Cmd/Ctrl + J` or the **MQTTX Agent** button on a connection or script page.
+3. Select **MQTTX Agent** in the left sidebar or press `Cmd/Ctrl + J` to open it full screen. For a floating window, select **MQTTX Agent** on a connection or script page.
 4. Submit a read-only request, such as “List my existing MQTTX connections.” Check that the reply includes a tool result. If the request fails, check the provider endpoint, credentials, and tool-call support before running a task.
 
 Common API hosts are listed below. Use the endpoint and credentials supplied by your provider.
@@ -59,20 +59,36 @@ Generated code projects appear as ZIP file cards with controls to download the a
 
 ### Add a screenshot or file
 
-Paste a screenshot, drop files onto the panel, or use the 📎 button to add context to a request. For example, include the payload you need to decode or the files used by a TLS connection.
+Paste a redacted screenshot, drop a sample payload onto the panel, or use the 📎 button. The configured model provider receives images and the first 64 KB of each text file.
 
-Images are sent to the model. Text files are sent as text, with only the first 64 KB included for larger files. Certificate and key files are referenced by path; their contents are never sent to the model. The Agent can use their paths to configure TLS:
+**Keep credentials out of chat.** Never type, paste, or attach usernames, passwords, API keys, tokens, certificates, private keys, or their local paths. Check screenshots and logs for sensitive data before sharing them.
 
-> Connect to broker.example.com on port 8883, using `ca.crt` as the CA, `client.crt` as the client certificate, and `client.key` as the private key.
+### Configure connection credentials
+
+In **MQTTX Desktop v1.13.3** and other builds without [#2221](https://github.com/emqx/MQTTX/pull/2221), use the [connection editor](./connect.md). Enter the username and password there and select certificate files under **SSL/TLS**. Save your changes. Before you mention the connection with `@`, check [what the provider can see](#message-history-and-privacy).
+
+**Only builds with #2221** replace the chat input with a local form when you create a TLS connection or request login or certificate changes. Describe the broker and the setup you need.
+
+> Create Factory Demo at `mqtts://broker.example.com:8883` and let me choose the TLS certificates, then connect.
+
+![Local Certificates form for Factory Demo with CA certificate, client certificate and private key selectors](./assets/mqttx-agent-certificates.png)
+
+1. Check the broker address, port and proposed changes. A new destination starts with blank credentials. Saving them blank removes the previous credentials. Use the connection editor to change brokers for connections with enhanced authentication or saved WebSocket query parameters.
+2. If required, enter your username and password under **Sign-in**. For TLS, open **Certificates** and select the CA certificate if needed. For mutual TLS, also select the client certificate and its matching private key. Check server verification and ALPN under **Advanced**.
+3. Select **New Connection** to create the connection or **Save** to update it. Even in **Auto**, you must confirm this edit yourself. Select **Cancel** or press `Esc` to discard it.
+
+Saving approves this edit only. Connecting to the broker is a separate action. If you also ask the Agent to connect, **Ask before actions** prompts you as shown below unless you already allowed the connection tool in this chat. **Auto** can connect without a second prompt.
+
+![Separate request to connect to Factory Demo in Ask before actions mode](./assets/mqttx-agent-connect.png)
 
 ## Review actions as the Agent works
 
-Choose the permission mode before running a task. During execution, inspect each tool step and its result. Use the approval card to allow or deny a requested action:
+Choose the permission mode before running a task. During execution, inspect each tool step and its result. Use the approval card to allow or deny a requested action.
 
-- **Ask before actions** is the default. Reads run automatically. Creating, connecting, subscribing, publishing, deleting, syncing the Topic Tree, stopping timed publishing, and every MCP tool call wait for your approval. Choose **Allow once**, **Always allow this tool in this chat**, or **Deny** on the request card.
-- **Auto** runs most actions without the approval prompt.
+- **Ask before actions** is the default. Reads run automatically. Actions such as connecting, subscribing, publishing and calling MCP tools require approval. Choose **Allow once** or **Deny**. When available, **Always allow** applies to that tool for the current chat.
+- **Auto** runs most actions without a prompt. When the local credential form appears, you must confirm it in either mode. **Always allow** cannot skip this step.
 
-Deleting, clearing, and saving, testing or applying scripts always require approval, including in Auto mode. **Always allow this tool in this chat** does not apply to these operations.
+Deleting, clearing messages or the Topic Tree, and saving, testing or applying scripts always require individual approval.
 
 Switch the current conversation's mode from the pill in the composer. Set the default for new conversations in **Settings → MQTTX Agent → Default permission mode**. MQTTX asks you to confirm the risk the first time you select Auto.
 
@@ -84,7 +100,7 @@ One reply can use up to **Max steps per reply** tool steps. The default is 50, a
 
 ### Manage connections and messages
 
-Select an existing connection with `@`, or include the broker address, port, and required connection settings when requesting a new one. State which operations to perform: organize groups, configure TLS, connect or disconnect, manage subscriptions, or publish messages. For example:
+Select a saved connection with `@`. For a new connection, specify the broker address, protocol and port. [Configure credentials locally](#configure-connection-credentials), then ask for the operations you need.
 
 > Connect Factory Demo, subscribe to `factory/+/telemetry`, and show the latest messages it receives.
 
@@ -119,7 +135,9 @@ Mention the connection and describe the unexpected behavior, the relevant topic,
 
 > Check the recent messages from Factory Demo. Explain which fields are present and point out any readings with a different payload structure.
 
-Compare the explanation with the message and log entries returned by the tools. If the required messages are absent, check the connection and subscriptions, then receive new messages before repeating the request. For TLS issues, request local certificate inspection. Certificate and private-key contents stay local.
+Compare the explanation with the message and log entries returned by the tools. If the required messages are absent, check the connection and subscriptions, then receive new messages before repeating the request.
+
+For TLS issues, check the certificate settings in the connection editor. If your build includes the local form, you can also ask the Agent to check certificate expiry or whether a private key matches. Select the files in the local picker when prompted. The tool returns the check results without file contents or paths.
 
 ### Prepare code, data, and payload processing
 
@@ -133,7 +151,7 @@ Review generated code and data against the requested topic and format. For trans
 
 Connect and subscribe to the relevant topics, then confirm that messages are arriving. Request a Topic Tree, a summary of received messages, or Dashboard widgets for specific payload fields. For example, specify a temperature Line chart and humidity Gauge, along with the connection, topic filter, and field names.
 
-Open the resulting view and compare it with the received topics and payloads. To configure widgets manually, follow the [Dashboard guide](https://mqttx.app/docs/advanced#dashboard). Dashboard works independently of the Agent.
+Open the resulting view and compare it with the received topics and payloads. To configure widgets manually, follow the [Dashboard guide](./dashboard.md). Dashboard works independently of the Agent.
 
 ## Check the result of a task
 
@@ -167,17 +185,17 @@ MCP connects tools from external systems to the same conversation. Configure you
 }
 ```
 
-After saving the configuration, request an operation supported by one of the servers and inspect the tool result. Available external operations depend on the configured servers. Every MCP tool call asks for approval in Ask mode.
+After saving the configuration, request an operation supported by one of the servers and inspect the tool result. Available external operations depend on the configured servers. In Ask mode, each MCP tool call requires approval unless you already allowed that tool in this chat.
 
 ## Capability reference
 
 The Agent can:
 
-- Read connection configuration, TLS certificate information, and groups; create, update, and delete connections.
+- Read connection settings and groups, and create, update or delete connections.
 - Create a free temporary Zero EMQX broker and save its connection.
 - Connect and disconnect, subscribe and unsubscribe, and publish Plaintext, JSON, Base64, or Hex messages.
 - Start and stop timed publishing, read stored messages, wait for new messages, and clear a connection's messages.
-- Inspect certificates and private keys locally, without sending their contents to the model.
+- In builds with #2221, prompt you to [enter credentials locally](#configure-connection-credentials) and inspect certificates you select in the file picker.
 - Write, test, and apply transformation functions and schemas; generate client code and test data.
 - Build and read the Topic Tree; create Dashboards and widgets and change their grid position and size.
 - Read logs, change supported application settings, and call configured MCP tools.
@@ -186,7 +204,9 @@ The Agent can:
 
 MQTTX can keep receiving and saving messages while the connection and its subscriptions remain active, including after you leave the connection page. Available history depends on the messages MQTTX actually received and saved.
 
-Your conversation and tool results are sent to the model provider you configure. When tools read a connection, saved passwords are masked and certificate or private-key files are returned as paths, without their file contents. Text entered directly in the conversation is sent as written, so keep credentials out of your requests.
+MQTTX sends conversation context and tool results to your configured model provider. These can include broker addresses, topics, message payloads and logs. Anything you type in chat can reach the provider.
+
+In **v1.13.3**, reading a connection masks its password but can send the username and local certificate and key paths to the provider. In **builds with #2221**, the connection tool reports whether credentials are configured. Login details, file contents and local paths supplied through the form stay out of model input, tool results and chat history.
 
 ## Example: connect MQTT operations to a data view
 
@@ -199,4 +219,4 @@ Your conversation and tool results are sent to the model provider you configure.
 4. Open Factory Demo. Confirm that it is connected, that the subscription exists, and that separate JSON messages arrived on the specified topic.
 5. Open Factory Overview and compare its current readings with the latest received message. Select a history range that includes the messages to inspect the temperature trend.
 
-The Zero EMQX broker is isolated and free, expires according to the lifecycle returned by the service, and is intended for testing. Check the returned lifecycle when using it. Its password stays in the saved connection rather than being returned to the model. Dashboard displays data received by the connection. See [Dashboard](https://mqttx.app/docs/advanced#dashboard) for the manual setup and data-source controls.
+The Zero EMQX broker is isolated and free, expires according to the lifecycle returned by the service, and is intended for testing. Check the returned lifecycle when using it. Its password stays in the saved connection rather than being returned to the model. Dashboard displays data received by the connection. See [Dashboard](./dashboard.md) for the manual setup and data-source controls.
