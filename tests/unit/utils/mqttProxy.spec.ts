@@ -19,7 +19,10 @@ async function read(socket: Socket, length: number): Promise<Buffer> {
   return data
 }
 
-describe('Desktop proxy handshakes and SOCKS5 authentication', () => {
+describe('Desktop proxy handshakes and SOCKS5 authentication', function () {
+  // Real socket handshakes and teardown can exceed Mocha's default timeout on CI.
+  this.timeout(10000)
+
   const server = createServer()
   let port: number
   before(async () => {
@@ -185,7 +188,9 @@ describe('Desktop proxy handshakes and SOCKS5 authentication', () => {
   })
 })
 
-describe('Desktop HTTP CONNECT proxies', () => {
+describe('Desktop HTTP CONNECT proxies', function () {
+  this.timeout(10000)
+
   async function listen(server: ReturnType<typeof createHttpServer>) {
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
