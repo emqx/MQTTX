@@ -242,7 +242,7 @@ describe('Creating Desktop connections in the selected group', () => {
       await localVue.nextTick()
       const proxyItem = wrapper
         .findAll({ name: 'ElFormItem' })
-        .wrappers.find((item) => item.props('label') === 'connections.socksProxy')!
+        .wrappers.find((item) => item.props('label') === 'connections.proxy')!
       const toggle = proxyItem.find({ name: 'ElSwitch' })
       expect(toggle.props('value')).to.equal(false)
       toggle.vm.$emit('input', true)
@@ -250,7 +250,18 @@ describe('Creating Desktop connections in the selected group', () => {
       expect(form.record.socksProxy.port).to.equal(1080)
       form.record.socksProxy = { host: 'old.example.org', port: 1080, username: 'alice', encryptedPassword: 'saved' }
       await localVue.nextTick()
+      const proxyType = wrapper
+        .findAll({ name: 'ElFormItem' })
+        .wrappers.find((item) => item.props('label') === 'connections.proxyType')!
+        .find({ name: 'ElSelect' })
+      expect(proxyType.props('value')).to.equal('socks5')
+      proxyType.vm.$emit('change', 'https')
+      await localVue.nextTick()
+      expect(form.record.socksProxy.type).to.equal('https')
+      expect(form.record.socksProxy.encryptedPassword).to.equal(undefined)
+      form.proxyPassword = 'temporary'
       await wrapper.find('input[placeholder="127.0.0.1"]').setValue('new.example.org')
+      expect(form.proxyPassword).to.equal('')
       expect(form.record.socksProxy.host).to.equal('new.example.org')
       expect(form.record.socksProxy.encryptedPassword).to.equal(undefined)
       toggle.vm.$emit('input', false)

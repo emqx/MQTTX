@@ -425,8 +425,8 @@ export default class ConnectionService {
     return res.map((entity) => {
       const model = ConnectionService.entityToModel(entity)
       if (model.socksProxy) {
-        const { host, port, username } = model.socksProxy
-        model.socksProxy = { host, port, username }
+        const { type, host, port, username } = model.socksProxy
+        model.socksProxy = { type, host, port, username }
       }
       // Initialize empty messages array - will be populated by streaming
       model.messages = []

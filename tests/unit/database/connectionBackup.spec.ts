@@ -156,6 +156,9 @@ describe('Desktop connection backup (native SQLite)', () => {
     expect(backup[0].socksProxy).to.deep.equal(proxy)
     expect(await targetService.import(backup)).to.equal('ok')
     expect((await targetService.get('proxied'))?.socksProxy).to.deep.equal(proxy)
+    backup[0].socksProxy.type = 'unknown'
+    expect(await targetService.import(backup)).not.to.equal('ok')
+    delete backup[0].socksProxy.type
     backup[0].socksProxy.encryptedPassword = 'injected'
     expect(await targetService.import(backup)).not.to.equal('ok')
   })
@@ -164,11 +167,13 @@ describe('Desktop connection backup (native SQLite)', () => {
     const proxy = { host: 'proxy.example.org', port: 1080 }
     await seed(source, connection('direct'))
     await seed(source, { ...connection('proxied'), socksProxy: { ...proxy, username: '' } })
+    await seed(source, { ...connection('tunnel'), socksProxy: { ...proxy, type: 'https' } })
     const xml = await exportBackup('XML')
     const form = new ImportData()
     const records = await form.$options.methods!.getXMLData.call(form, xml)
     expect(await targetService.import(records)).to.equal('ok')
     expect((await targetService.get('direct'))?.socksProxy).to.equal(null)
+    expect((await targetService.get('tunnel'))?.socksProxy).to.deep.equal({ ...proxy, type: 'https' })
     expect((await targetService.get('proxied'))?.socksProxy).to.deep.equal({ ...proxy, username: '' })
   })
 
