@@ -32,7 +32,7 @@ export default class ConnectionEntity {
   port!: number
 
   @Column({ type: 'simple-json', nullable: true })
-  socksProxy?: SocksProxyConfig | null
+  socksProxy?: MqttProxyConfig | null
 
   @Column({ type: 'integer', default: 60 })
   keepalive!: number

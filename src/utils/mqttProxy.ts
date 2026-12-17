@@ -1,13 +1,13 @@
 import { once } from 'events'
-import { Agent as HttpAgent } from 'http'
-import { Agent as HttpsAgent } from 'https'
+import { Agent as HttpAgent, request as httpRequest } from 'http'
+import { Agent as HttpsAgent, request as httpsRequest, RequestOptions } from 'https'
 import { isIP, Socket } from 'net'
 import { Duplex } from 'stream'
 import { connect as connectTLS } from 'tls'
 import { IClientOptions, MqttClient } from 'mqtt'
 import WebSocket from 'ws'
 import { SocksClient } from 'socks'
-import { validateSocksProxy } from './socksProxyConfig'
+import { validateProxy } from './proxyConfig'
 
 // socks exposes SOCKS5 reply codes only through its error messages.
 const socksErrorCodes: Record<string, string> = {
@@ -19,7 +19,7 @@ const socksErrorCodes: Record<string, string> = {
   'Socket closed': 'ECONNRESET',
 }
 
-// MQTT.js needs a synchronous stream, but the broker must not receive CONNECT until SOCKS negotiation succeeds.
+// MQTT.js needs a synchronous stream, but the broker must not receive CONNECT until the proxy tunnel is ready.
 function proxyStream(open: (signal: AbortSignal) => Promise<Socket>): Duplex {
   const controller = new AbortController()
   let socket: Socket
@@ -57,38 +57,108 @@ function proxyStream(open: (signal: AbortSignal) => Promise<Socket>): Duplex {
   return stream
 }
 
-export function connectViaSocks(
+async function openSocksTunnel(
+  proxy: MqttProxyConfig,
+  password: string,
+  destination: { host: string; port: number },
+  timeout: number | undefined,
+  signal: AbortSignal,
+): Promise<Socket> {
+  const socket = new Socket({ signal })
+  try {
+    socket.connect(proxy.port, proxy.host)
+    await once(socket, 'connect')
+    await SocksClient.createConnection({
+      command: 'connect',
+      proxy: { type: 5, host: proxy.host, port: proxy.port, userId: proxy.username, password },
+      destination,
+      timeout,
+      existing_socket: socket,
+    })
+    return socket
+  } catch (error) {
+    socket.destroy()
+    // SocksClientError contains the full proxy credentials in its options.
+    const { message, code } = error as NodeJS.ErrnoException
+    throw Object.assign(new Error(`SOCKS5: ${message}`), { code: code || socksErrorCodes[message] || 'SOCKS' })
+  }
+}
+
+function openHttpTunnel(
+  proxy: MqttProxyConfig,
+  password: string,
+  authority: string,
+  signal: AbortSignal,
+): Promise<Socket> {
+  const request = proxy.type === 'https' ? httpsRequest : httpRequest
+  const headers: Record<string, string> = { Host: authority }
+  if (proxy.username) {
+    headers['Proxy-Authorization'] = 'Basic ' + Buffer.from(`${proxy.username}:${password}`).toString('base64')
+  }
+  return new Promise((resolve, reject) => {
+    const options: RequestOptions = {
+      hostname: proxy.host,
+      port: proxy.port,
+      method: 'CONNECT',
+      path: authority,
+      headers,
+      agent: false,
+      signal,
+      // The Host header names the broker, but TLS must authenticate the proxy.
+      servername: isIP(proxy.host) ? '' : proxy.host,
+      rejectUnauthorized: true,
+    }
+    const req = request(options)
+    req.once('error', reject)
+    req.once('connect', (response, socket, head) => {
+      const status = response.statusCode!
+      if (status < 200 || status >= 300) {
+        socket.destroy()
+        const codes: Record<number, string> = {
+          408: 'ETIMEDOUT',
+          502: 'ECONNREFUSED',
+          503: 'EHOSTUNREACH',
+          504: 'ETIMEDOUT',
+        }
+        const message = status === 407 ? 'Proxy authentication required (407)' : `Proxy CONNECT failed (HTTP ${status})`
+        reject(Object.assign(new Error(message), { code: codes[status] || 'HTTP_PROXY' }))
+        return
+      }
+      if (head.length) socket.unshift(head)
+      resolve(socket)
+    })
+    req.end()
+  })
+}
+
+export function connectViaProxy(
   url: string,
   options: IClientOptions,
-  proxy: SocksProxyConfig,
+  proxy: MqttProxyConfig,
   password: string,
 ): MqttClient {
   const { username } = proxy
-  const invalid = validateSocksProxy(proxy, password)
-  if (invalid === 'proxyAddressError') throw new Error('Invalid SOCKS5 proxy address')
+  const invalid = validateProxy(proxy, password)
+  if (invalid === 'proxyAddressError') throw new Error('Invalid proxy address')
   if (invalid || (username && !password)) {
-    throw new Error('Invalid SOCKS5 credentials. Edit the connection and enter the proxy username and password.')
+    throw new Error('Invalid proxy credentials. Edit the connection and enter the proxy username and password.')
   }
   const target = new URL(url)
   const host = target.hostname.replace(/^\[|\]$/g, '')
   const protocol = target.protocol.slice(0, -1)
   if (protocol !== 'mqtt' && protocol !== 'mqtts' && protocol !== 'ws' && protocol !== 'wss') {
-    throw new Error('Unsupported SOCKS5 connection protocol')
+    throw new Error('Unsupported connection protocol')
   }
   const port = Number(target.port || { mqtt: 1883, mqtts: 8883, ws: 80, wss: 443 }[protocol])
   const secure = protocol === 'mqtts' || protocol === 'wss'
+  let httpTunnelPending = false
   const open = async (signal: AbortSignal): Promise<Socket> => {
-    const socket = new Socket({ signal })
+    httpTunnelPending = proxy.type === 'http' || proxy.type === 'https'
+    const socket = httpTunnelPending
+      ? await openHttpTunnel(proxy, password, `${target.hostname}:${port}`, signal)
+      : await openSocksTunnel(proxy, password, { host, port }, options.connectTimeout, signal)
+    httpTunnelPending = false
     try {
-      socket.connect(proxy.port, proxy.host)
-      await once(socket, 'connect')
-      await SocksClient.createConnection({
-        command: 'connect',
-        proxy: { type: 5, host: proxy.host, port: proxy.port, userId: username, password },
-        destination: { host, port },
-        timeout: options.connectTimeout,
-        existing_socket: socket,
-      })
       if (!secure) return socket
       const { ca, cert, key, rejectUnauthorized, ALPNProtocols } = options
       return connectTLS({
@@ -103,13 +173,11 @@ export function connectViaSocks(
       })
     } catch (error) {
       socket.destroy()
-      // SocksClientError contains the full proxy credentials in its options.
-      const { message, code } = error as NodeJS.ErrnoException
-      throw Object.assign(new Error(`SOCKS5: ${message}`), { code: code || socksErrorCodes[message] || 'SOCKS' })
+      throw error
     }
   }
 
-  return new MqttClient(
+  const client = new MqttClient(
     () => {
       if (protocol === 'mqtt' || protocol === 'mqtts') return proxyStream(open)
 
@@ -131,4 +199,11 @@ export function connectViaSocks(
     },
     { ...options, host, hostname: host, port, protocol },
   )
+  // MQTT.js starts its CONNACK timer before CONNECT finishes. Reuse that deadline for the tunnel.
+  client.on('error', (error) => {
+    if (httpTunnelPending && error.message === 'connack timeout') {
+      Object.assign(error, { code: 'ETIMEDOUT', message: 'Proxy CONNECT timed out' })
+    }
+  })
+  return client
 }

@@ -461,11 +461,20 @@
         <el-card v-if="advancedVisible" shadow="never" class="info-body item-card">
           <el-row :gutter="10">
             <el-col :span="22">
-              <el-form-item :label="$t('connections.socksProxy')">
+              <el-form-item :label="$t('connections.proxy')">
                 <el-switch v-model="proxyEnabled" active-color="var(--color-action-green)" inactive-color="#A2A9B0" />
               </el-form-item>
             </el-col>
             <template v-if="record.socksProxy">
+              <el-col :span="22">
+                <el-form-item :label="$t('connections.proxyType')">
+                  <el-select size="mini" :value="record.socksProxy.type || 'socks5'" @change="changeProxyType">
+                    <el-option label="SOCKS5" value="socks5" />
+                    <el-option label="HTTP" value="http" />
+                    <el-option label="HTTPS" value="https" />
+                  </el-select>
+                </el-form-item>
+              </el-col>
               <el-col :span="22">
                 <el-form-item :label="$t('connections.brokerIP')">
                   <el-input
@@ -511,6 +520,9 @@
                     :placeholder="record.socksProxy.encryptedPassword ? '••••••••' : ''"
                   />
                 </el-form-item>
+              </el-col>
+              <el-col v-if="record.socksProxy.type === 'http' && record.socksProxy.username" :span="22">
+                <el-alert type="warning" :closable="false" :title="$t('connections.httpProxyWarning')" />
               </el-col>
             </template>
           </el-row>
@@ -722,7 +734,7 @@ import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import { Getter, Action } from 'vuex-class'
 import { dialog } from '@electron/remote'
 import { ipcRenderer } from 'electron'
-import { validateSocksProxy } from '@/utils/socksProxyConfig'
+import { validateProxy } from '@/utils/proxyConfig'
 import _ from 'lodash'
 import time from '@/utils/time'
 import useServices from '@/database/useServices'
@@ -770,6 +782,13 @@ export default class ConnectionForm extends Vue {
   set proxyEnabled(enabled: boolean) {
     this.proxyPassword = ''
     this.$set(this.record, 'socksProxy', enabled ? { host: '', port: 1080, username: '' } : null)
+  }
+
+  private changeProxyType(type: MqttProxyType) {
+    const proxy = this.record.socksProxy
+    if (!proxy) return
+    this.clearProxyPassword()
+    this.$set(proxy, 'type', type)
   }
 
   private clearProxyPassword() {
@@ -860,7 +879,7 @@ export default class ConnectionForm extends Vue {
 
         const { ssl, certType, cert, key, ca } = this.record
         const proxy = this.record.socksProxy
-        const proxyError = proxy && validateSocksProxy(proxy, this.proxyPassword)
+        const proxyError = proxy && validateProxy(proxy, this.proxyPassword)
         if (proxyError) {
           this.advancedVisible = true
           this.$message.warning(this.$tc(`connections.${proxyError}`))
