@@ -319,14 +319,6 @@ export default {
     hu: 'Proxy típusa',
     ko: '프록시 유형',
   },
-  httpProxyWarning: {
-    zh: 'HTTP 代理会以明文传输代理凭据。建议使用 HTTPS 代理。',
-    en: 'HTTP sends proxy credentials without encryption. Use an HTTPS proxy to protect them.',
-    tr: 'HTTP, vekil sunucu kimlik bilgilerini şifrelemeden gönderir. HTTPS vekil sunucusu kullanın.',
-    ja: 'HTTP ではプロキシの認証情報が暗号化されません。HTTPS プロキシを推奨します。',
-    hu: 'A HTTP titkosítás nélkül küldi el a proxy hitelesítő adatait. Használjon HTTPS-proxyt.',
-    ko: 'HTTP는 프록시 인증 정보를 암호화하지 않고 전송합니다. HTTPS 프록시를 권장합니다.',
-  },
   httpProxyAuthError: {
     zh: '请同时填写代理用户名和密码，或将两项都留空。用户名不能包含冒号。',
     en: 'Enter both proxy username and password, or leave both blank. The username cannot contain a colon.',
