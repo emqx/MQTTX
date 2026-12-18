@@ -20,6 +20,8 @@ In **Advanced**, turn on **Proxy**, select **SOCKS5**, **HTTP**, or **HTTPS**, a
 
 The proxy applies only to this connection and works with MQTT, MQTTS, WS, and WSS. HTTP and HTTPS proxies must allow `CONNECT` to the broker port. If the proxy connection fails, MQTTX does not fall back to a direct connection.
 
+HTTP and SOCKS5 send the proxy username and password without encryption, even when you connect to the broker over MQTTS or WSS. Use an HTTPS proxy to encrypt traffic between MQTTX and the proxy server.
+
 Connection backups exclude proxy passwords. After importing a backup, re-enter the password if the proxy requires authentication.
 
 ## Configure Last Will and Testament
