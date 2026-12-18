@@ -17,6 +17,7 @@ import MessageService from '@/database/services/MessageService'
 import { StreamDataExporter } from '@/main/streamExportData'
 import { Container } from 'typedi'
 import { CollectionBackup } from '@/utils/connectionBackup'
+import ImportData from '@/components/ImportData.vue'
 import YAML from 'js-yaml'
 import Excel from 'xlsx'
 
@@ -145,6 +146,36 @@ describe('Desktop connection backup (native SQLite)', () => {
     expect(events, 'export should complete without an error').to.deep.equal([['saved']])
     return fs.readFileSync(output, 'utf8')
   }
+
+  it('round trips the SOCKS5 endpoint without exporting a password or allowing a backup to inject one', async () => {
+    const proxy = { host: 'proxy.example.org', port: 1080, username: 'proxy-user' }
+    await seed(source, { ...connection('proxied'), socksProxy: { ...proxy, encryptedPassword: 'local-secret' } })
+    const exported = await exportBackup()
+    expect(exported).not.to.contain('local-secret')
+    const backup = JSON.parse(exported)
+    expect(backup[0].socksProxy).to.deep.equal(proxy)
+    expect(await targetService.import(backup)).to.equal('ok')
+    expect((await targetService.get('proxied'))?.socksProxy).to.deep.equal(proxy)
+    backup[0].socksProxy.type = 'unknown'
+    expect(await targetService.import(backup)).not.to.equal('ok')
+    delete backup[0].socksProxy.type
+    backup[0].socksProxy.encryptedPassword = 'injected'
+    expect(await targetService.import(backup)).not.to.equal('ok')
+  })
+
+  it('round trips direct and anonymous SOCKS5 connections through XML', async () => {
+    const proxy = { host: 'proxy.example.org', port: 1080 }
+    await seed(source, connection('direct'))
+    await seed(source, { ...connection('proxied'), socksProxy: { ...proxy, username: '' } })
+    await seed(source, { ...connection('tunnel'), socksProxy: { ...proxy, type: 'https' } })
+    const xml = await exportBackup('XML')
+    const form = new ImportData()
+    const records = await form.$options.methods!.getXMLData.call(form, xml)
+    expect(await targetService.import(records)).to.equal('ok')
+    expect((await targetService.get('direct'))?.socksProxy).to.equal(null)
+    expect((await targetService.get('tunnel'))?.socksProxy).to.deep.equal({ ...proxy, type: 'https' })
+    expect((await targetService.get('proxied'))?.socksProxy).to.deep.equal({ ...proxy, username: '' })
+  })
 
   it('round trips the issue #1255 case: two groups with one connection each', async () => {
     for (const id of ['Group1', 'Group2']) {

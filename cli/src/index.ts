@@ -110,6 +110,7 @@ export class Commander {
         parseProtocol,
         state.getConfig('protocol'),
       )
+      .option('--proxy <URL>', 'proxy URL: socks5://, http:// or https:// with optional username and password')
       .option('--path <PATH>', 'the path of websocket', '/mqtt')
       .option(
         '-wh, --ws-headers <WSHEADERS...>',
@@ -234,6 +235,7 @@ export class Commander {
         parseProtocol,
         state.getConfig('protocol'),
       )
+      .option('--proxy <URL>', 'proxy URL: socks5://, http:// or https:// with optional username and password')
       .option('--path <PATH>', 'the path of websocket', '/mqtt')
       .option(
         '-wh, --ws-headers <WSHEADERS...>',
@@ -388,6 +390,7 @@ export class Commander {
         parseProtocol,
         state.getConfig('protocol'),
       )
+      .option('--proxy <URL>', 'proxy URL: socks5://, http:// or https:// with optional username and password')
       .option('--path <PATH>', 'the path of websocket', '/mqtt')
       .option(
         '-wh, --ws-headers <WSHEADERS...>',
@@ -515,6 +518,7 @@ export class Commander {
         parseProtocol,
         state.getConfig('protocol'),
       )
+      .option('--proxy <URL>', 'proxy URL: socks5://, http:// or https:// with optional username and password')
       .option('--path <PATH>', 'the path of websocket', '/mqtt')
       .option(
         '-wh, --ws-headers <WSHEADERS...>',
@@ -645,6 +649,7 @@ export class Commander {
         parseProtocol,
         state.getConfig('protocol'),
       )
+      .option('--proxy <URL>', 'proxy URL: socks5://, http:// or https:// with optional username and password')
       .option('--path <PATH>', 'the path of websocket', '/mqtt')
       .option(
         '-wh, --ws-headers <WSHEADERS...>',
@@ -768,6 +773,7 @@ export class Commander {
         parseProtocol,
         state.getConfig('protocol'),
       )
+      .option('--proxy <URL>', 'proxy URL: socks5://, http:// or https:// with optional username and password')
       .option('--path <PATH>', 'the path of websocket', '/mqtt')
       .option(
         '-wh, --ws-headers <WSHEADERS...>',
@@ -901,6 +907,7 @@ export class Commander {
         parseProtocol,
         state.getConfig('protocol'),
       )
+      .option('--proxy <URL>', 'proxy URL: socks5://, http:// or https:// with optional username and password')
       .option('--path <PATH>', 'the path of websocket', '/mqtt')
       .option(
         '-wh, --ws-headers <WSHEADERS...>',

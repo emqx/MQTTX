@@ -458,6 +458,67 @@
           </el-card>
         </el-collapse-transition>
 
+        <el-card v-if="advancedVisible" shadow="never" class="info-body item-card">
+          <el-row :gutter="10">
+            <el-col :span="22">
+              <el-form-item :label="$t('connections.proxy')">
+                <el-switch v-model="proxyEnabled" active-color="var(--color-action-green)" inactive-color="#A2A9B0" />
+              </el-form-item>
+            </el-col>
+            <template v-if="record.socksProxy">
+              <el-col :span="22">
+                <el-form-item :label="$t('connections.proxyType')">
+                  <el-select size="mini" :value="record.socksProxy.type || 'socks5'" @change="changeProxyType">
+                    <el-option label="SOCKS5" value="socks5" />
+                    <el-option label="HTTP" value="http" />
+                    <el-option label="HTTPS" value="https" />
+                  </el-select>
+                </el-form-item>
+              </el-col>
+              <el-col :span="22">
+                <el-form-item :label="$t('connections.brokerIP')">
+                  <el-input
+                    size="mini"
+                    v-model.trim="record.socksProxy.host"
+                    placeholder="127.0.0.1"
+                    @input="clearProxyPassword"
+                  />
+                </el-form-item>
+              </el-col>
+              <el-col :span="22">
+                <el-form-item :label="$t('connections.brokerPort')">
+                  <el-input-number
+                    size="mini"
+                    v-model="record.socksProxy.port"
+                    :min="1"
+                    :max="65535"
+                    :precision="0"
+                    controls-position="right"
+                    @change="clearProxyPassword"
+                  />
+                </el-form-item>
+              </el-col>
+              <el-col :span="22">
+                <el-form-item :label="$t('connections.username')">
+                  <el-input size="mini" clearable v-model="record.socksProxy.username" autocomplete="off" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="22">
+                <el-form-item :label="$t('connections.password')">
+                  <el-input
+                    size="mini"
+                    clearable
+                    type="password"
+                    v-model="proxyPassword"
+                    autocomplete="new-password"
+                    :placeholder="record.socksProxy.encryptedPassword ? '••••••••' : ''"
+                  />
+                </el-form-item>
+              </el-col>
+            </template>
+          </el-row>
+        </el-card>
+
         <!-- Enhanced Authentication for MQTT 5.0 -->
         <el-card v-if="record.mqttVersion === '5.0' && advancedVisible" shadow="never" class="info-body item-card">
           <el-row :gutter="10">
@@ -663,6 +724,8 @@
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import { Getter, Action } from 'vuex-class'
 import { dialog } from '@electron/remote'
+import { ipcRenderer } from 'electron'
+import { validateProxy } from '../../../cli/src/shared/proxyConfig'
 import _ from 'lodash'
 import time from '@/utils/time'
 import useServices from '@/database/useServices'
@@ -701,6 +764,28 @@ export default class ConnectionForm extends Vue {
   private suggestConnections: ConnectionModel[] | [] = []
   private collectionOptions: { id: string; label: string }[] = []
   private oldName = ''
+  private proxyPassword = ''
+
+  get proxyEnabled(): boolean {
+    return !!this.record.socksProxy
+  }
+
+  set proxyEnabled(enabled: boolean) {
+    this.proxyPassword = ''
+    this.$set(this.record, 'socksProxy', enabled ? { host: '', port: 1080, username: '' } : null)
+  }
+
+  private changeProxyType(type: MqttProxyType) {
+    const proxy = this.record.socksProxy
+    if (!proxy) return
+    this.clearProxyPassword()
+    this.$set(proxy, 'type', type)
+  }
+
+  private clearProxyPassword() {
+    this.proxyPassword = ''
+    if (this.record.socksProxy) this.$delete(this.record.socksProxy, 'encryptedPassword')
+  }
 
   private defaultRecord: ConnectionModel = getDefaultRecord()
 
@@ -784,6 +869,14 @@ export default class ConnectionForm extends Vue {
         }
 
         const { ssl, certType, cert, key, ca } = this.record
+        const proxy = this.record.socksProxy
+        const proxyError = proxy && validateProxy(proxy, this.proxyPassword)
+        if (proxyError) {
+          this.advancedVisible = true
+          this.$message.warning(this.$tc(`connections.${proxyError}`))
+          resolve(false)
+          return
+        }
         // SSL File validation
         if (ssl && certType === 'self') {
           if (!cert && !key && !ca) {
@@ -801,6 +894,15 @@ export default class ConnectionForm extends Vue {
     const { connectionService } = useServices()
     const data = { ...this.record, parentId: this.record.parentId || null }
     let res: ConnectionModel | undefined = undefined
+    if (data.socksProxy && this.proxyPassword) {
+      data.socksProxy = { ...data.socksProxy }
+      const encryptedPassword = await ipcRenderer.invoke('proxy:encrypt', this.proxyPassword)
+      if (!encryptedPassword) {
+        this.$message.error(this.$tc('cloud.errors.STORAGE_UNAVAILABLE'))
+        return null
+      }
+      data.socksProxy.encryptedPassword = encryptedPassword
+    }
     data.properties = emptyToNull(data.properties)
 
     if (this.oper === 'create') {
@@ -831,6 +933,7 @@ export default class ConnectionForm extends Vue {
     }
 
     const res = await this.saveData()
+    if (res === null) return
     // Save failed
     if (!(res && res.id)) {
       const msgError = this.oper === 'create' ? this.$tc('common.createfailed') : this.$tc('common.editfailed')
@@ -1010,6 +1113,7 @@ export default class ConnectionForm extends Vue {
     if (clientId) {
       const query: Partial<ConnectionModel> | undefined = await connectionService.getHistoryByClientID(clientId)
       if (query) {
+        this.proxyPassword = ''
         query.clientId = getClientId()
         this.record = { ...this.record, ...query }
       }
@@ -1017,6 +1121,7 @@ export default class ConnectionForm extends Vue {
   }
 
   private async initRecord() {
+    this.proxyPassword = ''
     const { id } = this.$route.params
     if (this.oper === 'create') {
       this.record = _.cloneDeep(this.defaultRecord)

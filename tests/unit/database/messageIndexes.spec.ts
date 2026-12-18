@@ -121,7 +121,12 @@ describe('Message indexes (SQLite)', () => {
   })
 
   it('upgrades an existing database without changing messages and runs the index migration only once', async () => {
-    await database.undoLastMigration()
+    // Roll back through the index migration even when later migrations have been added.
+    const migrations = await database.query('SELECT name FROM migrations ORDER BY id DESC')
+    for (const { name } of migrations) {
+      await database.undoLastMigration()
+      if (name === 'messageIndexes1796515200000') break
+    }
     const before = await repository.find({ order: { id: 'ASC' } })
     expect(before).to.have.length(12)
     expect(
@@ -129,7 +134,7 @@ describe('Message indexes (SQLite)', () => {
     ).not.to.include.members(indexNames)
 
     const applied = await database.runMigrations()
-    expect(applied.map((migration) => migration.name)).to.deep.equal(['messageIndexes1796515200000'])
+    expect(applied[0].name).to.equal('messageIndexes1796515200000')
     expect(await repository.find({ order: { id: 'ASC' } })).to.deep.equal(before)
     expect(
       (await database.query(`PRAGMA index_list('MessageEntity')`)).map((index: any) => index.name),

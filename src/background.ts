@@ -1,6 +1,6 @@
 import 'reflect-metadata' // Required by TypoORM.
 ;('use strict')
-import { app, protocol, BrowserWindow, ipcMain, shell, Menu } from 'electron'
+import { app, protocol, BrowserWindow, ipcMain, shell, Menu, safeStorage } from 'electron'
 import { createProtocol } from 'vue-cli-plugin-electron-builder/lib'
 import { quitAndRenameLogger } from './utils/logger'
 import { defaultWindowSize, restoreWindowState, saveWindowState } from './utils/windowStateManager'
@@ -21,7 +21,7 @@ import version from '@/version'
 import { initialize } from '@electron/remote/main'
 import { initMCPHandlers, cleanupMCPConnections } from './main/ai/mcp/MCPManager'
 import { getEnableHardwareAccelerationSetting } from '@/utils/settings'
-import { decryptAPIKey, encryptAPIKey, migrateAPIKey } from '@/utils/apiKey'
+import { canUseSafeStorage, decryptAPIKey, encryptAPIKey, migrateAPIKey } from '@/utils/apiKey'
 import { initializeCloud } from './main/cloud'
 import './main/pathReady'
 
@@ -173,6 +173,11 @@ function handleIpcMessages() {
   })
   ipcMain.handle('apiKey:encrypt', (_, plain: string) => encryptAPIKey(plain))
   ipcMain.handle('apiKey:decrypt', (_, stored: string) => decryptAPIKey(stored))
+  ipcMain.handle('proxy:encrypt', (_, password: string) => {
+    if (!canUseSafeStorage()) return null
+    return safeStorage.encryptString(password).toString('base64')
+  })
+  ipcMain.handle('proxy:decrypt', (_, encrypted: string) => safeStorage.decryptString(Buffer.from(encrypted, 'base64')))
   // Initialize MCP handlers
   initMCPHandlers()
 }

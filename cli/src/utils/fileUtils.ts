@@ -27,8 +27,21 @@ const isYaml = (filePath: string): boolean => {
 
 const getYaml = (): typeof YAML => require('js-yaml')
 
-const parseYamlOrJson = (data: string, isYaml: boolean): Options => {
-  return isYaml ? (getYaml().load(data) as Options) : JSON.parse(data)
+const readOptionsFile = (filePath: string): Options => {
+  const data = readFile(filePath).toString()
+  const yaml = isYaml(filePath)
+  try {
+    return yaml ? (getYaml().load(data) as Options) : JSON.parse(data)
+  } catch (error) {
+    // Parser messages can quote source lines containing credentials.
+    if (yaml && error instanceof getYaml().YAMLException) {
+      const { mark } = error
+      const location = mark ? ` at line ${mark.line + 1}, column ${mark.column + 1}` : ''
+      throw new Error(`Invalid YAML in ${filePath}${location}`)
+    }
+    if (!yaml && error instanceof SyntaxError) throw new Error(`Invalid JSON in ${filePath}`)
+    throw error
+  }
 }
 
 const stringifyToYamlOrJson = (data: Options, isYaml: boolean): string => {
@@ -138,7 +151,7 @@ export {
   getPathExtname,
   fileExists,
   isYaml,
-  parseYamlOrJson,
+  readOptionsFile,
   stringifyToYamlOrJson,
   readFile,
   writeFile,

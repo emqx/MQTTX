@@ -1,4 +1,6 @@
 import mqtt, { MqttClient, IClientOptions } from 'mqtt'
+import { ipcRenderer } from 'electron'
+import { connectViaProxy } from '../../cli/src/shared/mqttProxy'
 import Store from '@/store'
 import { getClientId } from '@/utils/idGenerator'
 import time from '@/utils/time'
@@ -130,32 +132,34 @@ export const getUrl = (record: ConnectionModel): string => {
   return url
 }
 
-export const createClient = (
+export const createClient = async (
   record: ConnectionModel,
 ): Promise<{ curConnectClient: MqttClient; connectUrl: string; scramAuth?: ScramAuth }> => {
-  return new Promise((resolve, reject) => {
-    const options: IClientOptions = getClientOptions(record)
-    const url = getUrl(record)
-    const { password, username, protocolVersion } = options
-    if (password && (username === undefined || username === '') && protocolVersion !== 5) {
-      return reject(new Error('MQTT 3.1.1 requires a Username if a Password is set'))
-    }
+  const options: IClientOptions = getClientOptions(record)
+  const url = getUrl(record)
+  const { password, username, protocolVersion } = options
+  if (password && (username === undefined || username === '') && protocolVersion !== 5) {
+    throw new Error('MQTT 3.1.1 requires a Username if a Password is set')
+  }
 
-    // MQTT 5.0 Enhanced Authentication configuration
-    let scramAuth: ScramAuth | undefined
-    if (protocolVersion === 5 && record.properties?.authenticationMethod && record.username && record.password) {
-      scramAuth = setupScramAuth(record, options)
-    }
+  // MQTT 5.0 Enhanced Authentication configuration
+  let scramAuth: ScramAuth | undefined
+  if (protocolVersion === 5 && record.properties?.authenticationMethod && record.username && record.password) {
+    scramAuth = setupScramAuth(record, options)
+  }
 
-    const curConnectClient: MqttClient = mqtt.connect(url, options)
+  const proxy = record.socksProxy
+  const proxyPassword = proxy?.encryptedPassword
+    ? await ipcRenderer.invoke('proxy:decrypt', proxy.encryptedPassword)
+    : ''
+  const curConnectClient = proxy ? connectViaProxy(url, options, proxy, proxyPassword) : mqtt.connect(url, options)
 
-    // MQTT 5.0 Enhanced Authentication handler setup
-    if (scramAuth && record.properties?.authenticationMethod) {
-      setupAuthHandler(curConnectClient, scramAuth, record.properties.authenticationMethod)
-    }
+  // MQTT 5.0 Enhanced Authentication handler setup
+  if (scramAuth && record.properties?.authenticationMethod) {
+    setupAuthHandler(curConnectClient, scramAuth, record.properties.authenticationMethod)
+  }
 
-    return resolve({ curConnectClient, connectUrl: url, scramAuth })
-  })
+  return { curConnectClient, connectUrl: url, scramAuth }
 }
 
 // Prevent old data from missing protocol field

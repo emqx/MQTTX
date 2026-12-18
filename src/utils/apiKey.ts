@@ -10,7 +10,7 @@ const SAFE_PREFIX = 'safe:'
 const LEGACY_PREFIX = 'U2FsdGVkX1'
 
 // Linux safeStorage falls back to `basic_text` (a hardcoded password) when no real keyring is available
-const canUseSafeStorage = (): boolean =>
+export const canUseSafeStorage = (): boolean =>
   safeStorage.isEncryptionAvailable() &&
   (process.platform !== 'linux' || !['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend()))
 

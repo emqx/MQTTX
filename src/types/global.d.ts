@@ -276,7 +276,11 @@ declare global {
     properties?: WillPropertiesModel
   }
 
+  type MqttProxyType = import('../../cli/src/shared/proxyConfig').MqttProxyType
+  type MqttProxyConfig = import('../../cli/src/shared/proxyConfig').MqttProxyConfig
+
   interface ConnectionModel extends SSLPath {
+    socksProxy?: MqttProxyConfig | null
     readonly id?: string
     clientId: string
     name: string

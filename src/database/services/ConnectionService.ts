@@ -381,16 +381,18 @@ export default class ConnectionService {
     if (query === undefined) {
       return undefined
     }
+    const { socksProxy, ...history } = query
     return {
-      ...query,
+      ...history,
+      socksProxy,
       id: undefined,
       messages: [],
       subscriptions: [],
       isCollection: false,
       will: {
-        ...query,
+        ...history,
         properties: {
-          ...query,
+          ...history,
         },
       },
     } as ConnectionModel
@@ -422,6 +424,10 @@ export default class ConnectionService {
 
     return res.map((entity) => {
       const model = ConnectionService.entityToModel(entity)
+      if (model.socksProxy) {
+        const { type, host, port, username } = model.socksProxy
+        model.socksProxy = { type, host, port, username }
+      }
       // Initialize empty messages array - will be populated by streaming
       model.messages = []
       return model
@@ -523,16 +529,18 @@ export default class ConnectionService {
       return
     }
     return query.map((data: HistoryConnectionEntity) => {
-      data.id = undefined
+      const { socksProxy, ...history } = data
       return {
-        ...data,
+        ...history,
+        id: undefined,
+        socksProxy,
         messages: [],
         subscriptions: [],
         isCollection: false,
         will: {
-          ...data,
+          ...history,
           properties: {
-            ...data,
+            ...history,
           },
         },
         createAt: data?.createAt ?? time.getNowDate(),
