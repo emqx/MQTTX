@@ -20,6 +20,8 @@
 
 代理仅对当前连接生效，支持 MQTT、MQTTS、WS 和 WSS。使用 HTTP 或 HTTPS 代理时，代理服务器必须允许通过 `CONNECT` 访问 Broker 端口。代理连接失败时，MQTTX 不会自动改为直连。
 
+即使使用 MQTTS 或 WSS 连接 Broker，HTTP 和 SOCKS5 代理也会以明文传输代理用户名和密码。如需加密 MQTTX 与代理服务器之间的通信，请使用 HTTPS 代理。
+
 连接备份不包含代理密码。导入备份后，如果代理需要认证，请重新填写密码。
 
 ## 遗嘱消息

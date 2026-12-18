@@ -500,13 +500,7 @@
               </el-col>
               <el-col :span="22">
                 <el-form-item :label="$t('connections.username')">
-                  <el-input
-                    size="mini"
-                    clearable
-                    v-model="record.socksProxy.username"
-                    autocomplete="off"
-                    @input="clearProxyPassword"
-                  />
+                  <el-input size="mini" clearable v-model="record.socksProxy.username" autocomplete="off" />
                 </el-form-item>
               </el-col>
               <el-col :span="22">
@@ -520,9 +514,6 @@
                     :placeholder="record.socksProxy.encryptedPassword ? '••••••••' : ''"
                   />
                 </el-form-item>
-              </el-col>
-              <el-col v-if="record.socksProxy.type === 'http' && record.socksProxy.username" :span="22">
-                <el-alert type="warning" :closable="false" :title="$t('connections.httpProxyWarning')" />
               </el-col>
             </template>
           </el-row>
