@@ -115,3 +115,24 @@ test('bench conn counts a reconnected client once', async (t) => {
   assert.equal(connects.length, 3)
   assert.equal(connects[2].clientId, interrupted)
 })
+
+for (const command of ['conn', 'pub', 'sub']) {
+  test('bench ' + command + ' reports partial progress on SIGINT during startup', async (t) => {
+    const { args, packets } = await broker(t, 5, (p, peer) => {
+      // Hold the second CONNACK so interrupt handling is independent of timer resolution.
+      if (p.cmd === 'connect' && peer.connection === 1) peer.accept()
+      if (p.cmd === 'subscribe') peer.send({ cmd: 'suback', messageId: p.messageId, granted: [0] })
+    })
+    const topic = command === 'conn' ? [] : ['-t', 'shared/interrupt']
+    const cli = run(t, ['bench', command, ...args, ...topic, '-c', '2', '-i', '0'])
+    await cli.waitFor(
+      (out) => packets.filter((p) => p.cmd === 'connect').length === 2 && out.includes('[1/2] - Connected'),
+    )
+    cli.signal()
+    assert.equal((await cli.exit()).code, 130, cli.output())
+    const summary =
+      command === 'conn' ? 'Connected total: 1/2' : command === 'pub' ? 'Published total: 0' : 'Received total: 0'
+    assert.equal(cli.output().split(summary).length, 2, cli.output())
+    assert.equal(packets.filter((p) => p.cmd === 'publish').length, 0)
+  })
+}

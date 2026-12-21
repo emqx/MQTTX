@@ -66,6 +66,9 @@ subscription identifier and `-Wt` and `-Wm` for the will topic and message.
   once as successful, failed or unknown. Failed or uncertain operations cause
   a nonzero exit at the limit. The target interval is in milliseconds. Actual
   rates depend on the broker, timer resolution and in-flight capacity.
+- Ctrl+C during a benchmark prints the current totals and exits with status
+  130, including while clients are connecting. Elapsed time starts when the
+  benchmark is ready.
 
 ## Client and SDK responsibilities
 
