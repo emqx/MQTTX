@@ -1,11 +1,13 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
+import { EventEmitter } from 'events'
 import Vue from 'vue'
 import { shallowMount } from '@vue/test-utils'
 import MessageList from '@/components/MessageList.vue'
 import ConnectionsDetail from '@/views/connections/ConnectionsDetail.vue'
 import { Container } from 'typedi'
 import { MAX_MESSAGES_COUNT } from '@/utils/constant'
+import { tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
 
 const message = (id: string, topic = 'demo/a'): MessageModel => ({
   id,
@@ -208,47 +210,135 @@ describe('message batches and pagination', () => {
     expect(Object.isFrozen(ignored)).to.equal(false)
   })
 
-  for (const singleBatch of [true, false]) {
-    const delivery = singleBatch ? 'one oversized batch' : 'two batches'
-    it(`pages back and forward after receiving ${delivery} with a shared timestamp`, async () => {
-      const stored = Array.from({ length: MAX_MESSAGES_COUNT + 5 }, (_, i) => ({
-        ...message(`live-${100 + i}`),
-        createAt: '2026-01-01T00:00:00.000Z',
-      }))
-      // The five rows outside the window all fit in one page in either direction.
-      const loadMore = async (_: string, _at: string, mode: string, { cursorId }: { cursorId: string }) => {
-        const list = stored.filter(({ id }) => (mode === 'before' ? id! < cursorId : id! > cursorId))
-        return { list, moreMsg: false }
-      }
-      const originalGet = Container.get
-      ;(Container as any).get = () => ({ get: async () => ({ list: [], total: 0 }), loadMore })
+  describe('paging live messages with a shared timestamp', () => {
+    const incoming = Array.from({ length: MAX_MESSAGES_COUNT + 5 }, (_, i) => ({
+      ...message(`live-${100 + i}`),
+      createAt: '2026-01-01T00:00:00.000Z',
+      qos: 1 as const,
+    }))
+    const latest = incoming.slice(-MAX_MESSAGES_COUNT)
+    const originalGet = Container.get
+    let client: EventEmitter
+    let stored: MessageModel[]
+    let commit: PromiseWithResolvers<void>
+
+    beforeEach(() => {
+      client = new EventEmitter()
+      stored = []
+      commit = Promise.withResolvers<void>()
+      ;(Container as any).get = () => ({
+        get: async () => ({ list: stored.slice(), total: stored.length }),
+        pushMsgsToConnection: async (batch: MessageModel[]) => {
+          await commit.promise
+          stored.push(...batch)
+        },
+        // All rows outside the window fit in one page in either direction.
+        loadMore: async (_: string, _at: string, mode: 'before' | 'after', { cursorId }: { cursorId: string }) => ({
+          list: stored.filter(({ id }) => (mode === 'before' ? id! < cursorId : id! > cursorId)),
+          moreMsg: false,
+        }),
+      })
+    })
+
+    afterEach(() => {
+      commit.resolve()
+      tearDownMessagePipeline(client as any)
+      Container.get = originalGet
+    })
+
+    const openConnection = async () => {
+      const list = { $el: { scrollTop: 0 } }
       const context = {
         ...options.methods,
+        client,
         messageQueryVersion: 0,
         curConnectionId: 'a',
         msgType: 'all',
         activeTopic: '',
         searchParams: { topic: '', payload: '' },
-        getMsgListRef: () => ({}),
+        getMsgListRef: () => list,
         scrollToMessage: () => {},
+        scrollToBottom: () => {},
+        isScrollBottom: () => true,
+        $log: { info: () => {} },
+        printMessageLog: () => {},
+        processReceivedMessage: (_: string, msg: MessageModel) => msg,
       }
-      const visibleIds = () => context.recordMsgs.list.map((m: MessageModel) => m.id)
-      const latest = stored.slice(-MAX_MESSAGES_COUNT).map((m) => m.id)
-      try {
-        await context.getMessages()
-        const arrived = stored.slice().reverse()
+      await context.getMessages()
+      return context
+    }
+
+    for (const singleBatch of [true, false]) {
+      const delivery = singleBatch ? 'one oversized batch' : 'two batches'
+      it(`pages back and forward after receiving ${delivery}`, async () => {
+        const context = await openConnection()
+        stored.push(...incoming)
+        const arrived = incoming.slice().reverse()
         const batches = singleBatch ? [arrived] : [arrived.slice(0, 20), arrived.slice(20)]
         for (const batch of batches) context.batchUpdateMsgs(batch)
-        expect(visibleIds()).to.deep.equal(latest)
+        expect(context.recordMsgs.list).to.deep.equal(latest)
         await context.loadMoreMessages('before')
-        expect(visibleIds()).to.deep.equal(stored.slice(0, MAX_MESSAGES_COUNT).map((m) => m.id))
+        expect(context.recordMsgs.list).to.deep.equal(incoming.slice(0, MAX_MESSAGES_COUNT))
         await context.loadMoreMessages('after')
-        expect(visibleIds()).to.deep.equal(latest)
-      } finally {
-        Container.get = originalGet
-      }
+        expect(context.recordMsgs.list).to.deep.equal(latest)
+      })
+    }
+
+    const receiveBeforeCommit = async () => {
+      const context = await openConnection()
+      context.onMessageArrived(client, 'a')
+      for (const msg of incoming) client.emit('message', msg.topic, msg, { qos: msg.qos })
+      expect(context.recordMsgs.list).to.deep.equal(latest)
+      return context
+    }
+
+    for (const hasHistory of [false, true]) {
+      it(`waits for buffered rows before paging into ${hasHistory ? 'existing' : 'empty'} history`, async () => {
+        if (hasHistory) stored.push(message('live-098'), message('live-099'))
+        const all = [...stored, ...incoming]
+        const context = await receiveBeforeCommit()
+        const page = context.loadMoreMessages('before')
+        commit.resolve()
+        await page
+        expect(context.recordMsgs.list).to.deep.equal(all.slice(0, MAX_MESSAGES_COUNT))
+        await context.loadMoreMessages('after')
+        expect(context.recordMsgs.list).to.deep.equal(latest)
+      })
+    }
+
+    it('waits for the write started when rebinding the same client', async () => {
+      const context = await receiveBeforeCommit()
+      context.onMessageArrived(client, 'a')
+      const page = context.loadMoreMessages('before')
+      commit.resolve()
+      await page
+      expect(stored).to.deep.equal(incoming)
+      expect(context.recordMsgs.list).to.deep.equal(incoming.slice(0, MAX_MESSAGES_COUNT))
     })
-  }
+
+    it('leaves the window in place if the user scrolls away and allows a later retry', async () => {
+      const context = await receiveBeforeCommit()
+      const page = context.loadMoreMessages('before')
+      const box = context.getMsgListRef().$el
+      box.scrollTop = 400
+      commit.resolve()
+      await page
+      expect(context.recordMsgs.list).to.deep.equal(latest)
+      box.scrollTop = 0
+      await context.loadMoreMessages('before')
+      expect(context.recordMsgs.list).to.deep.equal(incoming.slice(0, MAX_MESSAGES_COUNT))
+    })
+
+    it('discards a pending scroll when the topic filter changes', async () => {
+      const context = await receiveBeforeCommit()
+      const page = context.loadMoreMessages('before')
+      context.activeTopic = 'other/#'
+      await context.getMessages()
+      commit.resolve()
+      await page
+      expect(context.recordMsgs.list).to.deep.equal([])
+    })
+  })
 
   it('keeps retained references when loading older and newer pages', () => {
     for (const mode of ['before', 'after']) {
