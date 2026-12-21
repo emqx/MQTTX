@@ -24,7 +24,7 @@ const mountComposer = (queued: OutgoingMessage) => {
 }
 
 describe('Agent composer queue', () => {
-  it('edits a queued message with its text, skill, connections and files intact', async () => {
+  it('restores queued text, skills, connections and ordinary files without credential attachments', async () => {
     const file = new Blob(['test'])
     const queued: OutgoingMessage = {
       content: 'check my payload',
@@ -32,20 +32,20 @@ describe('Agent composer queue', () => {
       connections: [{ id: 'local', name: 'Local' }],
       attachments: [
         { kind: 'text', name: 'sample.txt', size: file.size, file },
-        { kind: 'certificate', name: 'ca.pem', size: 42, path: '/example/ca.pem' },
+        { kind: 'certificate', name: 'ca.pem', size: 42 },
       ],
     }
     const { wrapper, composer, edit } = mountComposer(queued)
     await edit()
     await wrapper.vm.$nextTick()
     expect(wrapper.emitted('remove-queued')).to.deep.equal([[0]])
-    expect(wrapper.findAll('.attachment')).to.have.length(2)
+    expect(wrapper.findAll('.attachment')).to.have.length(1)
     const draft = composer.snapshotDraft()!
     expect(draft.content).to.equal(queued.content)
     expect(draft.skill).to.deep.equal(queued.skill)
     expect(draft.connections).to.deep.equal(queued.connections)
     expect(draft.attachments[0].file).to.equal(file)
-    expect(draft.attachments[1].path).to.equal('/example/ca.pem')
+    expect(draft.attachments).to.have.length(1)
     wrapper.destroy()
   })
 

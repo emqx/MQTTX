@@ -5,6 +5,15 @@
     :connection-names="connectionNames"
     @view="$emit('view', $event)"
   />
+  <div v-else-if="block.kind === 'credentials'" class="credential-status">
+    <span class="st" :class="block.state" aria-hidden="true">
+      <i v-if="block.state === 'done'" class="el-icon-check"></i>
+      <i v-else-if="block.state === 'denied'" class="el-icon-circle-close"></i>
+      <i v-else-if="block.state === 'running'" class="el-icon-loading"></i>
+      <i v-else class="el-icon-close"></i>
+    </span>
+    {{ $t('agent.credentialCard.' + block.state) }}
+  </div>
   <agent-approval-card
     v-else-if="block.kind === 'approval'"
     :part="block.part"
@@ -42,7 +51,9 @@ import AgentThinking from './AgentThinking.vue'
 import AgentFileCard from './AgentFileCard.vue'
 import MessageRender from './MessageRender.vue'
 
-@Component({ components: { AgentStepGroup, AgentApprovalCard, AgentThinking, AgentFileCard, MessageRender } })
+@Component({
+  components: { AgentStepGroup, AgentApprovalCard, AgentThinking, AgentFileCard, MessageRender },
+})
 export default class BlockRender extends Vue {
   @Prop({ required: true }) readonly block!: any
   @Prop({ default: () => ({}) }) readonly connectionNames!: Record<string, string>

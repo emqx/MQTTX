@@ -252,13 +252,11 @@
               :alt="attachment.name"
             />
             <span v-else class="attachment-ico">
-              <i :class="attachmentIcon(attachment.kind)"></i>
+              <i class="el-icon-document"></i>
             </span>
             <span class="attachment-text">
               <span class="attachment-name" :title="attachment.name">{{ attachment.name }}</span>
-              <span class="attachment-meta"
-                >{{ attachmentKindLabel(attachment.kind) }} · {{ formatSize(attachment.size) }}</span
-              >
+              <span class="attachment-meta">{{ attachmentMeta(attachment) }}</span>
             </span>
             <button
               class="attachment-remove"
@@ -388,12 +386,13 @@ import {
 import { formatBytes } from '@/utils/formatter'
 import { formatTokens } from '@/utils/ai/agent/contextBudget'
 import {
-  ATTACHMENT_HEAD_BYTES,
+  MAX_TEXT_BYTES,
   AttachmentLimitError,
   OutgoingMessage,
   PendingAttachment,
   attachmentLimitError,
   classifyAttachment,
+  containsPem,
   imageMediaType,
 } from '@/utils/ai/agent/attachments'
 import type { AgentAttachmentKind, AgentContextUsage } from '@/types/agent'
@@ -418,32 +417,15 @@ import {
 } from '@/utils/ai/agent/mentions'
 
 interface ComposerAttachment extends PendingAttachment {
+  kind: 'image' | 'text'
   id: string
   previewUrl?: string
-}
-
-const KIND_KEYS: Record<AgentAttachmentKind, string> = {
-  image: 'agent.attachments.kindImage',
-  certificate: 'agent.attachments.kindCertificate',
-  'private-key': 'agent.attachments.kindPrivateKey',
-  bundle: 'agent.attachments.kindBundle',
-  text: 'agent.attachments.kindText',
 }
 
 const LIMIT_KEYS: Record<AttachmentLimitError, string> = {
   'too-many-attachments': 'agent.attachments.tooManyAttachments',
   'too-many-images': 'agent.attachments.tooManyImages',
   'too-large': 'agent.attachments.tooLarge',
-}
-
-/** Electron 39 File objects have no .path; this is the supported way to get it */
-const getFilePath = (file: File): string => {
-  try {
-    const { webUtils } = require('electron')
-    return webUtils?.getPathForFile(file) || ''
-  } catch {
-    return ''
-  }
 }
 
 @Component({ components: { AiProviderIcon, AgentContextMeter } })
@@ -800,13 +782,12 @@ export default class AgentComposer extends Vue {
     if (!this.message && !this.hasDraft) return null
     return {
       content: this.message,
-      attachments: this.attachments.map(({ kind, name, size, mediaType, file, path }) => ({
+      attachments: this.attachments.map(({ kind, name, size, mediaType, file }) => ({
         kind,
         name,
         size,
         mediaType,
         file,
-        path,
       })),
       skill: this.selectedSkill ? { ...this.selectedSkill } : undefined,
       connections: this.selectedConnections.map((connection) => ({ ...connection })),
@@ -815,7 +796,7 @@ export default class AgentComposer extends Vue {
 
   public restoreDraft(draft: OutgoingMessage | null): void {
     this.clearAttachments()
-    this.attachments = (draft?.attachments ?? []).map((attachment) => this.toComposerAttachment(attachment))
+    for (const attachment of draft?.attachments ?? []) this.appendAttachment(attachment)
     this.selectedSkill = draft?.skill ? { ...draft.skill } : null
     this.selectedConnections = (draft?.connections ?? []).map((connection) => ({ ...connection }))
     this.message = draft?.content ?? ''
@@ -836,6 +817,10 @@ export default class AgentComposer extends Vue {
     const outgoing = this.snapshotDraft()
     if (!outgoing) return null
     outgoing.content = outgoing.content.replace(/\s+/g, ' ').trim()
+    if (containsPem(outgoing.content)) {
+      this.warn('agent.attachments.needsFile')
+      return null
+    }
     this.restoreDraft(null)
     return outgoing
   }
@@ -872,10 +857,11 @@ export default class AgentComposer extends Vue {
     this.focus()
   }
 
-  private toComposerAttachment(attachment: PendingAttachment): ComposerAttachment {
-    const draft: ComposerAttachment = { ...attachment, id: `a${this.nextAttachmentId++}` }
-    if (attachment.kind === 'image' && attachment.file) draft.previewUrl = URL.createObjectURL(attachment.file)
-    return draft
+  private appendAttachment({ kind, name, size, mediaType, file }: PendingAttachment) {
+    if (kind !== 'image' && kind !== 'text') return
+    const draft: ComposerAttachment = { kind, name, size, mediaType, file, id: `a${this.nextAttachmentId++}` }
+    if (kind === 'image' && file) draft.previewUrl = URL.createObjectURL(file)
+    this.attachments.push(draft)
   }
 
   private pickFollowUp(item: FollowUpSuggestion) {
@@ -896,7 +882,8 @@ export default class AgentComposer extends Vue {
     const draftAttachments = this.attachments
     let kind: AgentAttachmentKind | null
     try {
-      const head = Buffer.from(await file.slice(0, ATTACHMENT_HEAD_BYTES).arrayBuffer())
+      // A PEM block may follow a preamble anywhere in an otherwise valid text attachment.
+      const head = Buffer.from(await file.slice(0, MAX_TEXT_BYTES).arrayBuffer())
       kind = classifyAttachment(file.name, head)
     } catch {
       kind = null
@@ -909,6 +896,10 @@ export default class AgentComposer extends Vue {
     }
     if (kind === 'bundle') {
       this.warn('agent.attachments.bundle')
+      return
+    }
+    if (kind === 'certificate' || kind === 'private-key') {
+      this.warn('agent.attachments.needsFile')
       return
     }
     if (kind === 'image' && !supportsImages(this.model)) {
@@ -928,15 +919,7 @@ export default class AgentComposer extends Vue {
       file,
     }
     if (kind === 'image') attachment.mediaType = imageMediaType(file.name)
-    if (kind === 'certificate' || kind === 'private-key') {
-      const path = getFilePath(file)
-      if (!path) {
-        this.warn('agent.attachments.needsFile')
-        return
-      }
-      attachment.path = path
-    }
-    this.attachments.push(this.toComposerAttachment(attachment))
+    this.appendAttachment(attachment)
   }
 
   private removeAttachment(id: string) {
@@ -971,19 +954,9 @@ export default class AgentComposer extends Vue {
     this.addFiles(files)
   }
 
-  private attachmentKindLabel(kind: AgentAttachmentKind): string {
-    return this.$t(KIND_KEYS[kind]) as string
-  }
-
-  /** Files, certificates and keys each get a matching icon from the app's icon fonts */
-  private attachmentIcon(kind: AgentAttachmentKind): string {
-    if (kind === 'certificate') return 'el-icon-lock'
-    if (kind === 'private-key') return 'el-icon-key'
-    return 'el-icon-document'
-  }
-
-  private formatSize(size: number): string {
-    return formatBytes(size)
+  private attachmentMeta({ kind, size }: ComposerAttachment): string {
+    const label = kind === 'image' ? 'agent.attachments.kindImage' : 'agent.attachments.kindText'
+    return `${this.$t(label)} · ${formatBytes(size)}`
   }
 
   private warn(key: string) {

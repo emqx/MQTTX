@@ -75,6 +75,7 @@ export default class AgentApprovalCard extends Vue {
   @Prop({ default: 1 }) readonly pendingCount!: number
 
   mounted() {
+    if (document.activeElement?.closest('.credential-prompt')) return
     ;(this.$refs.card as HTMLElement)?.focus()
   }
 

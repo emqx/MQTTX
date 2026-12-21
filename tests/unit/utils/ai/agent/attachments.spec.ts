@@ -58,6 +58,10 @@ describe('agent attachments', () => {
       }
     })
 
+    it('recognizes PEM files even with an image extension', () => {
+      expect(classifyAttachment('photo.png', text('-----BEGIN PRIVATE KEY-----'))).to.equal('private-key')
+    })
+
     it('should classify text files', () => {
       for (const name of ['data.json', 'run.log', 'rows.csv', 'schema.proto', 'config.yaml', 'main.js', 'README']) {
         expect(classifyAttachment(name, text('hello world')), name).to.equal('text')
@@ -126,18 +130,25 @@ describe('agent attachments', () => {
       fs.rmSync(root, { recursive: true, force: true })
     })
 
-    it('should write images, read text and keep credential paths', async () => {
+    it('writes images and text without keeping credentials or their metadata', async () => {
       const parts = await materializeAttachments(
         [
           { kind: 'image', name: 'shot.png', size: 4, mediaType: 'image/png', file: fakeFile('data') },
           { kind: 'text', name: 'notes.txt', size: 5, file: fakeFile('hello') },
-          { kind: 'certificate', name: 'ca.crt', size: 10, path: path.join(os.tmpdir(), 'ca.crt') },
+          { kind: 'certificate', name: 'ca.crt', size: 10 },
+          { kind: 'private-key', name: 'client.key', size: 10 },
+          {
+            kind: 'text',
+            name: 'tls.txt',
+            size: 5000,
+            file: fakeFile(' '.repeat(4400) + '-----BEGIN PRIVATE KEY-----'),
+          },
         ],
         conversationId,
         root,
       )
 
-      expect(parts).to.have.length(3)
+      expect(parts).to.have.length(2)
       expect(parts[0].kind).to.equal('image')
       expect(parts[0].relativePath).to.match(/^11111111-2222-3333-4444-555555555555\/attachments\/[a-z0-9]+\.png$/)
       expect(parts[0].relativePath).to.not.contain('\\')
@@ -146,10 +157,6 @@ describe('agent attachments', () => {
       expect(fs.readFileSync(filePath as string).toString()).to.equal('data')
 
       expect(parts[1]).to.include({ kind: 'text', text: 'hello', truncated: false })
-
-      expect(parts[2]).to.include({ kind: 'certificate', path: path.join(os.tmpdir(), 'ca.crt') })
-      expect(parts[2].text).to.equal(undefined)
-      expect(parts[2].relativePath).to.equal(undefined)
     })
 
     it('should truncate a long text file', async () => {
