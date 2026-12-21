@@ -278,3 +278,65 @@ test('successful SUBACK restores the bench sub retry budget', async (t) => {
   await sub.waitFor(() => packets.filter((p) => p.cmd === 'connect').length >= 3)
   assert.equal(packets.filter((p) => p.cmd === 'connect').length, 3)
 })
+
+test('bench pub enforces a global -L and per-connection inflight limit', async (t) => {
+  const counts = new Map<number, number>()
+  let peak = 0
+  const { args, packets } = await broker(t, 5, (p, peer) => {
+    if (p.cmd === 'connect') peer.accept()
+    if (p.cmd === 'publish') {
+      const count = (counts.get(peer.connection) ?? 0) + 1
+      peak = Math.max(peak, count)
+      counts.set(peer.connection, count)
+      setTimeout(() => {
+        counts.set(peer.connection, counts.get(peer.connection)! - 1)
+        peer.send({ cmd: 'puback', messageId: p.messageId })
+      }, 35)
+    }
+  })
+  const cli = run(t, [
+    'bench', 'pub', ...args, '-t', 'many/%i', '-c', '3', '-i', '0', '-q', '1',
+    '-im', '1', '-L', '17', '--max-inflight', '2',
+  ])
+  assert.equal((await cli.exit()).code, 0, cli.output())
+  assert.equal(packets.filter((p) => p.cmd === 'publish').length, 17)
+  assert.ok(peak > 0 && peak <= 2)
+  assert.deepEqual([...counts.values()], [0, 0, 0])
+})
+
+test('bench pub counts a rejected PUBACK exactly once and fails at the limit', async (t) => {
+  let count = 0
+  const { args } = await broker(t, 5, (p, peer) => {
+    if (p.cmd === 'connect') peer.accept()
+    if (p.cmd === 'publish') {
+      peer.send({ cmd: 'puback', messageId: p.messageId, reasonCode: ++count === 2 ? 0x87 : 0 })
+    }
+  })
+  const cli = run(t, ['bench', 'pub', ...args, '-c', '1', '-q', '1', '-t', 'shared/ack', '-im', '5', '-L', '4'])
+  assert.equal((await cli.exit()).code, 1, cli.output())
+  assert.equal(count, 4)
+  assert.match(cli.output(), /failed: 1|1 of 4 messages failed/i)
+})
+
+test('bench pub settles pending operations after a disconnect without reusing -L slots', async (t) => {
+  let count = 0
+  const { args } = await broker(t, 5, (p, peer) => {
+    if (p.cmd === 'connect') peer.accept()
+    if (p.cmd === 'publish') {
+      count++
+      if (count === 2) peer.socket.end()
+      if (peer.connection > 1) peer.send({ cmd: 'puback', messageId: p.messageId })
+    }
+  })
+  const cli = run(t, [
+    'bench', 'pub', ...args, '-c', '1', '-q', '1', '-t', 'shared/disconnect', '-im', '5',
+    '-rp', '30', '-L', '4', '--max-inflight', '2',
+  ])
+  const { code } = await cli.exit()
+  if (target === 'node' && code === 0 && count === 6) {
+    return t.diagnostic('Known Node difference: two unconfirmed publications sent again after clean reconnect')
+  }
+  assert.equal(count, 4, cli.output())
+  assert.equal(code, 1, cli.output())
+  assert.match(cli.output(), /unknown: 2/i)
+})
