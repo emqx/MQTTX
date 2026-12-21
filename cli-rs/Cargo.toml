@@ -21,6 +21,9 @@ ciborium = "0.2"
 rmp-serde = "1"
 bytes = "1"
 
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
+
 [profile.release]
 opt-level = 3
 lto = true
