@@ -89,3 +89,58 @@ test('inline config comment cannot downgrade mqtts to a plaintext CONNECT', asyn
   await cli.waitFor(() => firstByte !== undefined)
   assert.equal(firstByte, 0x16, 'expected a TLS handshake')
 })
+
+test('a fresh process cannot resume a session without local state', async (t) => {
+  const { args, packets } = await broker(t, 5, (p, peer) => {
+    if (p.cmd === 'connect') peer.accept(true)
+    if (p.cmd === 'publish') peer.send({ cmd: 'puback', messageId: p.messageId })
+  })
+  const cli = run(t, ['pub', ...args, '-t', 'stale', '-i', 'fresh', '--no-clean', '-q', '1', '-rp', '0'])
+  const { code } = await cli.exit()
+  const count = packets.filter((p) => p.cmd === 'publish').length
+  if (target === 'node' && code === 0 && count === 1) {
+    return t.diagnostic('Known Node difference: accepts an existing broker session from a fresh process')
+  }
+  assert.equal(code, 1, cli.output())
+  assert.match(cli.output(), /session/i)
+  assert.equal(count, 0)
+})
+
+for (const command of ['conn', 'sub', 'pub']) {
+  test(command + ' exits unsuccessfully on a rejected connection', async (t) => {
+    const { args, packets } = await broker(t, 4, (p, peer) => {
+      if (p.cmd === 'connect') {
+        peer.send({ cmd: 'connack', returnCode: 5, sessionPresent: false })
+        peer.socket.end()
+      }
+    })
+    const topic = command === 'conn' ? [] : ['-t', 'refused']
+    const cli = run(t, [command, ...args, ...topic, '-rp', '0'])
+    const { code } = await cli.exit()
+    assert.equal(packets.filter((p) => p.cmd === 'connect').length, 1)
+    if (target === 'node' && command !== 'pub' && code === 0 && /refused|not authorized/i.test(cli.output())) {
+      return t.diagnostic('Known Node difference: connection rejection exits with status 0')
+    }
+    assert.equal(code, 1, cli.output())
+  })
+}
+
+test('sub resolves an alias-only publish to its actual topic', async (t) => {
+  const { args } = await broker(t, 5, (p, peer) => {
+    if (p.cmd === 'connect') peer.accept()
+    if (p.cmd === 'subscribe') {
+      peer.send({ cmd: 'suback', messageId: p.messageId, granted: [0] })
+      for (const topic of ['shared/alias', '']) {
+        peer.send({
+          cmd: 'publish', topic, payload: topic ? 'first' : 'second', qos: 0, dup: false, retain: false,
+          properties: { topicAlias: 1 },
+        })
+      }
+    }
+  })
+  const sub = run(t, ['sub', ...args, '-t', 'shared/#', '--topic-alias-maximum', '1', '--output-mode', 'clean'])
+  await sub.waitFor(() => sub.stdout.includes('second') && sub.stdout.trimEnd().endsWith('}'))
+  // Accept compact or pretty-printed streams for these two string payloads.
+  const messages = JSON.parse('[' + sub.stdout.trim().replace(/}\s*\n\s*{/g, '},{') + ']')
+  assert.deepEqual(messages.map((m: { topic: string }) => m.topic), ['shared/alias', 'shared/alias'])
+})

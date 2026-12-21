@@ -1,58 +1,40 @@
-use super::{tls, user_properties, Conn, MAX_PACKET};
+use super::{user_properties, Conn, MAX_PACKET};
 use crate::cli::{Common, Session};
-use crate::connection_error::PollError;
-use flowsdk::mqtt_client::MqttClientOptions;
+use flowsdk::mqtt_client::{transport::RustlsTlsConfig, MqttClientOptions};
 use flowsdk::mqtt_serde::mqttv5::{will::Will, will::WillProperties, Property};
-use std::io;
-use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::TcpStream;
-use tokio_rustls::{rustls::pki_types::ServerName, TlsConnector};
 
-pub(super) trait Stream: AsyncRead + AsyncWrite + Unpin + Send + Sync {}
-impl<T: AsyncRead + AsyncWrite + Unpin + Send + Sync> Stream for T {}
-
-pub(super) struct Endpoint {
-    host: String,
-    port: u16,
-    tls: Option<TlsConnector>,
-    tls_reports_errors: bool,
+fn pem(path: &str) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|e| format!("{path}: {e}"))
 }
 
-impl Endpoint {
-    pub(super) fn new(common: &Common, conn: &Conn) -> Result<Self, String> {
-        // FlowSDK's Tokio TLS wrapper selects ring. Feed its MQTT engine a
-        // stream using the CLI's aws-lc provider and certificate verifier.
-        let tls = if conn.protocol == "mqtts" {
-            Some(TlsConnector::from(tls::config(common)?))
-        } else {
-            None
-        };
-        Ok(Self {
-            host: conn.host.clone(),
-            port: conn.port,
-            tls_reports_errors: tls.is_some() && !common.insecure,
-            tls,
-        })
+fn tls(common: &Common) -> Result<RustlsTlsConfig, String> {
+    let mut config = RustlsTlsConfig::builder()
+        .use_system_roots(common.ca.is_none() && !common.insecure)
+        .danger_accept_invalid_certs(common.insecure)
+        .danger_accept_invalid_hostnames(common.insecure)
+        .alpn_list(common.alpn.iter().map(|p| p.as_bytes().to_vec()).collect());
+    if let Some(ca) = &common.ca {
+        config = config
+            .add_roots_from_pem(&pem(ca)?)
+            .map_err(|e| e.to_string())?;
     }
-
-    pub(super) async fn connect(&self) -> Result<Box<dyn Stream>, PollError> {
-        let tcp = TcpStream::connect((self.host.as_str(), self.port))
-            .await
-            .map_err(|e| self.io_error(&e))?;
-        if let Some(tls) = &self.tls {
-            let name = ServerName::try_from(self.host.clone()).map_err(|e| PollError::Error(format!("Error: {e}")))?;
-            Ok(Box::new(tls.connect(name, tcp).await.map_err(|e| self.io_error(&e))?))
-        } else {
-            Ok(Box::new(tcp))
+    match (&common.cert, &common.key) {
+        (Some(cert), Some(key)) => {
+            config = config
+                .client_auth_from_pem(&pem(cert)?, &pem(key)?)
+                .map_err(|e| e.to_string())?;
         }
+        (None, None) => {}
+        _ => return Err("Use --cert and --key together".into()),
     }
-
-    pub(super) fn io_error(&self, err: &io::Error) -> PollError {
-        PollError::io(err, &self.host, self.port, self.tls_reports_errors)
-    }
+    Ok(config.build())
 }
 
-pub(super) fn options(common: &Common, session: &Session, conn: &Conn) -> Result<MqttClientOptions, String> {
+pub(super) fn options(
+    common: &Common,
+    session: &Session,
+    conn: &Conn,
+) -> Result<MqttClientOptions, String> {
     let will_user_properties = user_properties(&common.will_user_properties)?;
     let keepalive = if conn.v5 {
         session.keepalive.max(5)
@@ -65,7 +47,8 @@ pub(super) fn options(common: &Common, session: &Session, conn: &Conn) -> Result
         MAX_PACKET
     };
     let mut options = MqttClientOptions::builder()
-        .peer(format!("{}:{}", conn.host, conn.port))
+        .peer(format!("{}://{}:{}", conn.protocol, conn.host, conn.port))
+        .reconnect_base_delay_ms(common.reconnect_period)
         .mqtt_version(if conn.v5 { 5 } else { 4 })
         .client_id(conn.client_id.clone())
         .clean_start(common.clean)
@@ -73,6 +56,9 @@ pub(super) fn options(common: &Common, session: &Session, conn: &Conn) -> Result
         .receive_maximum(session.inflight.max(1))
         .max_incoming_packet_size(incoming_maximum.min(MAX_PACKET) as usize)
         .max_outgoing_packet_count(usize::from(session.inflight).max(64));
+    if conn.protocol == "mqtts" {
+        options = options.rustls_tls_config(tls(common)?);
+    }
     options.retransmit_on_timer = false;
     options.ping_timeout_multiplier = 1;
     options.username = common.username.clone().filter(|name| !name.is_empty());
@@ -88,13 +74,20 @@ pub(super) fn options(common: &Common, session: &Session, conn: &Conn) -> Result
         options.request_response_information = session.req_response_info.then_some(true);
         options.connect_properties = user_properties(&session.connect_user_properties)?;
         if let Some(maximum) = common.topic_alias_maximum {
-            options.connect_properties.push(Property::TopicAliasMaximum(maximum));
+            options
+                .connect_properties
+                .push(Property::TopicAliasMaximum(maximum));
         }
     }
     if let Some(topic) = &common.will_topic {
         let mut will = Will::new(
             topic.clone(),
-            common.will_message.as_deref().unwrap_or_default().as_bytes().to_vec(),
+            common
+                .will_message
+                .as_deref()
+                .unwrap_or_default()
+                .as_bytes()
+                .to_vec(),
             common.will_qos.unwrap_or(0),
             common.will_retain,
         );
@@ -105,7 +98,10 @@ pub(super) fn options(common: &Common, session: &Session, conn: &Conn) -> Result
                 message_expiry_interval: common.will_message_expiry_interval,
                 content_type: common.will_content_type.clone(),
                 response_topic: common.will_response_topic.clone(),
-                correlation_data: common.will_correlation_data.as_ref().map(|s| s.as_bytes().to_vec()),
+                correlation_data: common
+                    .will_correlation_data
+                    .as_ref()
+                    .map(|s| s.as_bytes().to_vec()),
                 user_properties: will_user_properties,
             };
         }

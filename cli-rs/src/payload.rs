@@ -141,10 +141,7 @@ pub fn parse_size(s: &str) -> Result<usize, String> {
 pub fn generate(size: &str) -> Result<Vec<u8>, String> {
     let len = parse_size(size).map_err(|e| format!("Failed to generate payload: {e}"))?;
     let mut bytes = vec![0; len];
-    let provider = tokio_rustls::rustls::crypto::aws_lc_rs::default_provider();
-    provider
-        .secure_random
-        .fill(&mut bytes)
+    getrandom::getrandom(&mut bytes)
         .map_err(|_| "Failed to generate payload: random source unavailable".to_string())?;
     crate::log::success(&format!("Generated random payload of {size}."));
     Ok(bytes)

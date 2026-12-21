@@ -10,10 +10,11 @@ name = "mqttx"
 path = "src/main.rs"
 
 [dependencies]
-flowsdk = { version = "=0.8.4", default-features = false, features = ["std", "strict-protocol-compliance"] }
+flowsdk = { version = "=0.8.4", default-features = false, features = ["std", "strict-protocol-compliance", "rustls-tls"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "signal", "net", "io-util", "io-std", "sync"] }
-tokio-rustls = "0.26"
-rustls-native-certs = "0.8"
+async-trait = "0.1"
+getrandom = "0.2"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 clap = { version = "4", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
 base64 = "0.22"
