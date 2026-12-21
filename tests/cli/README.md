@@ -7,7 +7,8 @@ Each child gets its own temporary home directory.
 
 ## Run locally
 
-Use Node 18, Yarn Classic and the OpenSSL command line (1.1.1 or later).
+Use the Node version in [cli/.nvmrc](../../cli/.nvmrc), Yarn Classic and
+the OpenSSL command line (1.1.1 or later).
 From the repository root, build the edition you want to test and install
 the test dependencies once.
 
