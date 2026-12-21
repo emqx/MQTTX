@@ -1,0 +1,76 @@
+# Shared CLI behavior tests
+
+These TypeScript tests run the Node and Rust executables as child processes.
+They check MQTT packets, exit status, readiness and the JSON fields used by
+scripts. Terminal layout, colors and help wording can evolve independently.
+Each child gets its own temporary home directory.
+
+## Run locally
+
+Use Node 18 and Yarn Classic. From the repository root, build the edition you
+want to test and install the test dependencies once.
+
+```sh
+(cd cli-rs && cargo build --locked)             # Rust
+(cd cli && yarn install --frozen-lockfile && yarn build)  # Node
+(cd tests/cli && yarn install --frozen-lockfile)
+```
+
+The controlled scenarios use an in-process MQTT peer on an ephemeral loopback
+port. No other broker or CLI build is required.
+
+```sh
+cd tests/cli
+MQTTX_TARGET=rust yarn test
+MQTTX_TARGET=node yarn test
+# Point at a different executable, for example a release build
+MQTTX_TARGET=rust MQTTX_BIN="$PWD/../../cli-rs/target/release/mqttx" yarn test
+# Run one family of scenarios after compilation
+MQTTX_TARGET=rust node --test --test-name-pattern='SUBACK' dist/behavior.test.js
+```
+
+For end-to-end tests, start an isolated EMQX instance and wait for
+`emqx ctl status` to report that it is running. The tests use unique topics on
+127.0.0.1. Set `MQTTX_PORT` and `MQTTX_TLS_PORT` for different host ports.
+The TLS smoke tests use `--insecure` for the local broker's test certificate.
+
+```sh
+docker run --rm -d --name mqttx-cli-tests -p 127.0.0.1:1883:1883 -p 127.0.0.1:8883:8883 emqx/emqx:6.3.3
+docker exec mqttx-cli-tests emqx ctl status
+MQTTX_TARGET=rust yarn test:live
+MQTTX_TARGET=node yarn test:live
+docker stop mqttx-cli-tests
+```
+
+For each combination of MQTT 3.1.1 or 5.0 and TCP or TLS, the live suite
+checks `conn`, `pub` and `sub` with a QoS 2 delivery. It then checks
+`bench conn`, `bench pub` and `bench sub` with two clients and a global
+limit of 12 QoS 1 messages. Timing and peak throughput are machine dependent.
+
+## Adding a scenario
+
+Add a test in [cases/](cases/) and import any new file from
+[behavior.test.ts](behavior.test.ts). Use `broker(t, version, handler)` with
+protocol version 4 or 5. Drive disconnects and acknowledgments from observed
+packets. Use `run(t, args, config?, stdin?)` to launch an executable and check
+its output or exit status. The harness tears down sockets, children and homes.
+
+Use one expectation for both editions. When a confirmed Node bug prevents it,
+check the specific observable result with `knownNode` after checking the
+other invariants. This reports a TODO for that outcome. A fixed case runs the
+normal assertions and prints a reminder to remove the exception. Remove its
+entry below at the same time. Edition-specific features can use an explicit
+skip, as in the Rust preview's unsupported-option test.
+
+| Node follow-up | Reproduction in the controlled suite |
+| --- | --- |
+| Credentials and help | [connection](cases/connection.ts) exercises MQTT 5 password-only CONNECT and a sentinel password in help. |
+| Session and exit status | [connection](cases/connection.ts) returns an existing session to a fresh process and rejects `conn` and `sub`. |
+| Unconfirmed publications | [publish](cases/publish.ts) interrupts QoS 1 before PUBACK. Check DUP on replay in both protocol versions, MQTT 5 session loss and unknown outcomes with retries disabled. |
+| Missing SUBACK | [subscribe](cases/subscribe.ts) closes the socket on SUBSCRIBE. Node `sub` exits early with retries enabled. |
+| Benchmark limit | [benchmark](cases/benchmark.ts) drops two unconfirmed publications. Node sends six PUBLISH packets for a limit of four across a clean reconnect. |
+
+[CI](../../.github/workflows/cli_behavior.yaml) builds and reports each
+affected edition separately. Changes to shared tests or this workflow run
+both. See the [Rust preview notes](../../cli-rs/README.md) for FlowSDK upgrade
+checks and temporary limitations.
