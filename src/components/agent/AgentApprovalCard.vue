@@ -33,10 +33,10 @@
       <span v-for="item in meta" :key="item.label">{{ item.label }} {{ item.value }}</span>
     </div>
     <pre
-      v-if="payloadPreview"
+      v-if="preview"
       class="code"
-      :class="previewLanguage ? `language-${previewLanguage}` : ''"
-    ><code :class="previewLanguage ? `language-${previewLanguage}` : ''" v-html="highlightedPreview"></code></pre>
+      :class="preview.className"
+    ><code :class="preview.className" v-html="preview.html"></code></pre>
     <div class="approval-actions">
       <button class="btn" type="button" title="Esc" @click="decide('deny')">
         {{ $t('agent.approval.deny') }}
@@ -70,6 +70,14 @@ import { highlightCode } from '@/utils/ai/agent/markdown'
 const HEADLINE_FIELDS = new Set(['connectionId', 'topic', 'name'])
 const SECRET_FIELD = /password|secret|token|apikey|^key$|^cert$|^ca$/i
 const PREVIEW_LIMIT = 600
+
+const renderPreview = (text: string, language: string) => {
+  if (!text) return null
+  return {
+    className: language ? `language-${language}` : '',
+    html: highlightCode(text, language),
+  }
+}
 
 /** Masks secret keys at any depth, so a nested `changes.password` is hidden as well as a top-level one */
 const maskSecrets = (value: unknown): unknown => {
@@ -146,46 +154,26 @@ export default class AgentApprovalCard extends Vue {
     return items
   }
 
-  get previewLanguage(): string {
-    if (
-      (this.part.toolName === 'test_script' || this.part.toolName === 'save_script') &&
-      typeof this.input.script === 'string'
-    ) {
-      return 'javascript'
+  get preview() {
+    const { toolName } = this.part
+    const { payload, payloadType, script } = this.input
+    if (toolName === 'publish') {
+      if (typeof payload !== 'string' || !payload) return null
+      const isJson = String(payloadType ?? '').toLowerCase() === 'json'
+      return renderPreview(payload.slice(0, 200), isJson ? 'json' : '')
     }
-    if (this.part.toolName === 'publish') {
-      const payloadType = String(this.input.payloadType ?? '').toLowerCase()
-      return payloadType === 'json' ? 'json' : ''
-    }
-    return 'json'
-  }
-
-  get payloadPreview(): string {
-    if (this.part.toolName === 'publish') {
-      const payload = this.input.payload
-      return typeof payload === 'string' ? payload.slice(0, 200) : ''
-    }
-    // The user must see the whole script before it runs, so it is never truncated.
-    // A script tool called by id has no script to show and falls through to the generic preview.
-    if (
-      (this.part.toolName === 'test_script' || this.part.toolName === 'save_script') &&
-      typeof this.input.script === 'string'
-    ) {
-      return this.input.script
+    // Inline scripts must be shown in full. A script called by id uses the generic preview below.
+    if ((toolName === 'test_script' || toolName === 'save_script') && typeof script === 'string') {
+      return renderPreview(script, 'javascript')
     }
     // Other tools show the input the headline leaves out, with secrets masked
     const visible = Object.entries(this.input).reduce<Record<string, unknown>>((acc, [key, value]) => {
       if (!HEADLINE_FIELDS.has(key) && value !== undefined) acc[key] = value
       return acc
     }, {})
-    const detail = maskSecrets(visible) as Record<string, unknown>
-    if (!Object.keys(detail).length) return ''
-    const text = JSON.stringify(detail, null, 2)
-    return text.length > PREVIEW_LIMIT ? `${text.slice(0, PREVIEW_LIMIT)}…` : text
-  }
-
-  get highlightedPreview(): string {
-    return highlightCode(this.payloadPreview, this.previewLanguage)
+    if (!Object.keys(visible).length) return null
+    const text = JSON.stringify(maskSecrets(visible), null, 2)
+    return renderPreview(text.length > PREVIEW_LIMIT ? text.slice(0, PREVIEW_LIMIT) + '…' : text, 'json')
   }
 
   private decide(decision: ApprovalDecision) {

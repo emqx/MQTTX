@@ -247,21 +247,24 @@ describe('Agent inline credential form', () => {
   })
 
   it('keeps each certificate picker and its remove action together without exposing local paths', async () => {
-    const ca = path.resolve('tests/unit/fixtures/test-cert.pem')
-    const cert = path.resolve('private/client.crt')
-    const key = path.resolve('private/client.key')
-    render({ ...record, ssl: true, certType: 'self', ca, cert, key }, false, { toolCallId: 'tls', focus: 'tls' })
+    const files = {
+      ca: path.resolve('tests/unit/fixtures/test-cert.pem'),
+      cert: path.resolve('certs/client.crt'),
+      key: path.resolve('private/client.key'),
+    }
+    render({ ...record, ssl: true, certType: 'self', ...files }, false, { toolCallId: 'tls', focus: 'tls' })
 
     const rows = wrapper.findAll('.credential-file')
+    const markup = wrapper.html()
     expect(rows.length).to.equal(3)
-    for (const [index, field] of ['ca', 'cert', 'key'].entries()) {
+    Object.entries(files).forEach(([field, file], index) => {
       const row = rows.at(index)
       expect(row.find('label').attributes('for')).to.equal('agent-' + field)
-      expect(row.find('#agent-' + field).text()).to.equal(path.basename([ca, cert, key][index]))
+      expect(row.find('#agent-' + field).text()).to.equal(path.basename(file))
+      expect(markup).not.to.contain(path.dirname(file))
       const remove = row.find('button.remove-file')
       expect(remove.attributes('aria-label')).to.equal('agent.credentials.removeFile agent.credentials.' + field)
-    }
-    expect(wrapper.html()).not.to.contain(path.dirname(cert))
+    })
     rows.at(1).find('button.remove-file').trigger('click')
     await wrapper.vm.$nextTick()
     expect(wrapper.find('#agent-cert').text()).to.equal('agent.credentials.chooseFile')
