@@ -24,7 +24,10 @@ describe('Agent inline credential form', () => {
       propsData: { prompt },
       attachToDocument: true,
       sync: false,
-      mocks: { $t: (key: string) => key, $tc: (key: string) => key },
+      mocks: {
+        $t: (key: string, params?: { field?: string }) => (params?.field ? key + ' ' + params.field : key),
+        $tc: (key: string) => key,
+      },
     })
   }
 
@@ -241,6 +244,33 @@ describe('Agent inline credential form', () => {
     await submit()
     expect(wrapper.emitted().decide).to.deep.equal([['once']])
     expect(record).to.include({ username: '', password: '' })
+  })
+
+  it('keeps each certificate picker and its remove action together without exposing local paths', async () => {
+    const ca = path.resolve('tests/unit/fixtures/test-cert.pem')
+    const cert = path.resolve('private/client.crt')
+    const key = path.resolve('private/client.key')
+    render({ ...record, ssl: true, certType: 'self', ca, cert, key }, false, { toolCallId: 'tls', focus: 'tls' })
+
+    const rows = wrapper.findAll('.credential-file')
+    expect(rows.length).to.equal(3)
+    for (const [index, field] of ['ca', 'cert', 'key'].entries()) {
+      const row = rows.at(index)
+      expect(row.find('label').attributes('for')).to.equal('agent-' + field)
+      expect(row.find('#agent-' + field).text()).to.equal(path.basename([ca, cert, key][index]))
+      const remove = row.find('button.remove-file')
+      expect(remove.attributes('aria-label')).to.equal('agent.credentials.removeFile agent.credentials.' + field)
+    }
+    expect(wrapper.html()).not.to.contain(path.dirname(cert))
+    rows.at(1).find('button.remove-file').trigger('click')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('#agent-cert').text()).to.equal('agent.credentials.chooseFile')
+    expect(document.activeElement).to.equal(wrapper.find('#agent-cert').element)
+    expect(wrapper.findAll('button.remove-file').length).to.equal(2)
+    expect(wrapper.find('#agent-ca').text()).to.equal('test-cert.pem')
+    expect(wrapper.find('#agent-key').text()).to.equal('client.key')
+    await submit()
+    expect(wrapper.text()).to.contain('agent.credentials.pairRequired')
   })
 
   it('starts fresh for another broker and validates TLS files before committing the draft', async () => {

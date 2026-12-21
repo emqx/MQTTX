@@ -95,6 +95,27 @@ describe('AgentMessages.buildBlocks', () => {
     expect(blocks[1].part.toolCallId).to.equal('c')
   })
 
+  it('asks to connect once and shows the step after a decision', () => {
+    const message: AgentMessage = { id: '1', role: 'assistant', content: '' }
+    const first = {
+      type: 'tool',
+      toolCallId: 'a',
+      toolName: 'connect',
+      input: { connectionId: 'c1' },
+      state: 'awaiting-approval',
+    } as const
+    const second = { ...first, toolCallId: 'b', input: { connectionId: 'c2' } }
+    const denied = { ...first, state: 'denied' } as const
+    expect(buildBlocks({ ...message, parts: [first] }, true)).to.deep.equal([
+      { kind: 'approval', part: first, pendingCount: 1 },
+    ])
+    expect(buildBlocks({ ...message, parts: [first, second] }, true)).to.deep.equal([
+      { kind: 'steps', steps: [first, second] },
+      { kind: 'approval', part: first, pendingCount: 2 },
+    ])
+    expect(buildBlocks({ ...message, parts: [denied] }, true)).to.deep.equal([{ kind: 'steps', steps: [denied] }])
+  })
+
   it('leaves historical connection calls without credential metadata in their step group', () => {
     const blocks = buildBlocks({
       id: '1',

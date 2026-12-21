@@ -3,21 +3,34 @@
     ref="card"
     class="approval"
     role="alertdialog"
+    :aria-labelledby="'approval-' + part.toolCallId"
     tabindex="0"
-    @keydown.enter.prevent="decide('once')"
+    @keydown.enter.self.prevent="decide('once')"
     @keydown.esc.prevent="decide('deny')"
   >
     <div class="approval-head">
-      <span class="approval-status-dot" aria-hidden="true">
-        <i class="dot"></i>
-      </span>
-      <div class="text" v-html="headline"></div>
+      <div :id="'approval-' + part.toolCallId" class="text">
+        <i18n v-if="part.toolName === 'connect' && input.connectionId" path="agent.approval.connect" tag="span">
+          <template #connection>
+            <button
+              class="approval-connection"
+              type="button"
+              :title="input.connectionId"
+              :aria-label="$t('agent.view') + ' ' + connectionName"
+              @click="$emit('view', input.connectionId)"
+            >
+              {{ connectionName }}
+            </button>
+          </template>
+        </i18n>
+        <span v-else v-html="headline"></span>
+      </div>
       <span v-if="pendingCount > 1" class="approval-queue-badge" data-test="approval-queue-badge">
         {{ $t('agent.approval.pendingQueue', { current: 1, total: pendingCount }) }}
       </span>
     </div>
     <div v-if="meta.length" class="approval-meta">
-      <span v-for="item in meta" :key="item.label" class="approval-meta-pill">{{ item.label }} {{ item.value }}</span>
+      <span v-for="item in meta" :key="item.label">{{ item.label }} {{ item.value }}</span>
     </div>
     <pre
       v-if="payloadPreview"
@@ -25,7 +38,7 @@
       :class="previewLanguage ? `language-${previewLanguage}` : ''"
     ><code :class="previewLanguage ? `language-${previewLanguage}` : ''" v-html="highlightedPreview"></code></pre>
     <div class="approval-actions">
-      <button class="btn text" type="button" title="Esc" @click="decide('deny')">
+      <button class="btn" type="button" title="Esc" @click="decide('deny')">
         {{ $t('agent.approval.deny') }}
       </button>
       <button
@@ -38,7 +51,7 @@
         {{ $t('agent.approval.alwaysAllow') }}
       </button>
       <button class="btn primary" type="button" @click="decide('once')">
-        {{ $t('agent.approval.allowOnce') }} <span class="kbd">↵</span>
+        {{ $t('agent.approval.allowOnce') }}
       </button>
     </div>
   </div>
