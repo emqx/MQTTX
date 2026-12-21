@@ -29,7 +29,9 @@ Common API hosts are listed below. Use the endpoint and credentials supplied by 
 
 Use **full screen** for a longer conversation, or the **floating window** to keep the Agent beside messages, scripts, or a Dashboard. Active connections can continue receiving and saving messages while the full-screen conversation is open.
 
-Drag the floating window's title bar to move it, or an edge or corner to resize it. MQTTX remembers its position and size. The expand button switches to full screen. `Esc` closes the floating window or returns from full screen to the floating window. Selecting another page in the left sidebar leaves full screen.
+Drag the title bar to move the floating window or drag an edge or corner to resize it. MQTTX remembers its position and size. Use the expand button for full screen. Selecting another page in the left sidebar leaves full screen.
+
+Press `Esc` to close the floating window or return to it from full screen. When the credential form has focus, `Esc` cancels the edit. When an approval prompt has focus, `Esc` denies the request.
 
 ### Choose reasoning strength
 
@@ -67,30 +69,29 @@ Paste a redacted screenshot, drop a sample payload onto the panel, or use the �
 
 In **MQTTX Desktop v1.13.3** and other builds without [#2221](https://github.com/emqx/MQTTX/pull/2221), use the [connection editor](./connect.md). Enter the username and password there and select certificate files under **SSL/TLS**. Save your changes. Before you mention the connection with `@`, check [what the provider can see](#message-history-and-privacy).
 
-**Only builds with #2221** replace the chat input with a local form when you create a TLS connection or request login or certificate changes. Describe the broker and the setup you need.
+In builds with #2221, a local form replaces the chat input when you create a TLS connection or ask to change login details or certificates. In chat, describe the broker and the setup you need.
 
 > Create Factory Demo at `mqtts://broker.example.com:8883` and let me choose the TLS certificates, then connect.
 
-![Local Certificates form for Factory Demo with CA certificate, client certificate and private key selectors](./assets/mqttx-agent-certificates.png)
+![Factory Demo’s Certificates tab with separate rows for the CA certificate, client certificate and private key](./assets/mqttx-agent-certificates.png)
 
-1. Check the broker address, port and proposed changes. A new destination starts with blank credentials. Saving them blank removes the previous credentials. Use the connection editor to change brokers for connections with enhanced authentication or saved WebSocket query parameters.
-2. If required, enter your username and password under **Sign-in**. For TLS, open **Certificates** and select the CA certificate if needed. For mutual TLS, also select the client certificate and its matching private key. Check server verification and ALPN under **Advanced**.
-3. Select **New Connection** to create the connection or **Save** to update it. Even in **Auto**, you must confirm this edit yourself. Select **Cancel** or press `Esc` to discard it.
+1. Check the broker address, port and proposed changes. Changing brokers clears the credentials in the form. Saving with those fields blank removes the previous credentials. If the connection uses enhanced authentication or has saved WebSocket query parameters, change brokers in the connection editor.
+2. Enter your username and password under **Sign-in** if needed. When editing a connection to the same broker, leave the password blank to keep the saved password.
+3. Under **Certificates**, select **Choose file** in the CA certificate row if you need a custom CA. For mutual TLS, also select the client certificate and its matching private key. To clear a selection, hover over its row and click **×**, or press `Tab` to focus **×** and then press `Enter`. The file stays on disk.
+4. Check server certificate verification and ALPN under **Advanced**. Select **New Connection** to create the connection or **Save** to update it. Select **Cancel** or press `Esc` to discard the changes.
 
-Saving approves this edit only. Connecting to the broker is a separate action. If you also ask the Agent to connect, **Ask before actions** prompts you as shown below unless you already allowed the connection tool in this chat. **Auto** can connect without a second prompt.
+Saving confirms only the edit. If you also asked the Agent to connect, **Ask before actions** prompts you separately unless you already allowed the connection tool for this chat. Select the connection name to review the connection before deciding. **Auto** can connect without a second prompt.
 
-![Separate request to connect to Factory Demo in Ask before actions mode](./assets/mqttx-agent-connect.png)
+![Connection approval for Factory Demo with Deny, Allow for this chat and Allow once buttons](./assets/mqttx-agent-connect.png)
 
 ## Review actions as the Agent works
 
-Choose the permission mode before running a task. During execution, inspect each tool step and its result. Use the approval card to allow or deny a requested action.
+- **Ask before actions** is the default. Reads run automatically. Connecting, subscribing, publishing and calling MCP tools require approval. Choose **Deny** or **Allow once** for the current request. **Allow for this chat**, when available, also lets the same tool run again in this chat, even for other connections.
+- **Auto** runs most actions without a prompt.
 
-- **Ask before actions** is the default. Reads run automatically. Actions such as connecting, subscribing, publishing and calling MCP tools require approval. Choose **Allow once** or **Deny**. When available, **Always allow** applies to that tool for the current chat.
-- **Auto** runs most actions without a prompt. When the local credential form appears, you must confirm it in either mode. **Always allow** cannot skip this step.
+In both modes, you must confirm edits in the local credential form, even if you previously chose **Allow for this chat**. Deleting, clearing messages or the Topic Tree, and saving, testing or applying scripts always require individual approval.
 
-Deleting, clearing messages or the Topic Tree, and saving, testing or applying scripts always require individual approval.
-
-Switch the current conversation's mode from the pill in the composer. Set the default for new conversations in **Settings → MQTTX Agent → Default permission mode**. MQTTX asks you to confirm the risk the first time you select Auto.
+Use the permission button below the chat input to switch modes for the current conversation. Set the default for new conversations in **Settings → MQTTX Agent → Default permission mode**. MQTTX asks you to confirm the risk the first time you select Auto.
 
 ### Continue a task that reaches the step limit
 
