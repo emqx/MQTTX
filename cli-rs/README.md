@@ -64,8 +64,9 @@ subscription identifier and `-Wt` and `-Wm` for the will topic and message.
   an outstanding operation. Check the application before retrying to avoid duplicates.
 - `bench pub -L` limits submissions across all clients. Each operation counts
   once as successful, failed or unknown. Failed or uncertain operations cause
-  a nonzero exit at the limit. The target interval is in milliseconds. Actual
-  rates depend on the broker, timer resolution and in-flight capacity.
+  a nonzero exit at the limit. The target interval is in milliseconds. When
+  a client reconnects or frees an in-flight slot, it skips missed sends.
+  Actual rates depend on the broker, timer resolution and in-flight capacity.
 - Ctrl+C during a benchmark prints the current totals and exits with status
   130, including while clients are connecting. Elapsed time starts when the
   benchmark is ready.

@@ -5,7 +5,7 @@ use crate::commands::{exit_err, publish_options, resolve, subscribe_properties, 
 use crate::connection_error::PollError;
 use crate::{log, payload};
 use bytes::Bytes;
-use futures_util::{stream::FuturesUnordered, StreamExt};
+use futures_util::{stream::FuturesUnordered, FutureExt, StreamExt};
 use std::sync::atomic::{
     AtomicBool, AtomicU64,
     Ordering::{AcqRel, Acquire, Relaxed},
@@ -13,7 +13,7 @@ use std::sync::atomic::{
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
-use tokio::time::{interval, sleep, MissedTickBehavior};
+use tokio::time::{interval, sleep, Interval, MissedTickBehavior};
 
 #[derive(Default)]
 struct Stats {
@@ -137,6 +137,14 @@ fn publish_interval(ms: f64) -> Result<Duration, String> {
         .ok()
         .filter(|d| !d.is_zero() && Instant::now().checked_add(*d).is_some())
         .ok_or_else(|| "Invalid message interval in milliseconds".to_owned())
+}
+
+// MissedTickBehavior::Skip still returns one overdue tick when polling resumes.
+// Drop it after a disconnect or a full window. Keep future deadlines intact.
+fn resume_publishing(tick: &mut Interval) {
+    if tick.tick().now_or_never().is_some() {
+        tick.reset();
+    }
 }
 
 struct Rate {
@@ -467,12 +475,21 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
             loop {
                 tokio::select! {
                     biased;
-                    Some(result) = pending.next(), if !pending.is_empty() => stats.settle(result, limit),
+                    Some(result) = pending.next(), if !pending.is_empty() => {
+                        if state.online && pending.len() + 1 == max_inflight {
+                            resume_publishing(&mut tick);
+                        }
+                        stats.settle(result, limit);
+                    }
                     event = el.poll() => match event {
                         Ok(Event::ConnAck { .. }) => {
+                            if state.seen_connack {
+                                resume_publishing(&mut tick);
+                            } else {
+                                tick.reset_immediately();
+                            }
                             state.connected(&stats, count, &id);
                             state.retries = 0;
-                            tick.reset_immediately();
                         }
                         Ok(Event::Disconnect { code, reason }) => log::warn(&format!(
                             "Client ID: {id}, The Broker has actively disconnected, Reason: {reason} (Code: {code})"
@@ -671,6 +688,26 @@ async fn subscribe(c: BenchSubCmd, stats: &Arc<Stats>) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn resuming_a_publisher_keeps_future_ticks_and_drops_overdue_ones() {
+        let period = Duration::from_millis(120);
+        let mut tick = interval(period);
+        tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        let first = tick.tick().await;
+
+        // A prompt ACK frees a slot before the next publish is due.
+        tokio::time::advance(Duration::from_millis(20)).await;
+        resume_publishing(&mut tick);
+        assert_eq!(tick.tick().await, first + period);
+
+        // A slow ACK or reconnect would otherwise release two sends close together.
+        tokio::time::advance(Duration::from_millis(344)).await;
+        let resumed = tokio::time::Instant::now();
+        resume_publishing(&mut tick);
+        assert_eq!(tick.tick().await, resumed + period);
+        assert_eq!(tick.tick().await, resumed + period * 2);
+    }
 
     #[test]
     fn supports_fractional_milliseconds() {
