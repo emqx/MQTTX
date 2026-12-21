@@ -13,7 +13,7 @@ function walk(cmd, name) {
     short: o.short || null,
     flags: o.flags,
     description: o.description,
-    default: o.long === '--client-id' ? null : o.defaultValue ?? null,
+    default: ['--client-id', '--password'].includes(o.long) ? null : o.defaultValue ?? null,
     ...(o.defaultValue === null ? { nullDefault: true } : {}),
     ...(o.parseArg?.name ? { parser: o.parseArg.name } : {}),
   }))

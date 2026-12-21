@@ -41,6 +41,7 @@ export function run(t: TestContext, args: string[], config?: string, stdin?: str
   const output = () => stdout + stderr
   return {
     output,
+    running: () => child.exitCode === null && child.signalCode === null,
     signal: () => child.kill('SIGINT'),
     async waitFor(predicate: (out: string) => boolean) {
       const end = Date.now() + 10000
@@ -76,6 +77,7 @@ export async function broker(t: TestContext, version: 4 | 5, handle: (p: Packet,
   const packets: Packet[] = []
   const errors: Error[] = []
   let connections = 0
+  let bytes = 0
   const server = createServer((socket) => {
     sockets.add(socket)
     socket.on('close', () => sockets.delete(socket))
@@ -100,7 +102,10 @@ export async function broker(t: TestContext, version: 4 | 5, handle: (p: Packet,
       packets.push(packet)
       handle(packet, peer)
     })
-    socket.on('data', (chunk) => reader.parse(chunk))
+    socket.on('data', (chunk) => {
+      bytes += chunk.length
+      reader.parse(chunk)
+    })
   })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -114,5 +119,5 @@ export async function broker(t: TestContext, version: 4 | 5, handle: (p: Packet,
   const address = server.address()
   if (!address || typeof address === 'string') throw Error('Expected TCP port')
   const args = ['-h', '127.0.0.1', '-p', String(address.port), '-V', version === 5 ? '5.0' : '3.1.1']
-  return { args, packets }
+  return { args, packets, connectedWithoutData: () => connections === 1 && bytes === 0 }
 }
