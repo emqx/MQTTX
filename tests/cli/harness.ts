@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+import { createServer as createTlsServer, TlsOptions } from 'node:tls'
 import { generate, Packet, parser } from 'mqtt-packet'
 
 export const target = process.env.MQTTX_TARGET ?? 'rust'
@@ -72,13 +73,18 @@ type Peer = {
 
 // Derived from cli/src/__tests__/cli/benchReconnect.test.ts. The peer decides
 // exactly which operation is interrupted; no timer guesses when a packet arrived.
-export async function broker(t: TestContext, version: 4 | 5, handle: (p: Packet, peer: Peer) => void) {
+export async function broker(
+  t: TestContext,
+  version: 4 | 5,
+  handle: (p: Packet, peer: Peer) => void,
+  tls?: TlsOptions,
+) {
   const sockets = new Set<Socket>()
   const packets: Packet[] = []
   const errors: Error[] = []
   let connections = 0
   let bytes = 0
-  const server = createServer((socket) => {
+  const acceptSocket = (socket: Socket) => {
     sockets.add(socket)
     socket.on('close', () => sockets.delete(socket))
     socket.on('error', (e: NodeJS.ErrnoException) => {
@@ -106,7 +112,8 @@ export async function broker(t: TestContext, version: 4 | 5, handle: (p: Packet,
       bytes += chunk.length
       reader.parse(chunk)
     })
-  })
+  }
+  const server = tls ? createTlsServer(tls, acceptSocket) : createServer(acceptSocket)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(async () => {

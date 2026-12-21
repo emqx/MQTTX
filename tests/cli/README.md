@@ -7,8 +7,9 @@ Each child gets its own temporary home directory.
 
 ## Run locally
 
-Use Node 18 and Yarn Classic. From the repository root, build the edition you
-want to test and install the test dependencies once.
+Use Node 18, Yarn Classic and the OpenSSL command line (1.1.1 or later).
+From the repository root, build the edition you want to test and install
+the test dependencies once.
 
 ```sh
 (cd cli-rs && cargo build --locked)             # Rust
@@ -17,7 +18,9 @@ want to test and install the test dependencies once.
 ```
 
 The controlled scenarios use an in-process MQTT peer on an ephemeral loopback
-port. No other broker or CLI build is required.
+port. No other broker or CLI build is required. The [mutual TLS case](cases/tls.ts)
+generates temporary keys and certificates, verifies that missing trust or
+client credentials prevent CONNECT, and checks the negotiated ALPN protocol.
 
 ```sh
 cd tests/cli
@@ -65,6 +68,7 @@ skip, as in the Rust preview's unsupported-option test.
 | Node follow-up | Reproduction in the controlled suite |
 | --- | --- |
 | Credentials and help | [connection](cases/connection.ts) exercises MQTT 5 password-only CONNECT and a sentinel password in help. |
+| Invalid protocol | [connection](cases/connection.ts) uses a misspelled transport. Node warns and proceeds to publish over plaintext. |
 | Session and exit status | [connection](cases/connection.ts) returns an existing session to a fresh process and rejects `conn` and `sub`. |
 | Unconfirmed publications | [publish](cases/publish.ts) interrupts QoS 1 before PUBACK. Check DUP on replay in both protocol versions, MQTT 5 session loss and unknown outcomes with retries disabled. |
 | Missing SUBACK | [subscribe](cases/subscribe.ts) closes the socket on SUBSCRIBE. Node `sub` exits early with retries enabled. |
