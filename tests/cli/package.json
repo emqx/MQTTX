@@ -1,0 +1,13 @@
+{
+  "name": "mqttx-cli-behavior",
+  "private": true,
+  "scripts": {
+    "test": "tsc && node --test dist/behavior.test.js",
+    "test:live": "tsc && node --test dist/live.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "18.19.76",
+    "mqtt-packet": "6.10.0",
+    "typescript": "5.9.3"
+  }
+}
