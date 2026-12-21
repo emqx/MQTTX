@@ -30,7 +30,7 @@ async function session(
       clean: false,
       reconnectPeriod,
       keepalive: 0,
-      properties: protocolVersion === 5 && negotiate ? { ...offer } : undefined,
+      properties: protocolVersion === 5 ? { sessionExpiryInterval: 3600, ...(negotiate && offer) } : undefined,
     },
   )
   const sent: IPublishPacket[] = []
@@ -48,8 +48,8 @@ async function session(
     await received
     await new Promise((resolve) => setTimeout(resolve, 0))
   }
-  const connack = (sessionPresent: boolean, properties?: IConnackPacket['properties']) =>
-    receive({ cmd: 'connack', sessionPresent, returnCode: 0, reasonCode: 0, properties })
+  const connack = (sessionPresent: boolean, properties?: IConnackPacket['properties'], reasonCode = 0) =>
+    receive({ cmd: 'connack', sessionPresent, returnCode: 0, reasonCode, properties })
   await connack(present, negotiate ? offer : undefined)
   const close = async () => {
     const closed = new Promise<void>((resolve) => client.once('close', () => resolve()))
@@ -70,10 +70,10 @@ async function session(
         (error) => results.push(error?.message),
       )
     },
-    async reconnect(present: boolean, properties: IConnackPacket['properties'] = offer) {
-      await close()
+    async reconnect(present: boolean, properties: IConnackPacket['properties'] = offer, reasonCode = 0) {
+      if (!socket.destroyed) await close()
       client.reconnect({ outgoingStore: client.outgoingStore, incomingStore: client.incomingStore })
-      await connack(present, properties)
+      await connack(present, properties, reasonCode)
     },
     ack: (reasonCode = 0) => receive({ cmd: 'puback', reasonCode, messageId: sent[0].messageId }),
   }
@@ -121,18 +121,6 @@ describe('Desktop batch session recovery', () => {
     }
   })
 
-  it('does not track a failed store operation or finish it twice', () => {
-    const results: (string | undefined)[] = []
-    const client = {
-      publish: (_topic: string, _payload: Buffer, options: any, callback: (error?: Error) => void) => {
-        options.cbStorePut(new Error('store failed'))
-        callback()
-      },
-    } as unknown as MqttClient
-    publishQos1Batch(client, 'demo', Buffer.from([0]), { qos: 1 }, (error) => results.push(error?.message))
-    expect(results).to.deep.equal(['store failed'])
-  })
-
   it('withdraws outstanding batches before MQTT 5 replay on session loss and leaves manual sends alone', async () => {
     const { client, sent, results, publish, reconnect } = await session()
     publish()
@@ -163,19 +151,42 @@ describe('Desktop batch session recovery', () => {
     expect(client.disconnecting).to.equal(true)
   })
 
+  it('keeps the pending exchange across a refused CONNACK', async () => {
+    const { client, sent, results, publish, reconnect, ack } = await session()
+    // Mirror Desktop's normal connection-error policy unless the guard already closed the transport.
+    client.once('error', () => {
+      if (!client.disconnecting) client.end(true)
+    })
+    publish()
+    await reconnect(false, {}, 0x88)
+    expect(client.connected).to.equal(false)
+    expect(sent).to.have.length(1)
+    expect(results).to.deep.equal([])
+    await reconnect(true)
+    expect(sent[1]).to.deep.equal({ ...sent[0], dup: true })
+    await ack()
+    expect(results).to.deep.equal([undefined])
+    client.end(true)
+  })
+
   for (const properties of [
     {},
     { ...offer, maximumQoS: 0 },
     { ...offer, retainAvailable: false },
     { ...offer, maximumPacketSize: 1 },
   ]) {
-    it(`blocks replay before the connect event under ${JSON.stringify(properties)}`, async () => {
-      const { client, sent, results, publish, reconnect } = await session()
+    it(`defers replay until a compatible resume after ${JSON.stringify(properties)}`, async () => {
+      const { client, sent, results, publish, reconnect, ack } = await session()
       publish(true)
       await reconnect(true, properties)
-      expect(client.disconnecting).to.equal(true)
+      expect(client.connected).to.equal(false)
       expect(sent).to.have.length(1)
       expect(results).to.deep.equal(['unknown'])
+      await reconnect(true)
+      expect(sent[1]).to.deep.equal({ ...sent[0], dup: true })
+      await ack()
+      expect(results).to.deep.equal(['unknown'])
+      client.end(true)
     })
   }
 

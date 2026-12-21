@@ -1,4 +1,4 @@
-import type { IClientPublishOptions, IConnackPacket, MqttClient } from 'mqtt'
+import type { IClientPublishOptions, IConnackPacket, IStream, MqttClient } from 'mqtt'
 import { once } from 'lodash'
 import { BatchPacket, calculatePublishSize, validateBatchSelection } from './batchPublishing'
 
@@ -38,21 +38,32 @@ export function publishQos1Batch(
   const pending = sessions.get(client)?.pending
   let id: number | undefined
   // MQTT.js 4 may call back again when it deletes the packet after a negative PUBACK.
-  const finish = once((error?: Error) => {
-    if (id !== undefined) pending?.delete(id)
-    callback(error)
-  })
+  const notify = once(callback)
   const cbStorePut = (error?: Error) => {
-    if (error) return finish(error)
+    if (error) return notify(error)
     // The in-memory store completes synchronously after MQTT.js allocates the packet ID.
     id = client.getLastMessageId!()
-    pending?.set(id, finish)
+    pending?.set(id, notify)
   }
   client.publish!(topic, payload, { ...options, cbStorePut }, (error) => {
-    // Forced shutdown can flush the callback before close. Its outcome is still unknown.
-    if (client.disconnecting && id !== undefined && error?.message === 'Connection closed') return
-    finish(error)
+    if (id !== undefined) {
+      // Forced shutdown can flush the callback before close reports Unknown.
+      if (client.disconnecting && error?.message === 'Connection closed') return
+      pending?.delete(id)
+    }
+    notify(error)
   })
+}
+
+// MQTT.js 4 checks disconnecting before replay. end(true) would also erase
+// the store, so close only the transport and restore automatic reconnect.
+function abortResume(client: MqttClient) {
+  client.disconnecting = true
+  client.prependOnceListener('close', () => {
+    client.disconnecting = false
+  })
+  const { stream } = client as MqttClient & { stream: IStream }
+  stream.destroy()
 }
 
 // MQTT.js 4 starts replaying its in-memory store before the connect event. Inspect CONNACK at packetreceive.
@@ -64,8 +75,10 @@ export function createBatchSessionGuard(
   const inFlight = new Set<number>()
   const session: BatchSession = { pending, inFlight }
   sessions.set(client, session)
+  const mqtt5 = client.options.protocolVersion === 5
+  const localPacketLimit = client.options.properties?.maximumPacketSize
   // The receive window is shared with ordinary QoS 1 and 2 messages on this connection.
-  if (client.options.protocolVersion === 5) {
+  if (mqtt5) {
     client.on('packetsend', (packet) => {
       if (packet.cmd === 'publish' && packet.qos && packet.messageId !== undefined) inFlight.add(packet.messageId)
     })
@@ -80,56 +93,60 @@ export function createBatchSessionGuard(
     })
   }
   const reportUnknown = () => {
-    for (const finish of pending.values()) finish(new Error(deliveryUnknown()))
+    for (const notify of pending.values()) notify(new Error(deliveryUnknown()))
   }
   client.on('close', () => {
+    // MQTT.js 4 copies the broker's limit into our CONNECT options.
+    if (pending.size && mqtt5 && client.options.properties) {
+      if (localPacketLimit) client.options.properties.maximumPacketSize = localPacketLimit
+      else delete client.options.properties.maximumPacketSize
+    }
     if (client.disconnecting || !client.options.reconnectPeriod) reportUnknown()
   })
   client.on('end', reportUnknown)
-  let hasSession = false
-  let pinned = false
+  const rejectResume = () => {
+    reportUnknown()
+    if (pending.size) abortResume(client)
+    else client.end(true)
+    return false
+  }
+  // No local selection state until the first successful CONNACK.
+  let pinned: boolean | undefined
   return (packet: IConnackPacket): boolean => {
-    const mqtt5 = client.options.protocolVersion === 5
-    if ((mqtt5 ? packet.reasonCode : packet.returnCode) !== 0) return true
-    const properties = packet.properties
+    if ((mqtt5 ? packet.reasonCode : packet.returnCode) !== 0) {
+      if (!pending.size) return true
+      // A refusal says nothing about the lifetime of the previous session.
+      abortResume(client)
+      return false
+    }
+    const { properties, sessionPresent } = packet
     session.limits = properties
     inFlight.clear()
     const offer = client.options.properties?.userProperties
     const selected = mqtt5 && validateBatchSelection(offer, properties?.userProperties)
-    const missingState = !hasSession && offer?.['batch-publish'] !== undefined
-    let blocked = mqtt5 && packet.sessionPresent && (missingState || (pinned && !selected))
-    hasSession = true
+    const missingState = pinned === undefined && offer?.['batch-publish'] !== undefined
+    if (mqtt5 && sessionPresent && (missingState || (pinned && !selected))) return rejectResume()
     pinned = selected
 
     // MQTT 3.1.1 with Clean Session off must retry even when Session Present is false.
-    if (mqtt5 ? !packet.sessionPresent : client.options.clean) {
-      for (const [id, finish] of pending) {
-        finish(new Error(deliveryUnknown()))
-        client.removeOutgoingMessage(id)
-      }
+    if (mqtt5 ? !sessionPresent : client.options.clean) {
+      reportUnknown()
+      for (const id of pending.keys()) client.removeOutgoingMessage(id)
       return true
     }
 
-    for (const id of pending.keys()) {
-      client.outgoingStore.get({ messageId: id }, (error: Error | null, stored: BatchPacket & { dup: boolean }) => {
-        // MQTT.js keeps the full topic and drops Topic Alias in its stored copy.
-        if (
-          error ||
-          properties?.maximumQoS === 0 ||
-          (stored.retain && properties?.retainAvailable === false) ||
-          (properties?.maximumPacketSize !== undefined &&
-            calculatePublishSize(stored, 5) > properties.maximumPacketSize)
-        ) {
-          blocked = true
-          return
-        }
+    // MQTT.js's synchronous memory store holds the full topic without the old alias.
+    const maxSize = properties?.maximumPacketSize
+    for (const messageId of pending.keys()) {
+      let allowed = false
+      client.outgoingStore.get({ messageId }, (error: Error | null, stored: BatchPacket & { dup: boolean }) => {
+        if (error || batchPublishLimit(client, stored)) return
+        if (maxSize !== undefined && calculatePublishSize(stored, 5) > maxSize) return
         stored.dup = true
+        allowed = true
       })
+      if (!allowed) return rejectResume()
     }
-    if (blocked) {
-      reportUnknown()
-      client.end(true)
-    }
-    return !blocked
+    return true
   }
 }
