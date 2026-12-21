@@ -375,9 +375,9 @@ import { Getter, Action } from 'vuex-class'
 import { ipcRenderer } from 'electron'
 import { MqttClient, IConnackPacket, IPublishPacket, IClientPublishOptions, IDisconnectPacket, Packet } from 'mqtt'
 import _ from 'lodash'
-import { Subject, Subscription, fromEvent } from 'rxjs'
+import { Subject, Subscription, fromEvent, merge, timer } from 'rxjs'
 import { Logger } from 'log4js'
-import { bufferTime, map, filter, takeUntil, shareReplay, distinctUntilChanged } from 'rxjs/operators'
+import { bufferTime, bufferWhen, map, filter, takeUntil, shareReplay, distinctUntilChanged } from 'rxjs/operators'
 
 import time from '@/utils/time'
 import matchMultipleSearch from '@/utils/matchMultipleSearch'
@@ -441,6 +441,9 @@ import {
   MESSAGES_BUFFER_TIME,
   mqttVersionDict,
 } from '@/utils/constant'
+
+// A client can outlive the connection page and still have a receive batch being saved.
+const receiveWrites = new WeakMap<Partial<MqttClient>, { flush: Subject<void>; pending: Set<Promise<void>> }>()
 
 /** Keep handshake diagnostics without logging credentials, authentication data or the will payload. */
 const packetForLog = (packet: Packet) =>
@@ -1067,12 +1070,25 @@ export default class ConnectionsDetail extends Vue {
     try {
       this.setLoadingState(mode, msgListRef, true)
       const version = this.messageQueryVersion
-      let _messages = this.recordMsgs.list.slice()
-      const { curMsgId, list, moreMsg } = await this.fetchMoreMessages(mode, _messages)
-      if (version !== this.messageQueryVersion) return
+      const current = this.recordMsgs.list
+      const isStale = () =>
+        version !== this.messageQueryVersion ||
+        (mode === 'before' && (current !== this.recordMsgs.list || msgListRef.$el?.scrollTop > 0))
+
+      if (mode === 'before') {
+        // Read only after both buffered and in-flight rows are available to the history cursor.
+        const writes = receiveWrites.get(this.client)
+        writes?.flush.next()
+        if (writes?.pending.size) {
+          await Promise.all(writes.pending)
+          if (isStale()) return
+        }
+      }
+      const { curMsgId, list, moreMsg } = await this.fetchMoreMessages(mode, current)
+      if (isStale()) return
       this.updatePaginationFlags(mode, moreMsg)
       if (list.length > 0) {
-        this.updateRecordMsgList(list, mode, _messages)
+        this.updateRecordMsgList(list, mode, current.slice())
         this.scrollToMessage(curMsgId as string, mode)
       }
     } catch (error) {
@@ -1770,16 +1786,23 @@ export default class ConnectionsDetail extends Vue {
       shareReplay(1),
     )
 
-    // Save messages with QoS filtering
+    // Save once per second, or earlier when the user scrolls up for history.
+    const writes = receiveWrites.get(client) ?? { flush: new Subject<void>(), pending: new Set<Promise<void>>() }
+    receiveWrites.set(client, writes)
     subscriptions.add(
       messageSubject$
         .pipe(
           filter((message: MessageModel) => !ignoreQoS0Message(message.qos)),
-          bufferTime(1000),
+          bufferWhen(() => merge(timer(MESSAGES_BUFFER_TIME), writes.flush)),
         )
-        .subscribe((messages: MessageModel[]) => {
-          if (messages.length) {
-            this.saveMessage(id, messages)
+        .subscribe(async (messages: MessageModel[]) => {
+          if (!messages.length) return
+          const save = this.saveMessage(id, messages)
+          writes.pending.add(save)
+          try {
+            await save
+          } finally {
+            writes.pending.delete(save)
           }
         }),
     )
