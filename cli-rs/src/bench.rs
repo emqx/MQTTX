@@ -7,7 +7,7 @@ use crate::{log, payload};
 use bytes::Bytes;
 use futures_util::{stream::FuturesUnordered, StreamExt};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::time::{interval, sleep, MissedTickBehavior};
 
@@ -15,6 +15,7 @@ use tokio::time::{interval, sleep, MissedTickBehavior};
 struct Stats {
     connected: AtomicU64,
     subscribed: AtomicU64,
+    granted: AtomicU64,
     exhausted: AtomicU64,
     total: AtomicU64,
     failed: AtomicU64,
@@ -133,7 +134,6 @@ struct ConnectionState {
 impl ConnectionState {
     fn connected(&mut self, stats: &Stats, count: u32, id: &str) {
         self.online = true;
-        self.retries = 0;
         let n = stats.connected.fetch_add(1, Relaxed) + 1;
         if self.seen_connack {
             log::success(&format!("[{n}/{count}] - Client ID: {id}, Reconnected"));
@@ -143,7 +143,7 @@ impl ConnectionState {
         }
     }
 
-    async fn reconnect(&mut self, common: &Common, stats: &Stats, count: u32, id: &str, error: PollError) -> bool {
+    fn reconnect(&mut self, common: &Common, stats: &Stats, count: u32, id: &str, error: PollError) -> bool {
         let prefix = || format!("[{}/{count}] - Client ID: {id}", stats.connected.load(Relaxed));
         log::fail(&format!("{}, {error}", prefix()));
         if self.online {
@@ -196,13 +196,16 @@ pub async fn conn(c: BenchConnCmd) -> i32 {
             let mut state = ConnectionState::default();
             loop {
                 match el.poll().await {
-                    Ok(Event::ConnAck { .. }) => state.connected(&stats, count, &id),
+                    Ok(Event::ConnAck { .. }) => {
+                        state.connected(&stats, count, &id);
+                        state.retries = 0;
+                    }
                     Ok(Event::Disconnect { code, reason }) => log::warn(&format!(
                         "Client ID: {id}, The Broker has actively disconnected, Reason: {reason} (Code: {code})"
                     )),
                     Ok(_) => {}
                     Err(e) => {
-                        if !state.reconnect(&common, &stats, count, &id, e).await {
+                        if !state.reconnect(&common, &stats, count, &id, e) {
                             return;
                         }
                     }
@@ -277,13 +280,16 @@ pub async fn publish(c: BenchPubCmd) -> i32 {
                         }
                     }
                     event = el.poll() => match event {
-                        Ok(Event::ConnAck { .. }) => state.connected(&stats, count, &id),
+                        Ok(Event::ConnAck { .. }) => {
+                            state.connected(&stats, count, &id);
+                            state.retries = 0;
+                        }
                         Ok(Event::Disconnect { code, reason }) => log::warn(&format!(
                             "Client ID: {id}, The Broker has actively disconnected, Reason: {reason} (Code: {code})"
                         )),
                         Ok(_) => {}
                         Err(e) => {
-                            if !state.reconnect(&common, &stats, count, &id, e).await {
+                            if !state.reconnect(&common, &stats, count, &id, e) {
                                 return;
                             }
                         }
@@ -379,11 +385,9 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
     let stats = Arc::new(Stats::default());
     let common = Arc::new(p.common.clone());
     let username = p.common.username.clone();
-    let denials = Arc::new(Mutex::new(Vec::new()));
     let filter_count = u64::from(count) * c.topic.len() as u64;
     let start = spawn_all(&p, &stats, |i, id, client, mut el| {
         let (stats, common, props) = (stats.clone(), common.clone(), props.clone());
-        let denials = denials.clone();
         let topics: Vec<String> = c
             .topic
             .iter()
@@ -392,29 +396,35 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
         let subs = subscriptions(&topics, &c.sub);
         async move {
             let mut state = ConnectionState::default();
-            let mut subscribed = false;
+            let mut granted = None;
             loop {
                 match el.poll().await {
                     Ok(Event::ConnAck { .. }) => {
                         state.connected(&stats, count, &id);
-                        if client.subscribe(&subs, props.clone()).await.is_err() {
-                            return;
+                        if let Err(e) = client.subscribe(&subs, props.clone()).await {
+                            log::fail(&e);
+                            std::process::exit(1);
                         }
                     }
                     Ok(Event::SubAck(codes)) => {
-                        if !subscribed {
-                            let mut failures = denials.lock().unwrap();
-                            for (sub, code) in subs.iter().zip(&codes) {
-                                if let Err(reason) = code {
-                                    failures.push(format!(
-                                        "Client ID: {id}, Subscription negated to \"{}\" with code {reason}",
-                                        sub.topic_filter
-                                    ));
-                                }
-                            }
-                            subscribed = true;
-                            stats.subscribed.fetch_add(1, Relaxed);
+                        if granted.is_some() {
+                            continue;
                         }
+                        for (sub, code) in subs.iter().zip(&codes) {
+                            if let Err(reason) = code {
+                                log::fail(&format!(
+                                    "Client ID: {id}, Subscription negated to {:?} with code {reason}",
+                                    sub.topic_filter
+                                ));
+                            }
+                        }
+                        let accepted = codes.iter().filter(|code| code.is_ok()).count() as u64;
+                        if accepted > 0 {
+                            state.retries = 0;
+                        }
+                        granted = Some(accepted);
+                        stats.granted.fetch_add(accepted, Relaxed);
+                        stats.subscribed.fetch_add(1, Relaxed);
                     }
                     Ok(Event::Publish(_)) => {
                         stats.total.fetch_add(1, Relaxed);
@@ -424,7 +434,11 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
                     )),
                     Ok(_) => {}
                     Err(e) => {
-                        if !state.reconnect(&common, &stats, count, &id, e).await {
+                        if let Some(accepted) = granted.take() {
+                            stats.subscribed.fetch_sub(1, Relaxed);
+                            stats.granted.fetch_sub(accepted, Relaxed);
+                        }
+                        if !state.reconnect(&common, &stats, count, &id, e) {
                             return;
                         }
                     }
@@ -437,20 +451,14 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
     while stats.subscribed.load(Relaxed) < count as u64 {
         sleep(Duration::from_millis(5)).await;
     }
-    {
-        let failures = denials.lock().unwrap();
-        let granted = filter_count - failures.len() as u64;
-        if failures.is_empty() {
-            log::success("All connections subscribed");
-        } else if granted > 0 {
-            log::warn(&format!("Subscribed {granted} of {filter_count} subscriptions"));
-        }
-        for message in failures.iter() {
-            log::fail(message);
-        }
-        if granted == 0 {
-            return 1;
-        }
+    let granted = stats.granted.load(Relaxed);
+    if granted == 0 {
+        return 1;
+    }
+    if granted == filter_count {
+        log::success("All connections subscribed");
+    } else {
+        log::warn(&format!("Subscribed {granted} of {filter_count} subscriptions"));
     }
     stats.started.store(true, Relaxed);
     let ready_at = Instant::now();
