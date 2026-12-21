@@ -205,6 +205,7 @@ import {
   AgentCompactionPart,
   AgentConnectionPart,
   AgentMessage,
+  AgentMessagePart,
   AgentSkillPart,
 } from '@/types/agent'
 import { formatBytes } from '@/utils/formatter'
@@ -287,19 +288,21 @@ export default class AgentMessages extends Vue {
     if (message.reasoning && !parts.some((part) => part.type === 'reasoning')) {
       blocks.push({ kind: 'reasoning', part: { text: message.reasoning }, streaming: false })
     }
-    let steps: any[] = []
-    let pendingApprovals: any[] = []
+    let steps: Extract<AgentMessagePart, { type: 'tool' }>[] = []
     const flush = () => {
-      if (steps.length) {
+      if (!steps.length) return
+      const pendingApprovals = steps.filter((part) => part.state === 'awaiting-approval')
+      // A lone pending connection is already described by its prompt. Keep parallel targets visible.
+      const waitingToConnect = steps.length === 1 && pendingApprovals[0]?.toolName === 'connect'
+      if (!waitingToConnect) {
         // A finished save_files shows a file card right after its step group
-        const saved = steps.filter((part: any) => part.toolName === 'save_files' && part.state === 'done')
+        const saved = steps.filter((part) => part.toolName === 'save_files' && part.state === 'done')
         blocks.push({ kind: 'steps', steps })
         for (const part of saved) blocks.push({ kind: 'file', part })
-        steps = []
       }
+      steps = []
       if (pendingApprovals.length) {
         blocks.push({ kind: 'approval', part: pendingApprovals[0], pendingCount: pendingApprovals.length })
-        pendingApprovals = []
       }
     }
     for (let i = 0; i < parts.length; i += 1) {
@@ -322,7 +325,6 @@ export default class AgentMessages extends Vue {
         blocks.push({ kind: 'credentials', state: stale ? 'error' : part.state })
       } else if (part.type === 'tool') {
         steps.push(part)
-        if (part.state === 'awaiting-approval') pendingApprovals.push(part)
       }
     }
     flush()

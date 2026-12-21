@@ -19,6 +19,7 @@
     :part="block.part"
     :connection-names="connectionNames"
     :pending-count="block.pendingCount || 1"
+    @view="$emit('view', $event)"
     @decide="$emit('approve', { toolCallId: block.part.toolCallId, decision: $event })"
   />
   <div v-else-if="block.kind === 'stepLimit'" class="notice">
