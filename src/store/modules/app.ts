@@ -1,12 +1,19 @@
 import Vue from 'vue'
-import { normalizeBatchStorageMode, normalizeBatchMaxItems, normalizeBatchMaxBytes } from '@/utils/data'
+import {
+  DEFAULT_AGENT_MAX_STEPS,
+  DEFAULT_AI_API_HOST,
+  DEFAULT_AI_MODEL,
+  DEFAULT_MAX_PAYLOAD_DISPLAY_SIZE,
+  normalizeAgentMaxSteps,
+  normalizeBatchMaxBytes,
+  normalizeBatchMaxItems,
+  normalizeBatchStorageMode,
+  normalizeMaxPayloadDisplaySize,
+} from '@/utils/data'
 import log4js from 'log4js'
 import useServices from '@/database/useServices'
 import { getGlobal } from '@electron/remote'
 import { ipcRenderer } from 'electron'
-import { DEFAULT_MAX_PAYLOAD_DISPLAY_SIZE, normalizeMaxPayloadDisplaySize } from '@/utils/data'
-import { DEFAULT_AGENT_MAX_STEPS, normalizeAgentMaxSteps } from '@/utils/data'
-import { DEFAULT_AI_API_HOST, DEFAULT_AI_MODEL } from '@/utils/ai/defaults'
 import { DEFAULT_AGENT_REASONING, migrateLegacyThinkingModel, normalizeAgentReasoning } from '@/utils/ai/reasoning'
 import type { AgentReasoning } from '@/utils/ai/reasoning'
 import { ENABLE_HARDWARE_ACCELERATION_SETTING_KEY, getEnableHardwareAccelerationSetting } from '@/utils/settings'

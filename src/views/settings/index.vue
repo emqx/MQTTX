@@ -690,12 +690,13 @@ import ExportData from '@/components/ExportData.vue'
 import ClearUpHistoryData from '@/components/ClearUpHistoryData.vue'
 import ClickOutside from 'vue-click-outside'
 import _ from 'lodash'
-import { DEFAULT_AI_API_HOST, DEFAULT_AI_MODEL } from '@/utils/ai/defaults'
 import { AImodelsOptions, AIAPIHostOptions, getModelLabel, getReasoningEfforts } from '@/utils/ai/models'
 import { effectiveReasoning, reasoningLabelKey, reasoningLevelsFor, type AgentReasoning } from '@/utils/ai/reasoning'
 import type { PermissionMode } from '@/utils/ai/agent/approval'
 import { isAutoConfirmedInSession, rememberAutoConfirmed } from '@/utils/ai/agent/permissionMode'
 import {
+  DEFAULT_AI_API_HOST,
+  DEFAULT_AI_MODEL,
   MAX_AGENT_MAX_STEPS,
   MIN_BATCH_MAX_ITEMS,
   MAX_BATCH_MAX_ITEMS,

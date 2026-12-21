@@ -19,36 +19,32 @@ export const loadSystemPrompt = (lang: Language): string =>
 
 // Reasoning values a model honours, for `reasoningEfforts`. A model without the list takes every level,
 // because its provider package maps each one itself.
-/** GPT-5.2 and later added `xhigh` */
-const GPT_5_2_EFFORTS: ReasoningEffort[] = ['none', 'low', 'medium', 'high', 'xhigh']
-/** Models that cannot turn reasoning off and accept up to `max` */
-const NO_OFF_MAX_EFFORTS: ReasoningEffort[] = ['low', 'medium', 'high', 'xhigh', 'max']
-/** Models that cannot turn reasoning off and accept up to `xhigh` */
-const NO_OFF_XHIGH_EFFORTS: ReasoningEffort[] = ['low', 'medium', 'high', 'xhigh']
-/** The `reasoning_effort` values OpenAI-compatible servers accept for their reasoning models */
-const COMPATIBLE_EFFORTS: ReasoningEffort[] = ['low', 'medium', 'high']
-/** Models that can only turn thinking on or off */
-const ON_OFF_EFFORTS: ReasoningEffort[] = ['none', 'high']
+/** Supports Off through xhigh (Max maps to xhigh) */
+const NONE_TO_XHIGH_EFFORTS: ReasoningEffort[] = ['none', 'low', 'medium', 'high', 'xhigh']
+/** Cannot turn reasoning off; supports Low through Max */
+const LOW_TO_MAX_EFFORTS: ReasoningEffort[] = ['low', 'medium', 'high', 'max']
+/** Cannot turn reasoning off; supports Low through xhigh (Max maps to xhigh) */
+const LOW_TO_XHIGH_EFFORTS: ReasoningEffort[] = ['low', 'medium', 'high', 'xhigh']
+/** Cannot turn reasoning off; supports Low through High */
+const LOW_TO_HIGH_EFFORTS: ReasoningEffort[] = ['low', 'medium', 'high']
+/** Cannot turn reasoning off and has no Medium level */
+const LOW_HIGH_MAX_EFFORTS: ReasoningEffort[] = ['low', 'high', 'max']
 /** DeepSeek V4 maps Medium to High */
 const DEEPSEEK_EFFORTS: ReasoningEffort[] = ['none', 'low', 'high', 'max']
-/** Gemini 3 cannot turn thinking off; `none` only lowers it to the minimum level */
-const GEMINI_3_EFFORTS: ReasoningEffort[] = ['minimal', 'low', 'medium', 'high']
-/** Gemini Helium accepts minimal through xhigh */
-const GEMINI_HELIUM_EFFORTS: ReasoningEffort[] = ['minimal', 'low', 'medium', 'high', 'xhigh']
-/** Perplexity cannot turn reasoning off */
-const PERPLEXITY_EFFORTS: ReasoningEffort[] = ['low', 'medium', 'high', 'xhigh']
+/** Models that can only turn thinking on or off */
+const ON_OFF_EFFORTS: ReasoningEffort[] = ['none', 'high']
 
 /** The OpenAI models; Azure OpenAI serves the same ones under a `deployment-` id (see below) */
 const OPENAI_MODELS = [
-  { value: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', reasoningEfforts: NO_OFF_MAX_EFFORTS, contextWindow: 1050000 },
-  { value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', reasoningEfforts: NO_OFF_MAX_EFFORTS, contextWindow: 1050000 },
-  { value: 'gpt-6.2-astra', label: 'GPT-6.2 Astra', reasoningEfforts: NO_OFF_MAX_EFFORTS, contextWindow: 1050000 },
+  { value: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', reasoningEfforts: LOW_TO_MAX_EFFORTS, contextWindow: 1050000 },
+  { value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', reasoningEfforts: LOW_TO_MAX_EFFORTS, contextWindow: 1050000 },
+  { value: 'gpt-6.2-astra', label: 'GPT-6.2 Astra', reasoningEfforts: LOW_TO_MAX_EFFORTS, contextWindow: 1050000 },
   { value: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', contextWindow: 1050000 },
   { value: 'gpt-6-luna', label: 'GPT-6 Luna', contextWindow: 1050000 },
   { value: 'gpt-5.6', label: 'GPT-5.6', contextWindow: 1050000 },
-  { value: 'gpt-5.4', label: 'GPT-5.4', reasoningEfforts: GPT_5_2_EFFORTS, contextWindow: 1050000 },
-  { value: 'gpt-5.4-mini', label: 'GPT-5.4 mini', reasoningEfforts: GPT_5_2_EFFORTS, contextWindow: 400000 },
-  { value: 'gpt-5.2', label: 'GPT-5.2', reasoningEfforts: GPT_5_2_EFFORTS, contextWindow: 400000 },
+  { value: 'gpt-5.4', label: 'GPT-5.4', reasoningEfforts: NONE_TO_XHIGH_EFFORTS, contextWindow: 1050000 },
+  { value: 'gpt-5.4-mini', label: 'GPT-5.4 mini', reasoningEfforts: NONE_TO_XHIGH_EFFORTS, contextWindow: 400000 },
+  { value: 'gpt-5.2', label: 'GPT-5.2', reasoningEfforts: NONE_TO_XHIGH_EFFORTS, contextWindow: 400000 },
 ]
 
 // Resolve SDK factories on first use so importing the model list does not evaluate every provider.
@@ -59,17 +55,6 @@ const lazy =
 
 const createOpenAI = lazy(() => require('@ai-sdk/openai').createOpenAI)
 
-/**
- * Configuration for available AI models across different providers.
- *
- * This array defines the supported AI models for MQTTX Agent, organized by provider.
- * Each provider entry includes:
- * - value: The provider name identifier
- * - children: Array of available models for that provider
- * - providerCreator: Function to create the appropriate provider instance
- *
- * The structure follows the AImodelsOptionsModel type defined in types/agent.ts
- */
 export const withPerplexityIntegrationHeader = (
   options: PerplexityProviderSettings = {},
 ): PerplexityProviderSettings => {
@@ -95,6 +80,17 @@ export const withPerplexityIntegrationHeader = (
     : options
 }
 
+/**
+ * Configuration for available AI models across different providers.
+ *
+ * This array defines the supported AI models for MQTTX Agent, organized by provider.
+ * Each provider entry includes:
+ * - value: The provider name identifier
+ * - children: Array of available models for that provider
+ * - providerCreator: Function to create the appropriate provider instance
+ *
+ * The structure follows the AImodelsOptionsModel type defined in types/agent.ts
+ */
 export const AImodelsOptions: AImodelsOptionsModel = [
   {
     value: 'DeepSeek' as const,
@@ -126,20 +122,20 @@ export const AImodelsOptions: AImodelsOptionsModel = [
       {
         value: 'claude-opus-5-5',
         label: 'Claude Opus 5.5',
-        reasoningEfforts: NO_OFF_MAX_EFFORTS,
+        reasoningEfforts: LOW_TO_MAX_EFFORTS,
         contextWindow: 1000000,
       },
       {
         value: 'claude-sonnet-5-5',
         label: 'Claude Sonnet 5.5',
-        reasoningEfforts: NO_OFF_MAX_EFFORTS,
+        reasoningEfforts: LOW_TO_MAX_EFFORTS,
         contextWindow: 1000000,
       },
       { value: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', contextWindow: 1000000 },
       {
         value: 'claude-fable-5-2',
         label: 'Claude Fable 5.2',
-        reasoningEfforts: NO_OFF_MAX_EFFORTS,
+        reasoningEfforts: LOW_TO_MAX_EFFORTS,
         contextWindow: 1000000,
       },
       { value: 'claude-opus-4-8', label: 'Claude Opus 4.8', contextWindow: 1000000 },
@@ -151,9 +147,9 @@ export const AImodelsOptions: AImodelsOptionsModel = [
   {
     value: 'xAI' as const,
     children: [
-      { value: 'grok-4.7', label: 'Grok 4.7', reasoningEfforts: NO_OFF_XHIGH_EFFORTS, contextWindow: 500000 },
-      { value: 'grok-4.6', label: 'Grok 4.6', reasoningEfforts: NO_OFF_XHIGH_EFFORTS, contextWindow: 500000 },
-      { value: 'grok-4.5', label: 'Grok 4.5', reasoningEfforts: NO_OFF_XHIGH_EFFORTS, contextWindow: 500000 },
+      { value: 'grok-4.7', label: 'Grok 4.7', reasoningEfforts: LOW_TO_XHIGH_EFFORTS, contextWindow: 500000 },
+      { value: 'grok-4.6', label: 'Grok 4.6', reasoningEfforts: LOW_TO_XHIGH_EFFORTS, contextWindow: 500000 },
+      { value: 'grok-4.5', label: 'Grok 4.5', reasoningEfforts: LOW_TO_XHIGH_EFFORTS, contextWindow: 500000 },
       { value: 'grok-4.3', label: 'Grok 4.3', contextWindow: 1000000 },
       { value: 'grok-4.20-reasoning', label: 'Grok 4.20 Reasoning', reasoning: false, contextWindow: 1000000 },
       { value: 'grok-4.20-non-reasoning', label: 'Grok 4.20', reasoning: false, contextWindow: 1000000 },
@@ -166,43 +162,43 @@ export const AImodelsOptions: AImodelsOptionsModel = [
       {
         value: 'gemini-helium',
         label: 'Gemini Helium',
-        reasoningEfforts: GEMINI_HELIUM_EFFORTS,
+        reasoningEfforts: LOW_TO_XHIGH_EFFORTS,
         contextWindow: 1048576,
       },
       {
         value: 'gemini-4-neon',
         label: 'Gemini 4 Neon',
-        reasoningEfforts: NO_OFF_XHIGH_EFFORTS,
+        reasoningEfforts: LOW_TO_XHIGH_EFFORTS,
         contextWindow: 1048576,
       },
       {
         value: 'gemini-4-hydrogen',
         label: 'Gemini 4 Hydrogen',
-        reasoningEfforts: NO_OFF_XHIGH_EFFORTS,
+        reasoningEfforts: LOW_TO_XHIGH_EFFORTS,
         contextWindow: 1048576,
       },
       {
         value: 'gemini-4-carbon',
         label: 'Gemini 4 Carbon',
-        reasoningEfforts: COMPATIBLE_EFFORTS,
+        reasoningEfforts: LOW_TO_HIGH_EFFORTS,
         contextWindow: 1048576,
       },
       {
         value: 'gemini-3.8-flash',
         label: 'Gemini 3.8 Flash',
-        reasoningEfforts: COMPATIBLE_EFFORTS,
+        reasoningEfforts: LOW_TO_HIGH_EFFORTS,
         contextWindow: 1048576,
       },
       {
         value: 'gemini-3.6-flash',
         label: 'Gemini 3.6 Flash',
-        reasoningEfforts: GEMINI_3_EFFORTS,
+        reasoningEfforts: LOW_TO_HIGH_EFFORTS,
         contextWindow: 1048576,
       },
       {
         value: 'gemini-3.5-flash-lite',
         label: 'Gemini 3.5 Flash-Lite',
-        reasoningEfforts: GEMINI_3_EFFORTS,
+        reasoningEfforts: LOW_TO_HIGH_EFFORTS,
         contextWindow: 1048576,
       },
       { value: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite', contextWindow: 1048576 },
@@ -221,21 +217,21 @@ export const AImodelsOptions: AImodelsOptionsModel = [
       {
         value: 'deepseek-ai/DeepSeek-V4-Flash-Vision-Exp',
         label: 'DeepSeek V4 Flash Vision',
-        reasoningEfforts: COMPATIBLE_EFFORTS,
+        reasoningEfforts: LOW_TO_HIGH_EFFORTS,
         contextWindow: 1000000,
       },
       {
         value: 'deepseek-ai/DeepSeek-V4-Flash-0731',
         label: 'DeepSeek V4 Flash',
         vision: false,
-        reasoningEfforts: COMPATIBLE_EFFORTS,
+        reasoningEfforts: LOW_TO_HIGH_EFFORTS,
         contextWindow: 1000000,
       },
       {
         value: 'Qwen/Qwen3.8-2.4T-A95B',
         label: 'Qwen3.8 2.4T A95B',
         vision: false,
-        reasoningEfforts: COMPATIBLE_EFFORTS,
+        reasoningEfforts: LOW_TO_HIGH_EFFORTS,
         contextWindow: 1049000,
       },
       {
@@ -266,7 +262,7 @@ export const AImodelsOptions: AImodelsOptionsModel = [
         value: 'qwen3.7-max',
         label: 'Qwen3.7 Max',
         vision: false,
-        reasoningEfforts: GPT_5_2_EFFORTS,
+        reasoningEfforts: NONE_TO_XHIGH_EFFORTS,
         contextWindow: 1000000,
       },
     ],
@@ -278,13 +274,13 @@ export const AImodelsOptions: AImodelsOptionsModel = [
       {
         value: 'mistral-5-flash',
         label: 'Mistral 5 Flash',
-        reasoningEfforts: ['low', 'high', 'max'],
+        reasoningEfforts: LOW_HIGH_MAX_EFFORTS,
         contextWindow: 1048576,
       },
       {
         value: 'mistral-5-nano',
         label: 'Mistral 5 Nano',
-        reasoningEfforts: ['low', 'high', 'max'],
+        reasoningEfforts: LOW_HIGH_MAX_EFFORTS,
         contextWindow: 1048576,
       },
       { value: 'mistral-large-latest', label: 'Mistral Large', reasoning: false, contextWindow: 1048576 },
@@ -306,20 +302,20 @@ export const AImodelsOptions: AImodelsOptionsModel = [
         value: 'openai/gpt-oss-120b',
         label: 'GPT-OSS 120B',
         vision: false,
-        reasoningEfforts: COMPATIBLE_EFFORTS,
+        reasoningEfforts: LOW_TO_HIGH_EFFORTS,
         contextWindow: 131072,
       },
       {
         value: 'openai/gpt-oss-20b',
         label: 'GPT-OSS 20B',
         vision: false,
-        reasoningEfforts: COMPATIBLE_EFFORTS,
+        reasoningEfforts: LOW_TO_HIGH_EFFORTS,
         contextWindow: 131072,
       },
       {
         value: 'qwen/qwen3.8-27b',
         label: 'Qwen3.8 27B',
-        reasoningEfforts: COMPATIBLE_EFFORTS,
+        reasoningEfforts: LOW_TO_HIGH_EFFORTS,
         contextWindow: 131072,
       },
       {
@@ -356,38 +352,38 @@ export const AImodelsOptions: AImodelsOptionsModel = [
       {
         value: 'deepseek-ai/DeepSeek-V4.1-Flash',
         label: 'DeepSeek V4.1 Flash',
-        reasoningEfforts: ['low', 'high', 'max'],
+        reasoningEfforts: LOW_HIGH_MAX_EFFORTS,
         contextWindow: 1048576,
       },
       {
         value: 'moonshotai/Kimi-K3',
         label: 'Kimi K3',
-        reasoningEfforts: ['low', 'high', 'max'],
+        reasoningEfforts: LOW_HIGH_MAX_EFFORTS,
         contextWindow: 1048576,
       },
       {
         value: 'zai-org/GLM-5.3',
         label: 'GLM-5.3',
         vision: false,
-        reasoningEfforts: ['low', 'high', 'max'],
+        reasoningEfforts: LOW_HIGH_MAX_EFFORTS,
         contextWindow: 1048575,
       },
       {
         value: 'MiniMaxAI/MiniMax-M3.1-Flash',
         label: 'MiniMax M3.1 Flash',
-        reasoningEfforts: COMPATIBLE_EFFORTS,
+        reasoningEfforts: LOW_TO_HIGH_EFFORTS,
         contextWindow: 1048576,
       },
       {
         value: 'stepfun-ai/Step-5',
         label: 'Step 5',
-        reasoningEfforts: COMPATIBLE_EFFORTS,
+        reasoningEfforts: LOW_TO_HIGH_EFFORTS,
         contextWindow: 1048576,
       },
       {
         value: 'meta-models/Muse-Spark-Open-816B-A42B',
         label: 'Muse Spark Open',
-        reasoningEfforts: COMPATIBLE_EFFORTS,
+        reasoningEfforts: LOW_TO_HIGH_EFFORTS,
         contextWindow: 1048576,
       },
     ],
@@ -399,13 +395,13 @@ export const AImodelsOptions: AImodelsOptionsModel = [
       {
         value: 'accounts/fireworks/models/deepseek-v4p1-flash-1214',
         label: 'DeepSeek V4.1 Flash 1214',
-        reasoningEfforts: ['low', 'high', 'max'],
+        reasoningEfforts: LOW_HIGH_MAX_EFFORTS,
         contextWindow: 1048576,
       },
       {
         value: 'accounts/fireworks/models/minimax-m4',
         label: 'MiniMax M4',
-        reasoningEfforts: COMPATIBLE_EFFORTS,
+        reasoningEfforts: LOW_TO_HIGH_EFFORTS,
         contextWindow: 1048576,
       },
       {
@@ -417,20 +413,20 @@ export const AImodelsOptions: AImodelsOptionsModel = [
       {
         value: 'accounts/fireworks/models/kimi-k3',
         label: 'Kimi K3',
-        reasoningEfforts: ['low', 'medium', 'high', 'max'],
+        reasoningEfforts: LOW_TO_MAX_EFFORTS,
         contextWindow: 1048576,
       },
       {
         value: 'accounts/fireworks/models/glm-5p3',
         label: 'GLM-5.3',
         vision: false,
-        reasoningEfforts: ['low', 'high', 'max'],
+        reasoningEfforts: LOW_HIGH_MAX_EFFORTS,
         contextWindow: 1048573,
       },
       {
         value: 'accounts/fireworks/models/glm-5p3-flash',
         label: 'GLM-5.3 Flash',
-        reasoningEfforts: ['low', 'high', 'max'],
+        reasoningEfforts: LOW_HIGH_MAX_EFFORTS,
         contextWindow: 1048573,
       },
     ],
@@ -455,25 +451,25 @@ export const AImodelsOptions: AImodelsOptionsModel = [
       {
         value: 'Qwen/Qwen4-Max',
         label: 'Qwen4 Max',
-        reasoningEfforts: COMPATIBLE_EFFORTS,
+        reasoningEfforts: LOW_TO_HIGH_EFFORTS,
         contextWindow: 1000000,
       },
       {
         value: 'moonshotai/Kimi-K3.1-Pro',
         label: 'Kimi K3.1 Pro',
-        reasoningEfforts: ['low', 'high', 'max'],
+        reasoningEfforts: LOW_HIGH_MAX_EFFORTS,
         contextWindow: 1048576,
       },
       {
         value: 'zai-org/GLM-5.3-Flash',
         label: 'GLM-5.3 Flash',
-        reasoningEfforts: ['low', 'high', 'max'],
+        reasoningEfforts: LOW_HIGH_MAX_EFFORTS,
         contextWindow: 1048576,
       },
       {
         value: 'meta-models/Muse-Glimmer-1.5-30B',
         label: 'Muse Glimmer 1.5',
-        reasoningEfforts: COMPATIBLE_EFFORTS,
+        reasoningEfforts: LOW_TO_HIGH_EFFORTS,
         contextWindow: 1048576,
       },
       {
@@ -491,16 +487,16 @@ export const AImodelsOptions: AImodelsOptionsModel = [
       {
         value: 'inkling-2-small',
         label: 'Inkling 2 Small',
-        reasoningEfforts: COMPATIBLE_EFFORTS,
+        reasoningEfforts: LOW_TO_HIGH_EFFORTS,
         contextWindow: 262144,
       },
-      { value: 'qwen-3.8-27b', label: 'Qwen 3.8 27B', reasoningEfforts: COMPATIBLE_EFFORTS, contextWindow: 131072 },
-      { value: 'gemma-4-31b', label: 'Gemma 4 31B', reasoningEfforts: COMPATIBLE_EFFORTS, contextWindow: 131072 },
+      { value: 'qwen-3.8-27b', label: 'Qwen 3.8 27B', reasoningEfforts: LOW_TO_HIGH_EFFORTS, contextWindow: 131072 },
+      { value: 'gemma-4-31b', label: 'Gemma 4 31B', reasoningEfforts: LOW_TO_HIGH_EFFORTS, contextWindow: 131072 },
       {
         value: 'gpt-oss-120b',
         label: 'GPT-OSS 120B',
         vision: false,
-        reasoningEfforts: COMPATIBLE_EFFORTS,
+        reasoningEfforts: LOW_TO_HIGH_EFFORTS,
         contextWindow: 131072,
       },
     ],
@@ -512,19 +508,19 @@ export const AImodelsOptions: AImodelsOptionsModel = [
       {
         value: 'kimi-k3.1-pro',
         label: 'Kimi K3.1 Pro',
-        reasoningEfforts: ['low', 'high', 'max'],
+        reasoningEfforts: LOW_HIGH_MAX_EFFORTS,
         contextWindow: 1048576,
       },
       {
         value: 'kimi-k3.1-pro-highspeed',
         label: 'Kimi K3.1 Pro Highspeed',
-        reasoningEfforts: ['low', 'high', 'max'],
+        reasoningEfforts: LOW_HIGH_MAX_EFFORTS,
         contextWindow: 1048576,
       },
       {
         value: 'kimi-k3',
         label: 'Kimi K3',
-        reasoningEfforts: ['low', 'high', 'max'],
+        reasoningEfforts: LOW_HIGH_MAX_EFFORTS,
         contextWindow: 1048576,
       },
     ],
@@ -536,7 +532,7 @@ export const AImodelsOptions: AImodelsOptionsModel = [
       {
         value: 'minimax-m3.1-flash',
         label: 'MiniMax M3.1 Flash',
-        reasoningEfforts: NO_OFF_MAX_EFFORTS,
+        reasoningEfforts: LOW_TO_MAX_EFFORTS,
         contextWindow: 1000000,
       },
       { value: 'minimax-m3', label: 'MiniMax M3', vision: false, contextWindow: 1000000 },
@@ -562,14 +558,14 @@ export const AImodelsOptions: AImodelsOptionsModel = [
         value: 'perplexity/sonar',
         label: 'Perplexity Sonar',
         vision: false,
-        reasoningEfforts: PERPLEXITY_EFFORTS,
+        reasoningEfforts: LOW_TO_XHIGH_EFFORTS,
         contextWindow: 128000,
       },
-      { value: 'fast', label: 'Perplexity Agent (fast)', vision: false, reasoningEfforts: PERPLEXITY_EFFORTS },
-      { value: 'low', label: 'Perplexity Agent (low)', vision: false, reasoningEfforts: PERPLEXITY_EFFORTS },
-      { value: 'medium', label: 'Perplexity Agent (medium)', vision: false, reasoningEfforts: PERPLEXITY_EFFORTS },
-      { value: 'high', label: 'Perplexity Agent (high)', vision: false, reasoningEfforts: PERPLEXITY_EFFORTS },
-      { value: 'xhigh', label: 'Perplexity Agent (xhigh)', vision: false, reasoningEfforts: PERPLEXITY_EFFORTS },
+      { value: 'fast', label: 'Perplexity Agent (fast)', vision: false, reasoningEfforts: LOW_TO_XHIGH_EFFORTS },
+      { value: 'low', label: 'Perplexity Agent (low)', vision: false, reasoningEfforts: LOW_TO_XHIGH_EFFORTS },
+      { value: 'medium', label: 'Perplexity Agent (medium)', vision: false, reasoningEfforts: LOW_TO_XHIGH_EFFORTS },
+      { value: 'high', label: 'Perplexity Agent (high)', vision: false, reasoningEfforts: LOW_TO_XHIGH_EFFORTS },
+      { value: 'xhigh', label: 'Perplexity Agent (xhigh)', vision: false, reasoningEfforts: LOW_TO_XHIGH_EFFORTS },
     ],
     providerCreator: lazy(() => {
       const createPerplexity = require('@ai-sdk/perplexity').createPerplexity

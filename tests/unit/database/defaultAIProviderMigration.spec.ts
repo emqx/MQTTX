@@ -3,9 +3,8 @@ import { expect } from 'chai'
 import { Connection, createConnection, MigrationInterface } from 'typeorm'
 import SettingEntity from '@/database/models/SettingEntity'
 import SettingService from '@/database/services/SettingService'
+import { DEFAULT_AI_API_HOST, DEFAULT_AI_MODEL } from '@/utils/data'
 
-const DEEPSEEK_HOST = 'https://api.deepseek.com/v1'
-const DEEPSEEK_MODEL = 'deepseek-flash'
 const OPENAI_HOST = 'https://api.openai.com/v1'
 const OPENAI_MODEL = 'gpt-4o'
 
@@ -25,6 +24,10 @@ describe('Default AI provider migration (SQLite)', () => {
     const context = require.context('@/database/migration', false, /\.ts$/)
     const migrations = context
       .keys()
+      .filter((key) => {
+        const match = /^\.\/(\d+)-/.exec(key)
+        return !match || Number(match[1]) <= 1797868800000
+      })
       .flatMap((key) => Object.values(context(key)) as Array<new () => MigrationInterface>)
     database = await createConnection({
       name: 'default-ai-provider-migration',
@@ -45,11 +48,11 @@ describe('Default AI provider migration (SQLite)', () => {
     await settingService.set()
     const setting = await settingService.get()
 
-    expect(setting?.model).to.equal(DEEPSEEK_MODEL)
-    expect(setting?.openAIAPIHost).to.equal(DEEPSEEK_HOST)
+    expect(setting?.model).to.equal(DEFAULT_AI_MODEL)
+    expect(setting?.openAIAPIHost).to.equal(DEFAULT_AI_API_HOST)
     expect(await getColumnDefaults(database)).to.deep.equal({
-      model: `'${DEEPSEEK_MODEL}'`,
-      openAIAPIHost: `'${DEEPSEEK_HOST}'`,
+      model: `'${DEFAULT_AI_MODEL}'`,
+      openAIAPIHost: `'${DEFAULT_AI_API_HOST}'`,
     })
   })
 
@@ -72,8 +75,8 @@ describe('Default AI provider migration (SQLite)', () => {
     const applied = await database.runMigrations()
     expect(applied.map((migration) => migration.name)).to.deep.equal(['changeDefaultAIProviderToDeepSeek1797868800000'])
     expect(await getColumnDefaults(database)).to.deep.equal({
-      model: `'${DEEPSEEK_MODEL}'`,
-      openAIAPIHost: `'${DEEPSEEK_HOST}'`,
+      model: `'${DEFAULT_AI_MODEL}'`,
+      openAIAPIHost: `'${DEFAULT_AI_API_HOST}'`,
     })
 
     const upgraded = await database.query(
@@ -82,7 +85,7 @@ describe('Default AI provider migration (SQLite)', () => {
     expect(upgraded).to.deep.equal([
       { id: 'configured', openAIAPIKey: 'encrypted-key', openAIAPIHost: OPENAI_HOST, model: OPENAI_MODEL },
       { id: 'custom', openAIAPIKey: '', openAIAPIHost: 'http://localhost:11434/v1', model: 'gpt-5.4' },
-      { id: 'legacy', openAIAPIKey: '', openAIAPIHost: DEEPSEEK_HOST, model: DEEPSEEK_MODEL },
+      { id: 'legacy', openAIAPIKey: '', openAIAPIHost: DEFAULT_AI_API_HOST, model: DEFAULT_AI_MODEL },
     ])
 
     await database.undoLastMigration()

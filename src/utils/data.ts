@@ -17,6 +17,9 @@ export function normalizeMaxPayloadDisplaySize(value?: number): number {
   return value
 }
 
+export const DEFAULT_AI_API_HOST = 'https://api.deepseek.com/v1'
+export const DEFAULT_AI_MODEL = 'deepseek-flash'
+
 export const DEFAULT_AGENT_MAX_STEPS = 50
 export const MIN_AGENT_MAX_STEPS = 10
 export const MAX_AGENT_MAX_STEPS = 200

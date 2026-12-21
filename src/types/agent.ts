@@ -175,19 +175,9 @@ interface ProviderOptions<Name extends string, ModelId extends string> {
 /** The model id type of an AI SDK provider package: the argument its provider accepts */
 type ServedModelIds<Creator extends (...args: any[]) => any> = Parameters<ReturnType<Creator>>[0]
 
-/** SiliconFlow ids the list shows; any other id the user types is accepted too */
-type SiliconFlowModelId =
-  | 'deepseek-ai/DeepSeek-V4-Flash-Vision-Exp'
-  | 'deepseek-ai/DeepSeek-V4-Flash-0731'
-  | 'Qwen/Qwen3.8-2.4T-A95B'
-  | 'deepseek-ai/DeepSeek-V3'
-  | 'deepseek-ai/DeepSeek-R1'
-  // (string & {}) keeps autocomplete for the literals above while still allowing any model id
-  // eslint-disable-next-line @typescript-eslint/ban-types
-  | (string & {})
-
 /** Providers whose model ids come straight from their package, so any string is a valid id */
 type AddedProviderName =
+  | 'SiliconFlow'
   | 'Alibaba'
   | 'Mistral'
   | 'Groq'
@@ -212,7 +202,6 @@ export type AImodelsOptionsModel = Array<
   | ProviderOptions<'Anthropic', ServedModelIds<typeof createAnthropic>>
   | ProviderOptions<'xAI', ServedModelIds<typeof createXai>>
   | ProviderOptions<'Google', ServedModelIds<typeof createGoogleGenerativeAI>>
-  | ProviderOptions<'SiliconFlow', SiliconFlowModelId>
   | ProviderOptions<'Azure OpenAI', ServedModelIds<typeof createAzure>>
   | ProviderOptions<AddedProviderName, string>
 >
