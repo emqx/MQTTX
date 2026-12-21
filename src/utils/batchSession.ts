@@ -97,21 +97,21 @@ export function createBatchSessionGuard(
   }
   client.on('close', () => {
     // MQTT.js 4 copies the broker's limit into our CONNECT options.
-    if (pending.size && mqtt5 && client.options.properties) {
+    if (mqtt5 && client.options.properties) {
       if (localPacketLimit) client.options.properties.maximumPacketSize = localPacketLimit
       else delete client.options.properties.maximumPacketSize
     }
     if (client.disconnecting || !client.options.reconnectPeriod) reportUnknown()
   })
   client.on('end', reportUnknown)
-  const rejectResume = () => {
-    reportUnknown()
-    if (pending.size) abortResume(client)
-    else client.end(true)
-    return false
-  }
   // No local selection state until the first successful CONNACK.
   let pinned: boolean | undefined
+  const rejectResume = () => {
+    reportUnknown()
+    if (pinned === undefined) client.end(true)
+    else abortResume(client)
+    return false
+  }
   return (packet: IConnackPacket): boolean => {
     if ((mqtt5 ? packet.reasonCode : packet.returnCode) !== 0) {
       if (!pending.size) return true

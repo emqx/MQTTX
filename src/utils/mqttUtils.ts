@@ -95,9 +95,12 @@ export const getClientOptions = (record: ConnectionModel): IClientOptions => {
       lastWillRetain: retain,
     } = will
     if (topic) {
+      const batchRequested = options.properties?.userProperties?.['batch-publish'] !== undefined
+      const willMarkers = protocolVersion === 5 && hasMarker(will.properties?.userProperties)
       if (
-        options.properties?.userProperties?.['batch-publish'] !== undefined &&
-        (topic === '$batch' || topic.startsWith('$batch/') || hasMarker(will.properties?.userProperties))
+        (protocolVersion === 4 || protocolVersion === 5) &&
+        (Store.getters.batchPublishEnabled || batchRequested) &&
+        (topic === '$batch' || topic.startsWith('$batch/') || willMarkers)
       ) {
         throw new Error('Batch messages cannot be used as Wills.')
       }
