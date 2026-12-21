@@ -83,9 +83,7 @@ export const withPerplexityIntegrationHeader = (
     }
   }
   const existingHeaders = options.headers ?? {}
-  const hasIntegrationHeader = Object.keys(existingHeaders).some(
-    (key) => key.toLowerCase() === 'x-pplx-integration',
-  )
+  const hasIntegrationHeader = Object.keys(existingHeaders).some((key) => key.toLowerCase() === 'x-pplx-integration')
   return isPerplexityHost && !hasIntegrationHeader
     ? {
         ...options,
