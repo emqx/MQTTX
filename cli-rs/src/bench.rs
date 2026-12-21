@@ -82,11 +82,20 @@ impl Stats {
     }
 
     fn reserve(&self, limit: u64) -> bool {
-        limit == 0
-            || self
+        if limit == 0 {
+            return true;
+        }
+        let mut used = self.reserved.load(Relaxed);
+        while used < limit {
+            match self
                 .reserved
-                .fetch_update(Relaxed, Relaxed, |n| (n < limit).then(|| n + 1))
-                .is_ok()
+                .compare_exchange_weak(used, used + 1, Relaxed, Relaxed)
+            {
+                Ok(_) => return true,
+                Err(current) => used = current,
+            }
+        }
+        false
     }
 
     fn settle(&self, result: Result<(), PublishFailure>, limit: u64) {

@@ -61,7 +61,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 18
+          node-version-file: 'cli/.nvmrc'
+      - name: Ensure Yarn is installed
+        run: command -v yarn >/dev/null 2>&1 || npm install -g yarn@1
       - name: Build Node CLI
         if: matrix.edition == 'node'
         working-directory: cli
