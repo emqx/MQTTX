@@ -42,7 +42,7 @@ describe('agent', () => {
       })
 
       it('should call High "On" for a model that can only turn thinking on or off', () => {
-        expect(reasoningLabelKey('high', getReasoningEfforts('kimi-k2.6'))).to.equal('agent.reasoning.on')
+        expect(reasoningLabelKey('high', getReasoningEfforts('glm-5'))).to.equal('agent.reasoning.on')
         expect(reasoningLabelKey('high', getReasoningEfforts('gpt-5.2'))).to.equal('agent.reasoning.high')
       })
     })
@@ -53,28 +53,30 @@ describe('agent', () => {
       })
 
       it('should only offer the levels a model honours', () => {
-        expect(reasoningLevelsFor(getReasoningEfforts('gpt-5'))).to.deep.equal([
+        expect(reasoningLevelsFor(getReasoningEfforts('gemini-3.6-flash'))).to.deep.equal([
           'provider-default',
           'low',
           'medium',
           'high',
         ])
         expect(reasoningLevelsFor(getReasoningEfforts('gpt-5.2'))).to.deep.equal([...AGENT_REASONING_LEVELS])
-        expect(reasoningLevelsFor(getReasoningEfforts('glm-4.6'))).to.deep.equal(['provider-default', 'none', 'high'])
+        expect(reasoningLevelsFor(getReasoningEfforts('glm-5'))).to.deep.equal(['provider-default', 'none', 'high'])
       })
     })
 
     describe('effectiveReasoning', () => {
       it('should keep a level the model offers', () => {
-        expect(effectiveReasoning('none', getReasoningEfforts('gpt-5.1'))).to.equal('none')
-        expect(effectiveReasoning('provider-default', getReasoningEfforts('gpt-5'))).to.equal('provider-default')
+        expect(effectiveReasoning('none', getReasoningEfforts('gpt-5.2'))).to.equal('none')
+        expect(effectiveReasoning('provider-default', getReasoningEfforts('gemini-3.6-flash'))).to.equal(
+          'provider-default',
+        )
       })
 
       it('should fall back to the closest offered level, never turning reasoning off', () => {
-        expect(effectiveReasoning('none', getReasoningEfforts('gpt-5'))).to.equal('low')
-        expect(effectiveReasoning('max', getReasoningEfforts('gpt-5.1'))).to.equal('high')
+        expect(effectiveReasoning('none', getReasoningEfforts('gemini-3.6-flash'))).to.equal('low')
+        expect(effectiveReasoning('max', getReasoningEfforts('gemini-3.6-flash'))).to.equal('high')
         expect(effectiveReasoning('medium', getReasoningEfforts('kimi-k3'))).to.equal('high')
-        expect(effectiveReasoning('low', getReasoningEfforts('glm-4.6'))).to.equal('high')
+        expect(effectiveReasoning('low', getReasoningEfforts('glm-5'))).to.equal('high')
       })
     })
 
@@ -176,7 +178,7 @@ describe('agent', () => {
             efforts: getReasoningEfforts(model),
           })
 
-        expect(options('none', 'glm-4.6')).to.deep.equal({
+        expect(options('none', 'glm-5')).to.deep.equal({
           providerOptions: { zai: { thinking: { type: 'disabled' } } },
         })
         expect(options('high', 'glm-5.3')).to.deep.equal({

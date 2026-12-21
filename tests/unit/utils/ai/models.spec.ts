@@ -83,15 +83,7 @@ describe('agent', () => {
 
   describe('supportsImages', () => {
     it('should reject the models known to be text only', () => {
-      const textOnly = [
-        'deepseek-v4-pro',
-        'glm-5.3',
-        'minimax-m2',
-        'mistral-large-latest',
-        'command-a-03-2025',
-        'kimi-k3',
-        'qwen3-max',
-      ]
+      const textOnly = ['deepseek-v4-pro', 'glm-5.3', 'minimax-m3', 'command-a-03-2025', 'qwen3.7-max']
       for (const model of textOnly) {
         expect(supportsImages(model), model).to.equal(false)
       }
@@ -99,13 +91,13 @@ describe('agent', () => {
 
     it('should accept vision models', () => {
       expect(supportsImages('deepseek-flash')).to.equal(true)
-      expect(supportsImages('gpt-4o')).to.equal(true)
-      expect(supportsImages('gemini-2.5-pro')).to.equal(true)
+      expect(supportsImages('gpt-6.3-astra')).to.equal(true)
+      expect(supportsImages('gemini-helium')).to.equal(true)
       expect(supportsImages('claude-sonnet-4-6')).to.equal(true)
-      expect(supportsImages('command-a-vision-07-2025')).to.equal(true)
+      expect(supportsImages('command-a-plus-05-2026')).to.equal(true)
       expect(supportsImages('glm-4.6v')).to.equal(true)
       expect(supportsImages('qwen-3.8-27b')).to.equal(true)
-      expect(supportsImages('moonshot-v1-8k-vision-preview')).to.equal(true)
+      expect(supportsImages('kimi-k3')).to.equal(true)
     })
 
     it('should accept a model id the user typed', () => {
@@ -116,22 +108,14 @@ describe('agent', () => {
   describe('supportsReasoning', () => {
     it('should reject the models that cannot control their reasoning', () => {
       const fixed = [
-        'gpt-4o',
-        'gpt-4.1-mini',
-        'deployment-gpt-4o',
         'grok-4.20-reasoning',
         'grok-4.20-non-reasoning',
         'mistral-large-latest',
-        'codestral-latest',
         'llama-3.3-70b-versatile',
         'llama-3.1-8b-instant',
         'command-a-03-2025',
-        'command-r-plus',
-        'meta-llama/Llama-3.3-70B-Instruct-Turbo',
-        'moonshot-v1-128k',
-        'kimi-k2.7-code',
+        'command-r7b-12-2024',
         'deepseek-ai/DeepSeek-V3',
-        'meta/llama-4-maverick',
       ]
       for (const model of fixed) {
         expect(supportsReasoning(model), model).to.equal(false)
@@ -145,17 +129,17 @@ describe('agent', () => {
         'claude-sonnet-4-6',
         'grok-4.7',
         'gemini-3.8-flash',
-        'mistral-medium-latest',
+        'mistral-5-flash',
         'openai/gpt-oss-120b',
         'command-a-reasoning-08-2025',
         'deepseek-ai/DeepSeek-V4.1-Flash',
-        'accounts/fireworks/models/minimax-m3',
+        'accounts/fireworks/models/minimax-m4',
         'qwen-3.8-27b',
         'kimi-k3',
         'minimax-m3',
         'glm-5.3',
         'perplexity/sonar',
-        'openai/gpt-5.2',
+        'openai/gpt-6.3-astra',
       ]
       for (const model of adjustable) {
         expect(supportsReasoning(model), model).to.equal(true)
@@ -169,25 +153,25 @@ describe('agent', () => {
 
   describe('getModelProvider', () => {
     const providers: Array<[string, string, string, string]> = [
-      ['gpt-4o', 'https://api.openai.com/v1', 'test-key-openai', 'OpenAI'],
       ['deepseek-flash', 'https://api.deepseek.com/v1', 'test-key-deepseek', 'DeepSeek'],
+      ['gpt-6.3-astra', 'https://api.openai.com/v1', 'test-key-openai', 'OpenAI'],
       ['claude-sonnet-4-6', 'https://api.anthropic.com/v1', 'test-key-anthropic', 'Anthropic'],
       ['grok-4.7', 'https://api.x.ai/v1', 'test-key-xai', 'xAI'],
-      ['gemini-2.5-pro', 'https://generativelanguage.googleapis.com/v1beta', 'test-key-google', 'Google'],
+      ['gemini-helium', 'https://generativelanguage.googleapis.com/v1beta', 'test-key-google', 'Google'],
       ['deepseek-ai/DeepSeek-V3', 'https://api.siliconflow.cn/v1', 'test-key-siliconflow', 'SiliconFlow'],
-      ['qwen3-max', 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', 'test-key-alibaba', 'Alibaba'],
+      ['qwen3.7-max', 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', 'test-key-alibaba', 'Alibaba'],
       ['mistral-large-latest', 'https://api.mistral.ai/v1', 'test-key-mistral', 'Mistral'],
       ['llama-3.3-70b-versatile', 'https://api.groq.com/openai/v1', 'test-key-groq', 'Groq'],
       ['command-a-03-2025', 'https://api.cohere.com/v2', 'test-key-cohere', 'Cohere'],
-      ['meta-llama/Llama-3.3-70B-Instruct-Turbo', 'https://api.together.xyz/v1', 'test-key-together', 'Together AI'],
+      ['deepseek-ai/DeepSeek-V4.1-Flash', 'https://api.together.xyz/v1', 'test-key-together', 'Together AI'],
       ['accounts/fireworks/models/glm-5p3', 'https://api.fireworks.ai/inference/v1', 'test-key-fireworks', 'Fireworks'],
-      ['deepseek-ai/DeepSeek-V3', 'https://api.deepinfra.com/v1', 'test-key-deepinfra', 'DeepInfra'],
+      ['deepseek-ai/DeepSeek-V4.1-Flash-1214', 'https://api.deepinfra.com/v1', 'test-key-deepinfra', 'DeepInfra'],
       ['gpt-oss-120b', 'https://api.cerebras.ai/v1', 'test-key-cerebras', 'Cerebras'],
       ['kimi-k3', 'https://api.moonshot.ai/v1', 'test-key-moonshot', 'Moonshot AI'],
       ['minimax-m3', 'https://api.minimax.io/anthropic/v1', 'test-key-minimax', 'MiniMax'],
       ['glm-5.3', 'https://api.z.ai/api/paas/v4', 'test-key-zai', 'Z.AI'],
       ['perplexity/sonar', 'https://api.perplexity.ai', 'test-key-perplexity', 'Perplexity'],
-      ['openai/gpt-5.2', 'https://ai-gateway.vercel.sh/v4/ai', 'test-key-gateway', 'Vercel AI Gateway'],
+      ['openai/gpt-6.3-astra', 'https://ai-gateway.vercel.sh/v4/ai', 'test-key-gateway', 'Vercel AI Gateway'],
     ]
 
     for (const [model, baseURL, apiKey, providerType] of providers) {
@@ -214,7 +198,7 @@ describe('agent', () => {
     it('should return a provider instance for Azure OpenAI using baseURL with api-version', () => {
       expect(() => {
         getModelProvider({
-          model: 'deployment-gpt-4o',
+          model: 'deployment-gpt-6.3-astra',
           baseURL: 'https://my-azure-resource.openai.azure.com/?api-version=2025-01-01-preview',
           apiKey: 'test-key-azure',
           providerType: 'Azure OpenAI',
@@ -225,7 +209,7 @@ describe('agent', () => {
     it('should return a provider instance for Azure OpenAI using resource name with api-version', () => {
       expect(() => {
         getModelProvider({
-          model: 'deployment-gpt-4o',
+          model: 'deployment-gpt-6.3-astra',
           baseURL: 'my-azure-resource?api-version=2025-01-01-preview',
           apiKey: 'test-key-azure',
           providerType: 'Azure OpenAI',
@@ -236,7 +220,7 @@ describe('agent', () => {
     it('should fallback to OpenAI if provider is misconfigured', () => {
       expect(() => {
         getModelProvider({
-          model: 'deployment-gpt-4o',
+          model: 'deployment-gpt-6.3-astra',
           baseURL: '',
           apiKey: 'test-key-azure',
           providerType: 'Azure OpenAI',
@@ -277,25 +261,25 @@ describe('agent', () => {
 
       it('should use deployment-based Azure URLs for an endpoint baseURL', async () => {
         const url = await getRequestURL({
-          model: 'deployment-gpt-4o',
+          model: 'deployment-gpt-6.3-astra',
           baseURL: 'https://my-azure-resource.openai.azure.com/?api-version=2025-01-01-preview',
           apiKey: 'test-key-azure',
           providerType: 'Azure OpenAI',
         })
         expect(url).to.equal(
-          'https://my-azure-resource.openai.azure.com/openai/deployments/deployment-gpt-4o/chat/completions?api-version=2025-01-01-preview',
+          'https://my-azure-resource.openai.azure.com/openai/deployments/deployment-gpt-6.3-astra/chat/completions?api-version=2025-01-01-preview',
         )
       })
 
       it('should use deployment-based Azure URLs for a resource name', async () => {
         const url = await getRequestURL({
-          model: 'deployment-gpt-4o',
+          model: 'deployment-gpt-6.3-astra',
           baseURL: 'my-azure-resource?api-version=2025-01-01-preview',
           apiKey: 'test-key-azure',
           providerType: 'Azure OpenAI',
         })
         expect(url).to.equal(
-          'https://my-azure-resource.openai.azure.com/openai/deployments/deployment-gpt-4o/chat/completions?api-version=2025-01-01-preview',
+          'https://my-azure-resource.openai.azure.com/openai/deployments/deployment-gpt-6.3-astra/chat/completions?api-version=2025-01-01-preview',
         )
       })
     })

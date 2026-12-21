@@ -177,10 +177,11 @@ type ServedModelIds<Creator extends (...args: any[]) => any> = Parameters<Return
 
 /** SiliconFlow ids the list shows; any other id the user types is accepted too */
 type SiliconFlowModelId =
+  | 'deepseek-ai/DeepSeek-V4-Flash-Vision-Exp'
+  | 'deepseek-ai/DeepSeek-V4-Flash-0731'
+  | 'Qwen/Qwen3.8-2.4T-A95B'
   | 'deepseek-ai/DeepSeek-V3'
   | 'deepseek-ai/DeepSeek-R1'
-  | 'Qwen/Qwen2-VL-72B-Instruct'
-  | 'Qwen/Qwen2.5-72B-Instruct'
   // (string & {}) keeps autocomplete for the literals above while still allowing any model id
   // eslint-disable-next-line @typescript-eslint/ban-types
   | (string & {})

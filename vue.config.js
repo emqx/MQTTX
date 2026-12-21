@@ -15,7 +15,10 @@ module.exports = {
   chainWebpack: (config) => {
     // The desktop renderer loads the sandbox through Node, including renderer-only builds.
     // Merge with the electron-builder externals (typeorm, mqtt, ...) instead of replacing them.
-    config.externals([config.get('externals'), { vm2: 'commonjs vm2' }].filter(Boolean))
+    // `@ai-sdk/mistral` dynamically imports the optional `livekit-client` peer for realtime voice.
+    config.externals(
+      [config.get('externals'), { vm2: 'commonjs vm2', 'livekit-client': 'commonjs livekit-client' }].filter(Boolean),
+    )
     // The AI SDK v5+ packages rely on package `exports` subpaths that webpack 4
     // cannot resolve, so resolve them with Node, which honors `exports` and finds
     // copies nested under the importing package. For zod v4 this picks the CJS
@@ -25,6 +28,9 @@ module.exports = {
       // inject markup; replies need no math, so resolve it to a no-op plugin.
       'markdown-it-katex$': path.resolve(__dirname, 'src/utils/markdownItNoop.js'),
       '@ai-sdk/provider-utils/experimental-decision$': require.resolve('@ai-sdk/provider-utils/experimental-decision'),
+      '@ai-sdk/provider-utils/experimental-extraction$': require.resolve(
+        '@ai-sdk/provider-utils/experimental-extraction',
+      ),
       '@ai-sdk/anthropic/internal$': require.resolve('@ai-sdk/anthropic/internal'),
       '@ai-sdk/deepseek/internal$': require.resolve('@ai-sdk/deepseek/internal'),
       '@ai-sdk/openai/internal$': require.resolve('@ai-sdk/openai/internal'),
@@ -34,6 +40,7 @@ module.exports = {
       '@vercel/oidc$': path.resolve(__dirname, 'node_modules/@vercel/oidc/dist/index-browser.js'),
       'zod/v4$': require.resolve('zod/v4'),
       'zod/v4/core$': require.resolve('zod/v4/core'),
+      'zod/v4/mini$': require.resolve('zod/v4/mini'),
     }
     Object.entries(aliases).forEach(([key, value]) => config.resolve.alias.set(key, value))
 
@@ -85,6 +92,7 @@ module.exports = {
         vm2: 'commonjs vm2',
         typescript: 'commonjs typescript',
         '@napi-rs/keyring': 'commonjs @napi-rs/keyring',
+        'livekit-client': 'commonjs livekit-client',
       })
     }
   },

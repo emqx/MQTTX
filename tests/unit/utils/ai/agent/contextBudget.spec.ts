@@ -185,18 +185,18 @@ describe('agent context budget', () => {
   describe('getContextWindow', () => {
     it('should use the window of the model in the model list', () => {
       expect(getContextWindow('gpt-5.2')).to.equal(400000)
-      expect(getContextWindow('gpt-4o-mini')).to.equal(128000)
-      expect(getContextWindow('deepseek-flash')).to.equal(1000000)
+      expect(getContextWindow('gpt-5.4')).to.equal(1050000)
+      expect(getContextWindow('deepseek-flash')).to.equal(1048576)
       expect(getContextWindow('claude-sonnet-4-6')).to.equal(1000000)
-      expect(getContextWindow('gemini-2.5-pro')).to.equal(1048576)
+      expect(getContextWindow('gemini-helium')).to.equal(1048576)
       // Azure deployments, with and without the prefix the agent strips
-      expect(getContextWindow('deployment-gpt-5')).to.equal(400000)
-      expect(getContextWindow('gpt-5')).to.equal(400000)
+      expect(getContextWindow('deployment-gpt-5.2')).to.equal(400000)
+      expect(getContextWindow('gpt-5.2')).to.equal(400000)
     })
 
     it('should default to 128000 for custom models and listed models without a known window', () => {
       expect(getContextWindow('my-custom-model')).to.equal(128000)
-      expect(getContextWindow('moonshot-v1-128k')).to.equal(128000)
+      expect(getContextWindow('fast')).to.equal(128000)
     })
   })
 

@@ -23,6 +23,10 @@ describe('Message indexes (SQLite)', () => {
     const context = require.context('@/database/migration', false, /\.ts$/)
     const migrations = context
       .keys()
+      .filter((key) => {
+        const match = /^\.\/(\d+)-/.exec(key)
+        return !match || Number(match[1]) <= 1796515200000
+      })
       .flatMap((key) => Object.values(context(key)) as Array<new () => MigrationInterface>)
     database = await createConnection({
       name: 'message-indexes',

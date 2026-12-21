@@ -1,5 +1,6 @@
 import { expect } from 'chai'
 import { ipcRenderer } from 'electron'
+import { DEFAULT_AI_API_HOST, DEFAULT_AI_MODEL } from '@/utils/ai/defaults'
 
 // jsdom lacks an API Monaco calls while registering its clipboard contribution
 ;(document as any).queryCommandSupported = () => false
@@ -10,18 +11,24 @@ const methods = (Settings as any).options.methods
 
 const context = (storedKey: string) => {
   const saved: Array<{ openAIAPIKey: string }> = []
+  const savedModels: Array<{ model: string }> = []
+  const savedHosts: Array<{ openAIAPIHost: string }> = []
   return {
     saved,
+    savedModels,
+    savedHosts,
     ctx: {
       aiConfig: {
-        model: 'gpt-4o',
+        model: DEFAULT_AI_MODEL,
         openAIAPIKey: '',
-        openAIAPIHost: 'https://api.openai.com/v1',
+        openAIAPIHost: DEFAULT_AI_API_HOST,
       },
       openAIAPIKey: storedKey,
-      model: 'gpt-4o',
-      openAIAPIHost: 'https://api.openai.com/v1',
+      model: DEFAULT_AI_MODEL,
+      openAIAPIHost: DEFAULT_AI_API_HOST,
       actionSetOpenAIAPIKey: (payload: { openAIAPIKey: string }) => saved.push(payload),
+      actionSetModel: (payload: { model: string }) => savedModels.push(payload),
+      actionSetOpenAIAPIHost: (payload: { openAIAPIHost: string }) => savedHosts.push(payload),
     },
   }
 }
@@ -75,5 +82,15 @@ describe('Settings AI API key', () => {
       ['apiKey:decrypt', 'stored-key'],
       ['apiKey:encrypt', ''],
     ])
+  })
+
+  it('falls back to the default DeepSeek model and host when cleared', async () => {
+    const { ctx, savedModels, savedHosts } = context('stored-key')
+    ctx.aiConfig.model = ''
+    ctx.aiConfig.openAIAPIHost = ''
+    await methods.handleAIConfigChanged.call(ctx, 'model')
+    await methods.handleAIConfigChanged.call(ctx, 'host')
+    expect(savedModels).to.deep.equal([{ model: DEFAULT_AI_MODEL }])
+    expect(savedHosts).to.deep.equal([{ openAIAPIHost: DEFAULT_AI_API_HOST }])
   })
 })

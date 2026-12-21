@@ -92,8 +92,8 @@ describe('Agent conversation queue', () => {
   })
 
   describe('queued images', () => {
-    const vision = 'Qwen/Qwen2-VL-72B-Instruct'
-    const textOnly = 'Qwen/Qwen2.5-72B-Instruct'
+    const vision = 'deepseek-flash'
+    const textOnly = 'deepseek-v4-pro'
     const getPath = app.getPath
     let root: string
 

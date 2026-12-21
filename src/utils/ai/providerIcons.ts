@@ -89,6 +89,7 @@ const MODEL_BRANDS: Record<string, string> = {
   kimi: 'kimi',
   glm: 'zhipu',
   llama: 'meta',
+  muse: 'meta',
   mistral: 'mistral',
   mixtral: 'mistral',
   magistral: 'mistral',

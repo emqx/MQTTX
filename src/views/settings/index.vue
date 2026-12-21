@@ -559,7 +559,7 @@
             v-model.trim="aiConfig.openAIAPIHost"
             :fetch-suggestions="queryAIAPIHost"
             :disabled="!enableAgent"
-            placeholder="https://api.openai.com/v1"
+            :placeholder="defaultAIAPIHost"
             @select="handleAIConfigHostSelected"
             @change="handleAIConfigChanged('host')"
           ></el-autocomplete>
@@ -609,7 +609,7 @@
           <el-input
             size="mini"
             :value="modelInputFocused ? aiConfig.model : modelLabel"
-            placeholder="gpt-4o"
+            :placeholder="defaultAIModel"
             type="text"
             clearable
             spellcheck="false"
@@ -690,6 +690,7 @@ import ExportData from '@/components/ExportData.vue'
 import ClearUpHistoryData from '@/components/ClearUpHistoryData.vue'
 import ClickOutside from 'vue-click-outside'
 import _ from 'lodash'
+import { DEFAULT_AI_API_HOST, DEFAULT_AI_MODEL } from '@/utils/ai/defaults'
 import { AImodelsOptions, AIAPIHostOptions, getModelLabel, getReasoningEfforts } from '@/utils/ai/models'
 import { effectiveReasoning, reasoningLabelKey, reasoningLevelsFor, type AgentReasoning } from '@/utils/ai/reasoning'
 import type { PermissionMode } from '@/utils/ai/agent/approval'
@@ -831,6 +832,8 @@ export default class Settings extends Vue {
     return providers
   }, {} as Record<string, string>)
   private AIAPIHostOptions = AIAPIHostOptions
+  private defaultAIAPIHost = DEFAULT_AI_API_HOST
+  private defaultAIModel = DEFAULT_AI_MODEL
   private showImportData = false
   private showExportData = false
   private showHistoryData = false
@@ -864,9 +867,9 @@ export default class Settings extends Vue {
     openAIAPIKey: string
     openAIAPIHost: string
   } = {
-    model: 'gpt-4o',
+    model: DEFAULT_AI_MODEL,
     openAIAPIKey: '',
-    openAIAPIHost: 'https://api.openai.com/v1',
+    openAIAPIHost: DEFAULT_AI_API_HOST,
   }
 
   // The plaintext key last loaded or saved, so an unchanged blur of the key input saves nothing
@@ -1037,10 +1040,10 @@ export default class Settings extends Vue {
         break
       }
       case 'model':
-        this.actionSetModel({ model: this.aiConfig.model || 'gpt-4o' })
+        this.actionSetModel({ model: this.aiConfig.model || DEFAULT_AI_MODEL })
         break
       case 'host':
-        this.actionSetOpenAIAPIHost({ openAIAPIHost: this.aiConfig.openAIAPIHost || 'https://api.openai.com/v1' })
+        this.actionSetOpenAIAPIHost({ openAIAPIHost: this.aiConfig.openAIAPIHost || DEFAULT_AI_API_HOST })
         break
     }
   }
