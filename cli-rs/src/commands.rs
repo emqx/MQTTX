@@ -500,24 +500,30 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
             }) => {
                 if !session_present {
                     pending_qos2.clear();
+                    next_topic = 0;
+                    any_granted = false;
                 }
-                next_topic = 0;
-                any_granted = false;
                 if !clean {
                     log::success("Connected");
                     response_info(c.req_response_info, response_information);
-                    for s in &subs {
+                    for s in &subs[next_topic..] {
                         log::wait(&format!("Subscribing to {}...", s.topic_filter));
                     }
                 }
-                // mqtt.js rejects invalid wildcard placement before any SUBACK arrives.
+                // A resumed session keeps acknowledged subscriptions. Replacing
+                // them can trigger a second delivery of every retained message.
+                if next_topic == subs.len() {
+                    retry.times = 0;
+                    continue;
+                }
+                // Reject invalid wildcard placement before submitting any filter.
                 if let Some(sub) = subs.iter().find(|s| !valid_filter(&s.topic_filter)) {
                     if !clean {
                         log::fail(&format!("Error: Invalid topic {}", sub.topic_filter));
                     }
                     return 1;
                 }
-                if let Err(e) = subscribe_topic(0).await {
+                if let Err(e) = subscribe_topic(next_topic).await {
                     return exit_err(&e);
                 }
             }

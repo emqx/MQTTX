@@ -68,6 +68,7 @@ skip, as in the Rust preview's unsupported-option test.
 | Session and exit status | [connection](cases/connection.ts) returns an existing session to a fresh process and rejects `conn` and `sub`. |
 | Unconfirmed publications | [publish](cases/publish.ts) interrupts QoS 1 before PUBACK. Check DUP on replay in both protocol versions, MQTT 5 session loss and unknown outcomes with retries disabled. |
 | Missing SUBACK | [subscribe](cases/subscribe.ts) closes the socket on SUBSCRIBE. Node `sub` exits early with retries enabled. |
+| Restored subscriptions | [subscribe](cases/subscribe.ts) resumes a confirmed session and separately denies every new grant after reconnect. Node `sub` exits on session resume and `bench sub` keeps running after denial. |
 | Benchmark limit | [benchmark](cases/benchmark.ts) drops two unconfirmed publications. Node sends six PUBLISH packets for a limit of four across a clean reconnect. |
 
 [CI](../../.github/workflows/cli_behavior.yaml) builds and reports each

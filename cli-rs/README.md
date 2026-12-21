@@ -53,6 +53,9 @@ subscription identifier and `-Wt` and `-Wm` for the will topic and message.
   `--session-expiry-interval`. No local session state is saved across processes.
   If a new process encounters a session it cannot resume, use a fresh client
   ID or explicitly start a clean session if the old state can be discarded.
+  A resumed session reuses confirmed subscriptions. If the broker starts a
+  new session, the CLI requests the filters again. Both subscription commands
+  stop if every filter is denied.
 - A QoS 0 publish completes on a successful local write. QoS 1 and 2 wait for
   the SDK receipt. If delivery is uncertain, `pub` reports
   `Publish outcome unknown` and exits unsuccessfully. A timeout does not cancel

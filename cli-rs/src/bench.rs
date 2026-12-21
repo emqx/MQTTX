@@ -8,7 +8,7 @@ use bytes::Bytes;
 use futures_util::{stream::FuturesUnordered, StreamExt};
 use std::sync::atomic::{
     AtomicBool, AtomicU64,
-    Ordering::{AcqRel, Relaxed},
+    Ordering::{AcqRel, Acquire, Relaxed},
 };
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -20,7 +20,8 @@ struct Stats {
     connected: AtomicU64,
     subscribed: AtomicU64,
     granted: AtomicU64,
-    exhausted: AtomicU64,
+    /// Workers out of retries or connected with every subscription denied.
+    unavailable: AtomicU64,
     total: AtomicU64,
     failed: AtomicU64,
     unknown: AtomicU64,
@@ -40,10 +41,33 @@ impl Stats {
         self.stopped.notify_one();
     }
 
-    fn exhausted(&self, count: u32) {
-        let exhausted = self.exhausted.fetch_add(1, Relaxed) + 1;
-        if !self.started.load(Relaxed) || exhausted == u64::from(count) {
+    fn mark_unavailable(&self, count: u32) {
+        if self.unavailable.fetch_add(1, Relaxed) + 1 == u64::from(count) {
             self.stop();
+        }
+    }
+
+    fn exhausted(&self, count: u32) {
+        if self.started.load(Relaxed) {
+            self.mark_unavailable(count);
+        } else {
+            self.stop();
+        }
+    }
+
+    fn subscribed(&self, accepted: u64, count: u32) {
+        if accepted == 0 {
+            self.mark_unavailable(count);
+        }
+        self.granted.fetch_add(accepted, Relaxed);
+        self.subscribed.fetch_add(1, AcqRel);
+    }
+
+    fn unsubscribed(&self, accepted: u64) {
+        self.subscribed.fetch_sub(1, AcqRel);
+        self.granted.fetch_sub(accepted, Relaxed);
+        if accepted == 0 {
+            self.unavailable.fetch_sub(1, Relaxed);
         }
     }
 
@@ -494,8 +518,14 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
             let mut granted = None;
             loop {
                 match el.poll().await {
-                    Ok(Event::ConnAck { .. }) => {
+                    Ok(Event::ConnAck { session_present, .. }) => {
                         state.connected(&stats, count, &id);
+                        if let Some(accepted) = granted.filter(|&n| session_present && n > 0) {
+                            state.retries = 0;
+                            stats.subscribed(accepted, count);
+                            continue;
+                        }
+                        granted = None;
                         if let Err(e) = client.subscribe(&subs, props.clone()).await {
                             log::fail(&e);
                             stats.stop();
@@ -519,8 +549,7 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
                             state.retries = 0;
                         }
                         granted = Some(accepted);
-                        stats.granted.fetch_add(accepted, Relaxed);
-                        stats.subscribed.fetch_add(1, Relaxed);
+                        stats.subscribed(accepted, count);
                     }
                     Ok(Event::Publish(_)) => {
                         stats.total.fetch_add(1, Relaxed);
@@ -530,9 +559,10 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
                     )),
                     Ok(_) => {}
                     Err(e) => {
-                        if let Some(accepted) = granted.take() {
-                            stats.subscribed.fetch_sub(1, Relaxed);
-                            stats.granted.fetch_sub(accepted, Relaxed);
+                        // Remove the online count only once across failed connection
+                        // attempts. CONNACK decides whether the last grant still applies.
+                        if let Some(accepted) = granted.filter(|_| state.online) {
+                            stats.unsubscribed(accepted);
                         }
                         if !state.reconnect(&common, &stats, count, &id, e) {
                             stats.exhausted(count);
@@ -547,7 +577,7 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
     if !all_connected(&stats, count, start).await {
         return 1;
     }
-    while stats.subscribed.load(Relaxed) < count as u64 {
+    while stats.subscribed.load(Acquire) < count as u64 {
         if stats.aborted.load(Relaxed) {
             return 1;
         }
