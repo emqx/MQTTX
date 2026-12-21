@@ -2,8 +2,7 @@
 name = "mqttx-cli-rs"
 version = "0.1.0"
 edition = "2021"
-description = "MQTTX CLI Rust edition (proof of concept)"
-build = "build.rs"
+description = "MQTTX CLI Rust edition (preview)"
 
 [[bin]]
 name = "mqttx"
@@ -28,6 +27,3 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
-
-[build-dependencies]
-serde_json = "1"

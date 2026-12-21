@@ -2,9 +2,12 @@
 use crate::cli::{Common, ConnCmd, PubCmd, PublishProps, Session, SubCmd, SubscribeOpts};
 use crate::client::{self, Client, Conn, Event, EventLoop, PublishOptions};
 use crate::connection_error::PollError;
-use crate::{config, inspect, log, packet, payload};
+use crate::{config, log, packet, payload};
 use bytes::Bytes;
-use flowsdk::{mqtt_client::MqttMessage, mqtt_serde::mqttv5::{subscribe::TopicSubscription, Property}};
+use flowsdk::{
+    mqtt_client::MqttMessage,
+    mqtt_serde::mqttv5::{subscribe::TopicSubscription, Property},
+};
 use serde_json::json;
 use std::collections::HashMap;
 use std::{io::IsTerminal, time::Duration};
@@ -20,9 +23,6 @@ pub fn resolve(common: &mut Common, client_id: Option<String>) -> Result<Conn, S
     config::apply(common);
     if !matches!(common.protocol.as_deref(), Some("mqtt" | "mqtts")) {
         return Err("Invalid MQTT protocol in ~/.mqttx-cli/config".into());
-    }
-    if common.mqtt_version == "3.1" {
-        return Err("MQTT 3.1 is only available in the Node edition of MQTTX CLI.".into());
     }
     Ok(Conn {
         host: common.hostname.clone().unwrap(),
@@ -74,7 +74,9 @@ fn response_info(requested: bool, response: Option<String>) {
         let mut escaped = String::new();
         for ch in json.chars() {
             match ch {
-                '\u{7f}'..='\u{9f}' | '\u{2028}' | '\u{2029}' => escaped.push_str(&format!("\\u{:04x}", ch as u32)),
+                '\u{7f}'..='\u{9f}' | '\u{2028}' | '\u{2029}' => {
+                    escaped.push_str(&format!("\\u{:04x}", ch as u32))
+                }
                 _ => escaped.push(ch),
             }
         }
@@ -93,10 +95,23 @@ pub fn publish_options(props: &PublishProps, v5: bool) -> Result<PublishOptions,
     let users = client::user_properties(&props.user_properties)?;
     let mut properties = Vec::new();
     if v5 {
-        properties.extend(props.payload_format_indicator.then_some(Property::PayloadFormatIndicator(1)));
-        properties.extend(props.message_expiry_interval.map(Property::MessageExpiryInterval));
+        properties.extend(
+            props
+                .payload_format_indicator
+                .then_some(Property::PayloadFormatIndicator(1)),
+        );
+        properties.extend(
+            props
+                .message_expiry_interval
+                .map(Property::MessageExpiryInterval),
+        );
         properties.extend(props.response_topic.clone().map(Property::ResponseTopic));
-        properties.extend(props.correlation_data.as_ref().map(|s| Property::CorrelationData(s.as_bytes().to_vec())));
+        properties.extend(
+            props
+                .correlation_data
+                .as_ref()
+                .map(|s| Property::CorrelationData(s.as_bytes().to_vec())),
+        );
         properties.extend(users);
         properties.extend(props.content_type.clone().map(Property::ContentType));
     }
@@ -124,17 +139,21 @@ pub fn subscriptions(topics: &[String], o: &SubscribeOpts) -> Vec<TopicSubscript
             qos: *o.qos.get(i).or(o.qos.first()).unwrap_or(&0),
             no_local: flags(&o.no_local, i),
             retain_as_published: flags(&o.retain_as_published, i),
-            retain_handling: *o.retain_handling.get(i).or(o.retain_handling.first()).unwrap_or(&0),
+            retain_handling: *o
+                .retain_handling
+                .get(i)
+                .or(o.retain_handling.first())
+                .unwrap_or(&0),
         })
         .collect()
 }
 
-pub fn subscribe_properties(users: &[Property], id: Option<&usize>, v5: bool) -> Vec<Property> {
+pub fn subscribe_properties(users: &[Property], id: Option<&u32>, v5: bool) -> Vec<Property> {
     if !v5 {
         return Vec::new();
     }
     id.into_iter()
-        .map(|i| Property::SubscriptionIdentifier(*i as u32))
+        .map(|i| Property::SubscriptionIdentifier(*i))
         .chain(users.iter().cloned())
         .collect()
 }
@@ -160,7 +179,8 @@ pub async fn conn(mut c: ConnCmd) -> i32 {
     loop {
         match el.poll().await {
             Ok(Event::ConnAck {
-                response_information, ..
+                response_information,
+                ..
             }) => {
                 retry.times = 0;
                 log::success("Connected");
@@ -271,7 +291,8 @@ pub async fn publish(mut c: PubCmd) -> i32 {
     loop {
         match el.poll().await {
             Ok(Event::ConnAck {
-                response_information, ..
+                response_information,
+                ..
             }) => {
                 log::success(if interactive {
                     "Connected, input and press Enter to publish"
@@ -346,7 +367,14 @@ pub async fn publish(mut c: PubCmd) -> i32 {
     0
 }
 
-fn print_message(m: &MqttMessage, topic: &str, format: Option<&str>, clean: bool, verbose: bool, v5: bool) {
+fn print_message(
+    m: &MqttMessage,
+    topic: &str,
+    format: Option<&str>,
+    clean: bool,
+    verbose: bool,
+    v5: bool,
+) {
     let decoded = match payload::decode(&m.payload, format) {
         Ok(v) => v,
         Err(e) => {
@@ -361,9 +389,9 @@ fn print_message(m: &MqttMessage, topic: &str, format: Option<&str>, clean: bool
     if clean {
         let shown = match &decoded {
             Some(s) => json!(s),
-            None => inspect::Value::Buffer(&m.payload).json(),
+            None => packet::buffer(&m.payload),
         };
-        let out = json!({"topic": topic, "payload": shown, "packet": packet::publish(m, v5).json()});
+        let out = json!({"topic": topic, "payload": shown, "packet": packet::publish(m, v5, true)});
         println!("{}", serde_json::to_string_pretty(&out).unwrap());
         return;
     }
@@ -379,22 +407,22 @@ fn print_message(m: &MqttMessage, topic: &str, format: Option<&str>, clean: bool
         items.push(format!(
             "{}: {}",
             label("mqtt-packet"),
-            packet::publish(m, v5).inspect()
+            packet::publish(m, v5, false)
         ));
     }
     items.push(format!("{}: {}", label("received_at"), log::iso_now()));
     items.push(format!("{}: {topic}", label("topic")));
     items.push(format!("{}: {}", label("qos"), m.qos));
-    items.push(format!("{}: {}", label("size"), log::format_bytes(m.payload.len())));
+    items.push(format!(
+        "{}: {}",
+        label("size"),
+        log::format_bytes(m.payload.len())
+    ));
     if m.retain {
         items.push(format!("{}: true", label("retain")));
     }
     if let Some(users) = packet::user_properties(&m.properties) {
-        items.push(format!(
-            "{}: {}",
-            label("userProperties"),
-            users.inspect()
-        ));
+        items.push(format!("{}: {}", label("userProperties"), users));
     }
     use std::io::Write;
     let mut out = std::io::stdout().lock();
@@ -404,7 +432,13 @@ fn print_message(m: &MqttMessage, topic: &str, format: Option<&str>, clean: bool
             let _ = writeln!(out, "{s}\n");
         }
         None => {
-            let _ = writeln!(out, "{}\n", inspect::Value::Buffer(&m.payload).inspect());
+            let preview = &m.payload[..m.payload.len().min(50)];
+            let suffix = if preview.len() < m.payload.len() {
+                " …"
+            } else {
+                ""
+            };
+            let _ = writeln!(out, "{preview:02x?}{suffix}\n");
         }
     }
 }
@@ -494,7 +528,10 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
                     if !clean {
                         match code {
                             Ok(_) => log::success(&format!("Subscribed to {}", sub.topic_filter)),
-                            Err(r) => log::fail(&format!("Subscription negated to \"{}\" with code {r}", sub.topic_filter)),
+                            Err(r) => log::fail(&format!(
+                                "Subscription negated to \"{}\" with code {r}",
+                                sub.topic_filter
+                            )),
                         }
                     }
                 }
@@ -513,12 +550,26 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
                 if m.qos == 2 {
                     pending_qos2.insert(m.packet_id.expect("QoS 2 packet id"), m);
                 } else {
-                    print_message(&m, &m.topic_name, c.format.as_deref(), clean, c.verbose, conn.v5);
+                    print_message(
+                        &m,
+                        &m.topic_name,
+                        c.format.as_deref(),
+                        clean,
+                        c.verbose,
+                        conn.v5,
+                    );
                 }
             }
             Ok(Event::PubRel(id)) => {
                 if let Some(m) = pending_qos2.remove(&id) {
-                    print_message(&m, &m.topic_name, c.format.as_deref(), clean, c.verbose, conn.v5);
+                    print_message(
+                        &m,
+                        &m.topic_name,
+                        c.format.as_deref(),
+                        clean,
+                        c.verbose,
+                        conn.v5,
+                    );
                 }
             }
             Ok(Event::Disconnect { code, reason }) => {

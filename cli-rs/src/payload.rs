@@ -19,7 +19,8 @@ fn json(bytes: &[u8]) -> Result<Value, String> {
             .take(e.line().saturating_sub(1))
             .map(str::len)
             .sum();
-        let offset = input.floor_char_boundary((line_start + e.column().saturating_sub(1)).min(input.len()));
+        let offset =
+            input.floor_char_boundary((line_start + e.column().saturating_sub(1)).min(input.len()));
         let position = input[..offset].encode_utf16().count();
         let token = match input[offset..].chars().next() {
             Some('"') => "string".into(),
@@ -101,7 +102,9 @@ pub fn decode(payload: &[u8], format: Option<&str>) -> Result<Option<String>, St
             let v: Value = ciborium::from_reader(payload).map_err(|e| e.to_string())?;
             pretty(&v)
         }
-        Some("msgpack") => pretty(&rmp_serde::from_slice::<Value>(payload).map_err(|e| e.to_string())?),
+        Some("msgpack") => {
+            pretty(&rmp_serde::from_slice::<Value>(payload).map_err(|e| e.to_string())?)
+        }
         Some("binary") => return Ok(None),
         _ => String::from_utf8_lossy(payload).into_owned(),
     }))
@@ -110,7 +113,9 @@ pub fn decode(payload: &[u8], format: Option<&str>) -> Result<Option<String>, St
 /// Parses sizes such as 512B, 1KB, 2MB for `-S`.
 pub fn parse_size(s: &str) -> Result<usize, String> {
     let upper = s.to_ascii_uppercase();
-    let units = upper.find(|c: char| c.is_ascii_alphabetic()).unwrap_or(s.len());
+    let units = upper
+        .find(|c: char| c.is_ascii_alphabetic())
+        .unwrap_or(s.len());
     let (number, suffix) = upper.split_at(units);
     let invalid = || format!("Invalid size format: \"{s}\". Use formats like 1024B, 1KB, 2.5MB.");
     let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
@@ -153,9 +158,15 @@ mod tests {
 
     #[test]
     fn accepts_node_buffer_encodings() {
-        assert_eq!(encode(b" S!G VsbG8=ignored", Some("base64")).unwrap(), b"Hello");
+        assert_eq!(
+            encode(b" S!G VsbG8=ignored", Some("base64")).unwrap(),
+            b"Hello"
+        );
         assert_eq!(encode(b"__8", Some("base64")).unwrap(), [255, 255]);
-        assert_eq!(encode("AB 01 💬".as_bytes(), Some("hex")).unwrap(), [0xab, 1]);
+        assert_eq!(
+            encode("AB 01 💬".as_bytes(), Some("hex")).unwrap(),
+            [0xab, 1]
+        );
     }
 
     #[test]
@@ -175,7 +186,9 @@ mod tests {
         assert_eq!(parse_size("0.5B"), Ok(1));
         assert_eq!(parse_size("2.5k"), Ok(2560));
         for invalid in [" 1KB", "1e3", "1.", ".2", "-4", "1.2.3"] {
-            assert!(parse_size(invalid).unwrap_err().starts_with("Invalid size format:"));
+            assert!(parse_size(invalid)
+                .unwrap_err()
+                .starts_with("Invalid size format:"));
         }
         assert_eq!(
             parse_size("1G").unwrap_err(),
