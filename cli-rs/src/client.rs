@@ -175,15 +175,36 @@ pub struct Publication {
     deadline: Instant,
 }
 
+#[derive(Debug)]
+pub enum PublishFailure {
+    Failed(String),
+    Unknown(String),
+}
+
+impl std::fmt::Display for PublishFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Failed(message) => f.write_str(message),
+            Self::Unknown(reason) => write!(f, "Publish outcome unknown: {reason}"),
+        }
+    }
+}
+
 impl Publication {
-    pub async fn finish(mut self) -> Result<(), String> {
-        let result = self
-            .operation
-            .wait()
-            .await
-            .map_err(|e| e.error.to_string())?;
+    pub async fn finish(mut self) -> Result<(), PublishFailure> {
+        let result = self.operation.wait().await.map_err(|e| {
+            // A timeout may race with admission, even if admission hasn't been observed.
+            if e.admitted || matches!(e.error, MqttClientError::OperationTimeout { .. }) {
+                PublishFailure::Unknown(e.error.to_string())
+            } else {
+                PublishFailure::Failed(e.error.to_string())
+            }
+        })?;
         if !result.is_success() {
-            return Err(format!("Publish error: {}", result.reason_description()));
+            return Err(PublishFailure::Failed(format!(
+                "Publish error: {}",
+                result.reason_description()
+            )));
         }
         if result.qos == 0 {
             // QoS 0 admission alone does not guarantee a local write.
@@ -191,7 +212,7 @@ impl Publication {
                 .drain_receipt()
                 .drain_through(self.deadline)
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| PublishFailure::Unknown(e.to_string()))?;
         }
         Ok(())
     }

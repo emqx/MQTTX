@@ -215,15 +215,22 @@ async fn send_message(
     topic: &str,
     body: Vec<u8>,
     opts: &PublishOptions,
+    common: &Common,
 ) -> Result<(), String> {
+    let mut retry = Retry::new(common);
+    // Submit once. Only the SDK can continue this particular QoS exchange.
     let publication = client.publish(topic, Bytes::from(body), opts)?;
     let finish = publication.finish();
     tokio::pin!(finish);
     loop {
         tokio::select! {
             biased;
-            result = &mut finish => return result,
-            event = el.poll() => if let Err(e) = event { return Err(e.to_string()); },
+            result = &mut finish => return result.map_err(|e| e.to_string()),
+            event = el.poll() => if let Err(e) = event {
+                if common.clean || opts.qos == 0 || !retry.again(&e, false) {
+                    return Err(client::PublishFailure::Unknown(e.to_string()).to_string());
+                }
+            },
         }
     }
 }
@@ -292,7 +299,7 @@ pub async fn publish(mut c: PubCmd) -> i32 {
                         let body = match payload::encode(line.trim().as_bytes(), c.format.as_deref()) {
                             Ok(body) => body, Err(e) => return exit_err(&e),
                         };
-                        if let Err(e) = send_message(&client, &mut el, &c.topic, body, &opts).await { return exit_err(&e) }
+                        if let Err(e) = send_message(&client, &mut el, &c.topic, body, &opts, &c.common).await { return exit_err(&e) }
                     }
                     Ok(None) => break,
                     Err(e) => return exit_err(&e.to_string()),
@@ -325,7 +332,7 @@ pub async fn publish(mut c: PubCmd) -> i32 {
                     Err(e) => return exit_err(&e),
                 }
             };
-            if let Err(e) = send_message(&client, &mut el, &c.topic, body, &opts).await {
+            if let Err(e) = send_message(&client, &mut el, &c.topic, body, &opts, &c.common).await {
                 return exit_err(&e);
             }
         }
