@@ -1,5 +1,5 @@
 // bench conn / pub / sub. Each connection is one tokio task (no thread per connection).
-use crate::cli::{BenchConnCmd, BenchOpts, BenchPubCmd, BenchSubCmd, Common, Session};
+use crate::cli::{BenchCmd, BenchConnCmd, BenchOpts, BenchPubCmd, BenchSubCmd, Common, Session};
 use crate::client::{self, Event, PublishFailure};
 use crate::commands::{exit_err, publish_options, resolve, subscribe_properties, subscriptions};
 use crate::connection_error::PollError;
@@ -10,7 +10,7 @@ use std::sync::atomic::{
     AtomicBool, AtomicU64,
     Ordering::{AcqRel, Acquire, Relaxed},
 };
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 use tokio::time::{interval, sleep, MissedTickBehavior};
@@ -30,12 +30,22 @@ struct Stats {
     /// Messages handed to a client so far; reserving here keeps -L exact across tasks.
     reserved: AtomicU64,
     /// Set once every connection is up; publishing starts then, like the Node edition.
-    started: AtomicBool,
+    started: OnceLock<Instant>,
     aborted: AtomicBool,
     stopped: Notify,
 }
 
 impl Stats {
+    fn start(&self) -> Instant {
+        *self.started.get_or_init(Instant::now)
+    }
+
+    fn elapsed(&self) -> f64 {
+        self.started
+            .get()
+            .map_or(0.0, |t| t.elapsed().as_secs_f64())
+    }
+
     fn stop(&self) {
         self.aborted.store(true, Relaxed);
         self.stopped.notify_one();
@@ -48,7 +58,7 @@ impl Stats {
     }
 
     fn exhausted(&self, count: u32) {
-        if self.started.load(Relaxed) {
+        if self.started.get().is_some() {
             self.mark_unavailable(count);
         } else {
             self.stop();
@@ -301,7 +311,56 @@ impl ConnectionState {
     }
 }
 
-pub async fn conn(c: BenchConnCmd) -> i32 {
+// Poll the signal handler before starting any clients. A script may interrupt
+// during the first handshake or immediately after observing a readiness line.
+async fn interruptible(
+    work: impl std::future::Future<Output = i32>,
+    summary: impl FnOnce() -> String,
+) -> i32 {
+    tokio::select! {
+        biased;
+        interrupt = tokio::signal::ctrl_c() => {
+            if let Err(e) = interrupt {
+                return exit_err(&e.to_string());
+            }
+            if log::tty() { println!(); }
+            println!("{}", summary());
+            130
+        }
+        code = work => code,
+    }
+}
+
+pub async fn run(cmd: BenchCmd) -> i32 {
+    let stats = Arc::new(Stats::default());
+    match cmd {
+        BenchCmd::Conn(c) => {
+            let count = c.bench.count;
+            interruptible(conn(c, &stats), || {
+                format!("Connected total: {}/{count}", stats.connected.load(Relaxed))
+            })
+            .await
+        }
+        BenchCmd::Pub(c) => {
+            interruptible(publish(c, &stats), || {
+                format!("{}, elapsed: {:.2}s", stats.summary(), stats.elapsed())
+            })
+            .await
+        }
+        BenchCmd::Sub(c) => {
+            interruptible(subscribe(c, &stats), || {
+                format!(
+                    "Received total: {}, elapsed: {:.2}s",
+                    stats.total.load(Relaxed),
+                    stats.elapsed()
+                )
+            })
+            .await
+        }
+    }
+}
+
+async fn conn(c: BenchConnCmd, stats: &Arc<Stats>) -> i32 {
     let session = Session {
         keepalive: c.keepalive,
         connect_user_properties: c.user_properties.clone(),
@@ -317,9 +376,8 @@ pub async fn conn(c: BenchConnCmd) -> i32 {
         "Starting connect benchmark, connections: {count}, req interval: {}ms",
         p.opts.interval
     ));
-    let stats = Arc::new(Stats::default());
     let common = Arc::new(p.common.clone());
-    let start = spawn_all(&p, &stats, |_, id, client, mut el| {
+    let start = spawn_all(&p, stats, |_, id, client, mut el| {
         let (stats, common) = (stats.clone(), common.clone());
         async move {
             let _client = client;
@@ -345,19 +403,15 @@ pub async fn conn(c: BenchConnCmd) -> i32 {
         }
     })
     .await;
-    if !all_connected(&stats, count, start).await {
+    if !all_connected(stats, count, start).await {
         return 1;
     }
-    stats.started.store(true, Relaxed);
-    tokio::select! {
-        _ = stats.stopped.notified() => return 1,
-        _ = tokio::signal::ctrl_c() => {}
-    }
-    println!("Connected total: {}/{count}", stats.connected.load(Relaxed));
-    130
+    stats.start();
+    stats.stopped.notified().await;
+    1
 }
 
-pub async fn publish(c: BenchPubCmd) -> i32 {
+async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
     let period = match publish_interval(c.message_interval) {
         Ok(period) => period,
         Err(e) => return exit_err(&e),
@@ -391,10 +445,9 @@ pub async fn publish(c: BenchPubCmd) -> i32 {
         "Starting publish benchmark, connections: {count}, req interval: {}ms, message interval: {}ms",
         p.opts.interval, c.message_interval
     ));
-    let stats = Arc::new(Stats::default());
     let common = Arc::new(p.common.clone());
     let username = p.common.username.clone();
-    let start = spawn_all(&p, &stats, |i, id, client, mut el| {
+    let start = spawn_all(&p, stats, |i, id, client, mut el| {
         let (stats, common, opts, body) = (stats.clone(), common.clone(), opts.clone(), body.clone());
         let topic = topic_for(&c.topic, i, &id, username.as_deref());
         async move {
@@ -430,7 +483,7 @@ pub async fn publish(c: BenchPubCmd) -> i32 {
                     },
                     _ = tick.tick(), if state.online && pending.len() < max_inflight
                         && (limit == 0 || stats.reserved.load(Relaxed) < limit) => {
-                        if stats.started.load(Relaxed) && stats.reserve(limit) {
+                        if stats.started.get().is_some() && stats.reserve(limit) {
                             match client.publish(&topic, body.clone(), &opts) {
                                 Ok(operation) => pending.push(operation.finish()),
                                 Err(e) => stats.settle(Err(PublishFailure::Failed(e)), limit),
@@ -442,11 +495,10 @@ pub async fn publish(c: BenchPubCmd) -> i32 {
         }
     })
     .await;
-    if !all_connected(&stats, count, start).await {
+    if !all_connected(stats, count, start).await {
         return 1;
     }
-    let ready_at = Instant::now();
-    stats.started.store(true, Relaxed);
+    let ready_at = stats.start();
     let mut tick = interval(Duration::from_secs(1));
     tick.tick().await;
     let mut rate = Rate {
@@ -466,11 +518,6 @@ pub async fn publish(c: BenchPubCmd) -> i32 {
                 println!("{}", stats.summary());
                 return 1;
             }
-            _ = tokio::signal::ctrl_c() => {
-                if log::tty() { println!(); }
-                println!("{}, elapsed: {:.2}s", stats.summary(), ready_at.elapsed().as_secs_f64());
-                return 130;
-            }
             _ = tick.tick() => {
                 let total = stats.total.load(Relaxed);
                 let line = format!("Published total: {total}, message rate: {}/s", rate.sample(Instant::now(), total));
@@ -480,7 +527,7 @@ pub async fn publish(c: BenchPubCmd) -> i32 {
     }
 }
 
-pub async fn subscribe(c: BenchSubCmd) -> i32 {
+async fn subscribe(c: BenchSubCmd, stats: &Arc<Stats>) -> i32 {
     let session = Session {
         keepalive: 30,
         connect_user_properties: c.conn_user_properties.clone(),
@@ -501,11 +548,10 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
         p.opts.interval,
         c.topic.join(", ")
     ));
-    let stats = Arc::new(Stats::default());
     let common = Arc::new(p.common.clone());
     let username = p.common.username.clone();
     let filter_count = u64::from(count) * c.topic.len() as u64;
-    let start = spawn_all(&p, &stats, |i, id, client, mut el| {
+    let start = spawn_all(&p, stats, |i, id, client, mut el| {
         let (stats, common, props) = (stats.clone(), common.clone(), props.clone());
         let topics: Vec<String> = c
             .topic
@@ -574,7 +620,7 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
         }
     })
     .await;
-    if !all_connected(&stats, count, start).await {
+    if !all_connected(stats, count, start).await {
         return 1;
     }
     while stats.subscribed.load(Acquire) < count as u64 {
@@ -594,8 +640,7 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
             "Subscribed {granted} of {filter_count} subscriptions"
         ));
     }
-    stats.started.store(true, Relaxed);
-    let ready_at = Instant::now();
+    let ready_at = stats.start();
     let mut tick = interval(Duration::from_secs(1));
     tick.tick().await;
     let mut rate = Rate {
@@ -605,11 +650,6 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
     loop {
         tokio::select! {
             _ = stats.stopped.notified() => return 1,
-            _ = tokio::signal::ctrl_c() => {
-                if log::tty() { println!(); }
-                println!("Received total: {}, elapsed: {:.2}s", stats.total.load(Relaxed), ready_at.elapsed().as_secs_f64());
-                return 130;
-            }
             _ = tick.tick() => {
                 let total = stats.total.load(Relaxed);
                 let line = format!("Received total: {total}, rate: {}/s", rate.sample(Instant::now(), total));

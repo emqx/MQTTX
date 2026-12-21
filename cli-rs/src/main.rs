@@ -18,9 +18,7 @@ async fn main() {
         Cmd::Conn(c) => commands::conn(c).await,
         Cmd::Pub(c) => commands::publish(c).await,
         Cmd::Sub(c) => commands::subscribe(c).await,
-        Cmd::Bench(cli::BenchCmd::Conn(c)) => bench::conn(c).await,
-        Cmd::Bench(cli::BenchCmd::Pub(c)) => bench::publish(c).await,
-        Cmd::Bench(cli::BenchCmd::Sub(c)) => bench::subscribe(c).await,
+        Cmd::Bench(c) => bench::run(c).await,
     };
     std::process::exit(code)
 }
