@@ -101,6 +101,28 @@ describe('batch benchmarks', () => {
     expect(count).toBe(2)
   })
 
+  it('isolates CONNECT limits and counts a blocked batch once when one client exhausts retries', async () => {
+    const limits: (number | undefined)[] = []
+    let publishes = 0
+    const port = await listen(5, (packet, socket) => {
+      if (packet.cmd === 'connect') {
+        limits.push(packet.properties?.maximumPacketSize)
+        const resumed = limits.length > 2
+        connack(socket, 5, { maximumPacketSize: resumed ? 32 : 256, receiveMaximum: 1 }, resumed)
+      } else if (packet.cmd === 'publish') {
+        if (++publishes === 1) socket.destroy()
+        else write(socket, { cmd: 'puback', messageId: packet.messageId, reasonCode: 0 })
+      }
+    })
+    const args = 'bench pub -b -bi 1 -c 2 -i 75 -im 10 -L 3 -q 1 -t demo -m x --no-clean -rp 20'
+    const result = await launch(port, `${args} --maximum-reconnect-times 1 --maximum-packet-size 4096`.split(' '))
+      .closed
+    expect(limits).toEqual([4096, 4096, 4096])
+    expect(publishes).toBe(3)
+    expect(result.code).toBe(1)
+    expect(result.output).toContain('Published total: 2 items (2 packets), failed: 1 packets')
+  })
+
   it('counts items, rejected batches and ordinary messages separately', async () => {
     const { port, publications } = await benchmarkBroker()
     publications.push(publication('demo', Array(101).fill(Buffer.alloc(1024))))

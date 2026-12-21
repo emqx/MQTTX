@@ -238,24 +238,96 @@ describe('batch pub', () => {
     { sessionPresent: true, properties: { maximumQoS: 0 }, message: 'Maximum QoS 0' },
     { sessionPresent: true, properties: { retainAvailable: false }, message: 'does not support retained batches' },
     { sessionPresent: true, properties: { maximumPacketSize: 32 }, message: 'Batch packet too large' },
-  ])('blocks QoS 1 replay on reconnect with $message', async ({ sessionPresent, properties, message }) => {
+    {
+      sessionPresent: true,
+      negotiate: true,
+      properties: {},
+      message: 'Broker did not confirm batch-publish=v1 on session resume.',
+    },
+  ])('blocks QoS 1 replay on reconnect with $message', async ({ sessionPresent, properties, message, negotiate }) => {
+    const initial = negotiate ? { userProperties: { 'batch-publish': 'v1' } } : undefined
     let connects = 0
     let publications = 0
     const port = await listen(5, (packet, socket) => {
       if (packet.cmd === 'connect') {
         connects++
-        connack(socket, 5, connects === 1 ? undefined : properties, connects > 1 && sessionPresent)
+        connack(socket, 5, connects === 1 ? initial : properties, connects > 1 && sessionPresent)
       } else if (packet.cmd === 'publish') {
         if (++publications === 1) socket.destroy()
         else write(socket, { cmd: 'puback', messageId: packet.messageId, reasonCode: 0 })
       }
     })
-    const result = await launch(port, 'pub -b -r -V 5 --no-clean -rp 10 -t demo -q 1 -m x'.split(' ')).closed
+    const args = 'pub -b -V 5 --no-clean -rp 10 --maximum-reconnect-times 1 -t demo -q 1 -m x'.split(' ')
+    const result = await launch(port, [...args, negotiate ? '--batch-negotiate' : '-r']).closed
     expect(result.code).toBe(1)
     expect(result.output).toContain(message)
     expect(result.output).toContain('Delivery of unacknowledged batches is unknown.')
     expect(connects).toBe(2)
     expect(publications).toBe(1)
+  })
+
+  const replayBatch = async (messages: string, limits: (number | 'refused')[]) => {
+    let connects = 0
+    const publishes: IPublishPacket[] = []
+    const sentOn: number[] = []
+    const port = await listen(5, (packet, socket) => {
+      if (packet.cmd === 'connect') {
+        if (++connects === 1) return connack(socket, 5, { topicAliasMaximum: 1 })
+        const maximumPacketSize = limits[connects - 2]
+        if (maximumPacketSize === 'refused') {
+          write(socket, { cmd: 'connack', reasonCode: 0x88, sessionPresent: false })
+          return socket.end()
+        }
+        connack(socket, 5, { topicAliasMaximum: 1, maximumPacketSize }, true)
+      } else if (packet.cmd === 'publish') {
+        sentOn.push(connects)
+        publishes.push(packet)
+        if (publishes.length === 1) socket.destroy()
+        else write(socket, { cmd: 'puback', messageId: packet.messageId, reasonCode: 0 })
+      }
+    })
+    const args = 'pub -b -V 5 -q 1 -t batch/demo --no-clean -rp 10 -se 90 --maximum-reconnect-times 3'
+    const result = await launch(port, (args + ' ' + messages).split(' ')).closed
+    expect(sentOn).toEqual([1, limits.length + 1])
+    const [first, replay] = publishes
+    expect(replay).toMatchObject({ dup: true, messageId: first.messageId, payload: first.payload })
+    const sizes = publishes.map((packet) => generate(packet, { protocolVersion: 5 }).length)
+    return { ...result, first, replay, sizes }
+  }
+
+  it.each([68, 'refused' as const, 67])('replays without the old Topic Alias after CONNACK %s', async (limit) => {
+    const limits = limit === 68 ? [68] : [limit, 68]
+    const result = await replayBatch('-m Msg1 -m LongerMsg2 -ta 1', limits)
+    expect(result.sizes).toEqual([71, 68])
+    expect(result.first.properties?.topicAlias).toBe(1)
+    expect(result.replay.properties?.topicAlias).toBeUndefined()
+    const warnings = result.output.match(/Delivery of unacknowledged batches is unknown/g) ?? []
+    expect(warnings).toHaveLength(limit === 67 ? 1 : 0)
+    expect(result.code).toBe(limit === 67 ? 1 : 0)
+    if (limit === 67) expect(result.output).not.toContain('Published 2 items')
+  })
+
+  it('replays the pending batch before rejecting an oversized unsent batch', async () => {
+    const result = await replayBatch('--batch-max-items 1 -m A -m LongerMsg2', [55])
+    expect(result.sizes).toEqual([54, 54])
+    expect(result.code).toBe(1)
+    expect(result.output).toContain('Batch packet too large: 63 bytes')
+  })
+
+  it('does not send a split batch that expired while awaiting PUBACK', async () => {
+    const publishes: IPublishPacket[] = []
+    const port = await listen(5, (packet, socket) => {
+      if (packet.cmd === 'connect') connack(socket, 5, { maximumPacketSize: 68 })
+      if (packet.cmd === 'publish') {
+        publishes.push(packet)
+        setTimeout(() => write(socket, { cmd: 'puback', messageId: packet.messageId, reasonCode: 0 }), 1100)
+      }
+    })
+    const result = await launch(port, 'pub -b -V 5 -q 1 -t batch/demo -m Msg1 -m LongerMsg2 -e 2'.split(' ')).closed
+    expect(publishes.map((packet) => items(packet))).toEqual([['Msg1']])
+    expect(publishes[0].properties?.messageExpiryInterval).toBe(1)
+    expect(result.code).toBe(1)
+    expect(result.output).toContain('expired')
   })
 
   it.each([5, 4])('replays the intact QoS 1 batch with DUP on protocol version %i', async (version) => {
@@ -275,24 +347,5 @@ describe('batch pub', () => {
     expect(publishes).toHaveLength(2)
     expect(publishes[0].dup).toBe(false)
     expect(publishes[1]).toEqual({ ...publishes[0], dup: true })
-  })
-
-  it('does not resend batches without batch-publish=v1', async () => {
-    let connects = 0
-    let resumedPublications = 0
-    const port = await listen(5, (packet, socket) => {
-      if (packet.cmd === 'connect') {
-        connects++
-        connack(socket, 5, connects === 1 ? { userProperties: { 'batch-publish': 'v1' } } : undefined, connects > 1)
-      } else if (packet.cmd === 'publish') {
-        resumedPublications++
-        socket.destroy()
-      }
-    })
-    const resumed = await launch(port, 'pub -b --batch-negotiate --no-clean -rp 10 -t demo -q 1 -m x'.split(' ')).closed
-    expect(resumed.code).toBe(1)
-    expect(resumed.output).toContain('Broker did not confirm batch-publish=v1 on session resume.')
-    expect(connects).toBe(2)
-    expect(resumedPublications).toBe(1)
   })
 })

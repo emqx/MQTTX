@@ -10,7 +10,7 @@
  *   {"tenant": "plant", "logical_topic": "demo/topic",
  *    "packets_per_second": 1000, "bytes_per_second": 1048576, "items_per_second": 10000}
  * ]
- * Run from cli/ after a Node 18 yarn build:
+ * Use the Node version in cli/.nvmrc and run yarn build from cli/ before testing.
  * FLOWMQ_HOST=127.0.0.1 FLOWMQ_PORT=18883 FLOWMQ_CA='<path-to-ca.pem>' \
  * FLOWMQ_CERT='<path-to-client-cert.pem>' FLOWMQ_KEY='<path-to-client-key.pem>' \
  * FLOWMQ_USERNAME='<username>' FLOWMQ_PASSWORD='<password>' \

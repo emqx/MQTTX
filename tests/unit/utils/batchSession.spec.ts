@@ -2,6 +2,7 @@ import { expect } from 'chai'
 import { MqttClient, IConnackPacket, IPublishPacket } from 'mqtt'
 import { generate, Packet } from 'mqtt-packet'
 import { Duplex } from 'stream'
+import Store from '@/store'
 import { batchPublishLimit, createBatchSessionGuard, publishQos1Batch } from '@/utils/batchSession'
 import { getClientOptions, getDefaultRecord } from '@/utils/mqttUtils'
 
@@ -145,10 +146,28 @@ describe('Desktop batch session recovery', () => {
     })
   }
 
-  it('pins selection before publishing the first batch', async () => {
-    const { client, reconnect } = await session()
+  it('preserves ordinary QoS 1 until the broker reselects Batch even before the first batch', async () => {
+    const { client, sent, reconnect, ack, results } = await session()
+    client.publish('ordinary', 'payload', { qos: 1 }, (error) => results.push(error?.message))
     await reconnect(true, {})
-    expect(client.disconnecting).to.equal(true)
+    expect(client.connected).to.equal(false)
+    expect(client.disconnecting).to.equal(false)
+    expect(sent).to.have.length(1)
+    await reconnect(true)
+    expect(sent[1].messageId).to.equal(sent[0].messageId)
+    await ack()
+    expect(results).to.deep.equal([undefined])
+    client.end(true)
+  })
+
+  it('does not advertise a previous broker packet limit after a batch is acknowledged', async () => {
+    const { client, publish, ack, reconnect } = await session()
+    await reconnect(true, { ...offer, maximumPacketSize: 256 })
+    publish()
+    await ack()
+    await reconnect(true)
+    expect(client.options.properties?.maximumPacketSize).to.equal(undefined)
+    client.end(true)
   })
 
   it('keeps the pending exchange across a refused CONNACK', async () => {
@@ -200,6 +219,25 @@ describe('Desktop batch session recovery', () => {
     expect(sent).to.have.length(1)
     client.end(true)
   })
+
+  for (const mqttVersion of ['3.1.1', '5.0'] as const) {
+    it(`blocks batch Wills when publishing is enabled without negotiation on MQTT ${mqttVersion}`, () => {
+      const record = getDefaultRecord()
+      record.mqttVersion = mqttVersion
+      record.will!.lastWillTopic = '$batch/1/demo'
+      expect(getClientOptions(record).will?.topic).to.equal('$batch/1/demo')
+      Store.getters.batchPublishEnabled = true
+      try {
+        expect(() => getClientOptions(record)).to.throw('Wills')
+        record.will!.lastWillTopic = 'demo'
+        record.will!.properties = markers
+        if (mqttVersion === '5.0') expect(() => getClientOptions(record)).to.throw('Wills')
+        else expect(getClientOptions(record).will?.topic).to.equal('demo')
+      } finally {
+        delete Store.getters.batchPublishEnabled
+      }
+    })
+  }
 
   it('blocks batch Wills on connections requesting batch negotiation', () => {
     const record = getDefaultRecord()

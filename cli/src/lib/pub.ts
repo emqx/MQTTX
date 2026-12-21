@@ -46,6 +46,7 @@ import {
 } from '../utils/constants'
 import shouldRetryConnectionError from '../utils/shouldRetryConnectionError'
 import {
+  BatchPacket,
   batchItemSize,
   buildTopicCarrier,
   calculatePublishSize,
@@ -118,11 +119,6 @@ interface BatchMessage extends PublishMessage {
   size: number
 }
 
-const batchProperties = (properties: IClientPublishOptions['properties'], count: number) => ({
-  ...properties,
-  userProperties: { ...properties?.userProperties, 'batch-format': 'v1', 'batch-size': String(count) },
-})
-
 const makeBatchPacket = (
   options: PublishOptions | BenchPublishOptions,
   payload: Buffer,
@@ -130,7 +126,12 @@ const makeBatchPacket = (
   opts: IClientPublishOptions,
 ): BatchMessage => {
   const batchOpts = { ...opts }
-  if (options.mqttVersion === 5) batchOpts.properties = batchProperties(opts.properties, count)
+  if (options.mqttVersion === 5) {
+    batchOpts.properties = {
+      ...opts.properties,
+      userProperties: { ...opts.properties?.userProperties, 'batch-format': 'v1', 'batch-size': String(count) },
+    }
+  }
   const topic = options.mqttVersion === 4 ? buildTopicCarrier(count, options.topic) : options.topic
   return {
     topic,
@@ -140,9 +141,9 @@ const makeBatchPacket = (
   }
 }
 
-const checkBatchPacketSize = (packet: BatchMessage, maximum: number) => {
-  if (packet.size > maximum) {
-    throw new Error(`Batch packet too large: ${packet.size} bytes, broker Maximum Packet Size is ${maximum}.`)
+const checkBatchPacketSize = (size: number, maximum: number) => {
+  if (size > maximum) {
+    throw new Error(`Batch packet too large: ${size} bytes, broker Maximum Packet Size is ${maximum}.`)
   }
 }
 
@@ -160,7 +161,7 @@ const splitBatch = (packet: BatchMessage, options: PublishOptions, maximum: numb
   let count = 0
   const flush = () => {
     const part = makeBatchPacket(options, payload.subarray(start, offset), count, opts)
-    checkBatchPacketSize(part, maximum)
+    checkBatchPacketSize(part.size, maximum)
     parts.push(part)
     start = offset
     count = 0
@@ -169,8 +170,7 @@ const splitBatch = (packet: BatchMessage, options: PublishOptions, maximum: numb
     const end = offset + batchItemSize(item.length)
     if (count && end - start > safeBytes) {
       // A new digit in batch-size can also change the MQTT length fields.
-      const header = { topic, qos: opts.qos, properties: batchProperties(opts.properties, count + 1) }
-      if (calculatePublishSize(header, 5, end - start) > maximum) flush()
+      if (makeBatchPacket(options, payload.subarray(start, end), count + 1, opts).size > maximum) flush()
     }
     offset = end
     count++
@@ -179,74 +179,109 @@ const splitBatch = (packet: BatchMessage, options: PublishOptions, maximum: numb
   return parts
 }
 
-// MQTT.js 4 replays outgoing packets before connect. Reject CONNACK before that replay.
-const watchBatchConnection = (
-  client: mqtt.MqttClient,
-  options: PublishOptions | BenchPublishOptions,
-  packets: BatchMessage[],
-) => {
+const unknownDelivery = 'Delivery of unacknowledged batches is unknown.'
+
+// MQTT.js 4 replays its synchronous in-memory store before the connect event.
+// Close only the transport on a blocked resume. end(true) also discards the store.
+const abortBatchResume = (client: mqtt.MqttClient) => {
+  client.disconnecting = true
+  client.prependOnceListener('close', () => {
+    client.disconnecting = false
+  })
+  const { stream } = client as mqtt.MqttClient & { stream: mqtt.IStream }
+  stream.destroy()
+}
+
+const watchBatchConnection = (client: mqtt.MqttClient, options: PublishOptions | BenchPublishOptions) => {
   const checkSelection = createBatchSelectionCheck(client.options.properties?.userProperties, options.batchNegotiate)
-  const outstanding = new Set<number>()
-  let acknowledged = 0
+  const localLimit = client.options.properties?.maximumPacketSize
+  const mqtt5 = options.mqttVersion === 5
+  const state = { unknown: false }
   let hasSession = false
-  if (options.qos === 1) {
-    // MQTT.js 4 emits packetsend before writing, including for replayed packets.
-    client.on('packetsend', (packet) => {
-      if (packet.cmd !== 'publish' || packet.messageId === undefined) return
-      if (outstanding.has(packet.messageId)) packet.dup = true
-      outstanding.add(packet.messageId)
-    })
-  }
-  client.on('packetreceive', (packet) => {
-    if (packet.cmd === 'puback' && packet.messageId !== undefined && outstanding.delete(packet.messageId)) {
-      acknowledged++
+  client.on('close', () => {
+    // MQTT.js 4 copies the broker's limit into our next CONNECT.
+    if (mqtt5 && client.options.properties) {
+      if (localLimit) client.options.properties.maximumPacketSize = localLimit
+      else delete client.options.properties.maximumPacketSize
     }
-    if (packet.cmd !== 'connack' || (packet.reasonCode ?? packet.returnCode) !== 0) return
+  })
+  client.on('connect', () => {
+    // All callbacks for the resumed exchange have run by now.
+    state.unknown = false
+  })
+  client.on('packetreceive', (packet) => {
+    if (packet.cmd !== 'connack') return
+    const store = hasSession && options.qos === 1 ? client.outgoingStore.createStream() : undefined
+    let pending: BatchPacket | null = store?.read() ?? null
+    if ((mqtt5 ? packet.reasonCode : packet.returnCode) !== 0) {
+      // A refusal says nothing about the lifetime of the previous session.
+      if (pending && client.options.reconnectPeriod) abortBatchResume(client)
+      return
+    }
+    // MQTT 3.1.1 retries with Clean Session=0 even when Session Present=0.
+    const resumed = mqtt5 ? packet.sessionPresent : !options.clean
+    const limits = packet.properties
     try {
-      if (options.mqttVersion === 5 && packet.sessionPresent && !hasSession) {
+      if (mqtt5 && packet.sessionPresent && !hasSession) {
         throw new Error('Cannot resume a batch session without local session state.')
       }
-      // MQTT 3.1.1 replays unacknowledged packets with Clean Session=0 even if Session Present=0.
-      if (outstanding.size && (options.mqttVersion === 5 ? !packet.sessionPresent : options.clean)) {
-        throw new Error('Session lost. Unacknowledged batches will not be resent.')
-      }
+      if (pending && !resumed) throw new Error('Session lost. Unacknowledged batches will not be resent.')
       const selected = checkSelection(packet)
-      if (options.qos === 1 && packet.properties?.maximumQoS === 0) {
+      if (options.qos === 1 && limits?.maximumQoS === 0) {
         throw new Error('Cannot publish a QoS 1 batch with broker Maximum QoS 0.')
       }
-      if (options.retain && packet.properties?.retainAvailable === false) {
+      if (options.retain && limits?.retainAvailable === false) {
         throw new Error('Broker does not support retained batches.')
       }
-      const alias = packets[0].opts.properties?.topicAlias
-      const aliasMaximum = packet.properties?.topicAliasMaximum ?? 0
-      if (alias !== undefined && (!Number.isInteger(alias) || alias < 1 || alias > aliasMaximum)) {
-        // MQTT.js 4 can silently drop a QoS 1 publish with an unsupported alias.
-        if (!hasSession) throw new Error(`Invalid Topic Alias ${alias}. Broker Topic Alias Maximum is ${aliasMaximum}.`)
-        // Aliases expire on disconnect. The MQTT.js retry store already uses the full topic.
-        for (const batch of packets) {
-          delete batch.opts.properties?.topicAlias
-          batch.size = calculatePublishSize({ ...batch.opts, topic: batch.topic, payload: batch.message }, 5)
-        }
+      const alias = options.topicAlias
+      const aliasMaximum = limits?.topicAliasMaximum ?? 0
+      if (
+        mqtt5 &&
+        !hasSession &&
+        alias !== undefined &&
+        (!Number.isInteger(alias) || alias < 1 || alias > aliasMaximum)
+      ) {
+        throw new Error(`Invalid Topic Alias ${alias}. Broker Topic Alias Maximum is ${aliasMaximum}.`)
       }
-      const maximum = packet.properties?.maximumPacketSize
-      if (maximum !== undefined) {
-        const benchmark = 'count' in options
-        if (!hasSession && !benchmark && !options.retain && packets.some((p) => p.size > maximum)) {
-          const fitted = packets.flatMap((p) => (p.size > maximum ? splitBatch(p, options, maximum) : p))
-          // send() holds this queue and starts publishing after CONNACK.
-          packets.length = 0
-          for (const part of fitted) packets.push(part)
+      // The retry store already contains the full topic without the old alias.
+      while (pending) {
+        if (limits?.maximumPacketSize !== undefined) {
+          checkBatchPacketSize(calculatePublishSize(pending, 5), limits.maximumPacketSize)
         }
-        for (let i = benchmark ? 0 : acknowledged; i < packets.length; i++) checkBatchPacketSize(packets[i], maximum)
+        pending.dup = true
+        pending = store.read()
       }
       hasSession = true
       if (selected) logWrapper.success('Broker accepted batch-publish=v1 (QoS 0/1).')
     } catch (error) {
       const failure = error as Error
-      if (outstanding.size) failure.message += ' Delivery of unacknowledged batches is unknown.'
-      exitWithPublishError(client, failure)
+      if (!pending) return exitWithPublishError(client, failure)
+      if (!state.unknown) {
+        state.unknown = true
+        failure.message += ` ${unknownDelivery}`
+        basicLog.error(failure)
+      }
+      if (resumed && client.options.reconnectPeriod) return abortBatchResume(client)
+      client.end(true, {}, () => process.exit(1))
     }
   })
+  return state
+}
+
+// A new connection has no alias bindings. Check unsent packets only when they are due.
+const prepareBatch = (packet: BatchMessage, reconnected: boolean, maximum?: number, acceptedAt?: number) => {
+  const properties = packet.opts.properties
+  if (reconnected && properties?.topicAlias !== undefined) {
+    delete properties.topicAlias
+    packet.size = calculatePublishSize({ ...packet.opts, topic: packet.topic, payload: packet.message }, 5)
+  }
+  if (maximum !== undefined) checkBatchPacketSize(packet.size, maximum)
+  // Splitting and waiting for credit must not restart a queued item's lifetime.
+  if (acceptedAt !== undefined && properties?.messageExpiryInterval !== undefined) {
+    const elapsed = (performance.now() - acceptedAt) / 1000
+    properties.messageExpiryInterval = Math.floor(properties.messageExpiryInterval - elapsed)
+    if (properties.messageExpiryInterval <= 0) throw new Error('Batch expired before sending.')
+  }
 }
 
 const buildBatchMessages = (options: PublishOptions, source: (string | Buffer)[]): BatchMessage[] => {
@@ -290,32 +325,50 @@ const buildBatchMessages = (options: PublishOptions, source: (string | Buffer)[]
 }
 
 const send = (
-  config: boolean | string | undefined,
+  options: PublishOptions,
   connOpts: IClientOptions,
-  messages: PublishMessage[],
-  maximumReconnectTimes: number,
-  onPublished: () => void = basicLog.published,
+  source: PublishMessage | { batches: BatchMessage[]; itemCount: number; acceptedAt: number },
 ) => {
+  const { loadOptions, maximumReconnectTimes } = options
+  const batch = 'batches' in source
+  const first = batch ? source.batches[0] : source
+  let maximum: number | undefined
+  let connections = 0
   let retryTimes = 0
   let publishComplete = false
-  let started = false
   let pending = false
   let index = 0
 
   const client = createMqttClient(connOpts)
-  basicLog.connecting(config, connOpts.hostname!, connOpts.port, messages[0].topic, messages[0].message.toString())
+  const guard = batch ? watchBatchConnection(client, options) : undefined
+  basicLog.connecting(loadOptions, connOpts.hostname!, connOpts.port, first.topic, first.message.toString())
 
   client.on('connect', (packet) => {
     if (client.disconnecting) return
     retryTimes = 0
     basicLog.connected()
     basicLog.responseInformation(connOpts, packet)
-    if (started) return
-    started = true
+    maximum = packet.properties?.maximumPacketSize
+    if (++connections > 1) return
     basicLog.publishing()
     const next = () => {
       if (client.disconnecting) return
-      const pubOpts = messages[index]
+      if (!client.connected) {
+        client.once('connect', next)
+        return
+      }
+      if (batch) {
+        try {
+          const limit = maximum
+          if (index === 0 && limit !== undefined && !options.retain && source.batches.some((p) => p.size > limit)) {
+            source.batches = source.batches.flatMap((p) => (p.size > limit ? splitBatch(p, options, limit) : p))
+          }
+          prepareBatch(source.batches[index], connections > 1, limit, source.acceptedAt)
+        } catch (error) {
+          return exitWithPublishError(client, error as Error)
+        }
+      }
+      const pubOpts = batch ? source.batches[index] : source
       const { topic, message, schemaOptions, format } = pubOpts
       const publishMessage = schemaOptions || format ? processPublishMessage(message, schemaOptions, format) : message
       let settled = false
@@ -325,17 +378,19 @@ const send = (
         if (settled) return
         settled = true
         pending = false
+        if (guard?.unknown) return client.end(false, {}, () => process.exit(1))
         if (err) {
           return exitWithPublishError(client, err)
         }
-        if (index + 1 < messages.length) {
+        if (batch && index + 1 < source.batches.length) {
           index += 1
           // QoS 0 callbacks can be synchronous and grow the stack.
           setImmediate(next)
           return
         }
         publishComplete = true
-        onPublished()
+        if (batch) batchLog.published(source.itemCount, source.batches.length)
+        else basicLog.published()
         // FIXME: When using the ws and wss protocols to connect, and QoS is 0, the message may not have been successfully sent when the publish callback is triggered. Therefore, delay closing the connection for 2 seconds.
         if (['ws', 'wss'].includes(connOpts.protocol ?? '') && pubOpts.opts.qos === 0) {
           setTimeout(() => {
@@ -350,35 +405,33 @@ const send = (
   })
 
   client.on('error', (err) => {
+    if (batch && (client.disconnecting || (pending && shouldRetryConnectionError(err, connOpts.reconnectPeriod))))
+      return
     exitWithPublishError(client, err)
   })
 
   client.on('close', () => {
+    if (publishComplete || client.disconnecting) return
     // MQTT.js cannot replay a QoS 0 callback waiting for the old stream to drain.
-    if (!publishComplete && pending && messages[index].opts.qos === 0 && !client.disconnecting) {
+    if (pending && first.opts.qos === 0) {
       return exitWithPublishError(client, new Error('Connection closed before publishing completed'))
     }
-    if (!publishComplete && !connOpts.reconnectPeriod) {
+    if (connOpts.reconnectPeriod && retryTimes < maximumReconnectTimes) return
+    if (guard && pending && !guard.unknown) basicLog.error(new Error(unknownDelivery))
+    if (!connOpts.reconnectPeriod) process.exit(1)
+    client.end(true, {}, () => {
+      basicLog.reconnectTimesLimit()
       process.exit(1)
-    }
+    })
   })
 
   client.on('reconnect', () => {
-    retryTimes += 1
-    if (retryTimes > maximumReconnectTimes) {
-      client.end(true, {}, () => {
-        basicLog.reconnectTimesLimit()
-        process.exit(1)
-      })
-    } else {
-      basicLog.reconnecting(retryTimes, maximumReconnectTimes)
-    }
+    basicLog.reconnecting(++retryTimes, maximumReconnectTimes)
   })
 
   client.on('disconnect', (packet: IDisconnectPacket) => {
     basicLog.disconnect(packet)
   })
-  return client
 }
 
 const multiSend = (
@@ -560,19 +613,13 @@ const pub = (input: PublishInputOptions) => {
       const source = options.fileRead
         ? splitBatchFile(handleFileRead(processPath(options.fileRead)), options.split || true)
         : messages
+      const acceptedAt = performance.now()
       const batches = buildBatchMessages(options, source)
       if (batches.length === 0) {
         logWrapper.success('No batch items to publish.')
         return
       }
-      const itemCount = source.length
-      watchBatchConnection(
-        send(loadOptions, parseConnectOptions(options, 'pub'), batches, options.maximumReconnectTimes, () =>
-          batchLog.published(itemCount, batches.length),
-        ),
-        options,
-        batches,
-      )
+      send(options, parseConnectOptions(options, 'pub'), { batches, itemCount: source.length, acceptedAt })
     } catch (error) {
       basicLog.error(error as Error)
       process.exit(1)
@@ -595,7 +642,7 @@ const pub = (input: PublishInputOptions) => {
       return process.stdin.pipe(
         concat((data) => {
           pubOpts.message = data
-          send(loadOptions, connOpts, [pubOpts], options.maximumReconnectTimes)
+          send(options, connOpts, pubOpts)
         }),
       )
     }
@@ -610,7 +657,7 @@ const pub = (input: PublishInputOptions) => {
   if (options.fileRead) {
     const bufferData = handleFileRead(processPath(options.fileRead!))
     pubOpts.message = bufferData
-    send(loadOptions, connOpts, [pubOpts], options.maximumReconnectTimes)
+    send(options, connOpts, pubOpts)
   } else if (options.stdin) {
     handleStdin()
   } else if (options.payloadSize && options.message === DEFAULT_MQTT_PUB_MESSAGE) {
@@ -618,9 +665,9 @@ const pub = (input: PublishInputOptions) => {
     if (generatedPayload) {
       pubOpts.message = generatedPayload
     }
-    send(loadOptions, connOpts, [pubOpts], options.maximumReconnectTimes)
+    send(options, connOpts, pubOpts)
   } else {
-    send(loadOptions, connOpts, [pubOpts], options.maximumReconnectTimes)
+    send(options, connOpts, pubOpts)
   }
 }
 
@@ -765,6 +812,8 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
 
       let batchPacket: BatchMessage | undefined
       if (batchPayload) {
+        // MQTT.js mutates CONNECT properties on each client's CONNACK.
+        if (opts.properties) opts.properties = { ...opts.properties }
         try {
           batchPacket = makeBatchPacket({ ...options, topic: topicName }, batchPayload, batchItems!, pubOpts.opts)
         } catch (error) {
@@ -774,7 +823,7 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
       }
       const packet = batchPacket ?? { topic: topicName, message: template, opts: pubOpts.opts }
       const client = createMqttClient(opts)
-      if (batchPacket) watchBatchConnection(client, options, [batchPacket])
+      const guard = batchPacket ? watchBatchConnection(client, options) : undefined
       let hasConnected = false
       let isConnected = false
       let retryTimes = 0
@@ -798,6 +847,13 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
 
       client.on('connect', (ack) => {
         if (client.disconnecting) return
+        if (batchPacket) {
+          try {
+            prepareBatch(batchPacket, hasConnected, ack.properties?.maximumPacketSize)
+          } catch (error) {
+            return exitWithPublishError(client, error as Error)
+          }
+        }
         if (batchPacket && packet.opts.qos === 1) {
           inflightLimit = Math.min(maxInflight, ack.properties?.receiveMaximum ?? MAX_INFLIGHT_LIMIT)
         }
@@ -895,9 +951,9 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
                   atCapacity = false
                   resumePublishing()
                 }
-                if (err) {
+                if (err || guard?.unknown) {
                   stats.failed += 1
-                  basicLog.error(err)
+                  if (err) basicLog.error(err)
                 } else {
                   stats.total += 1
                 }
@@ -938,6 +994,7 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
       })
 
       client.on('error', (err) => {
+        if (guard && client.disconnecting) return
         benchLog.error(connectedCount, count, opts.clientId!, err)
         if (!shouldRetryConnectionError(err, opts.reconnectPeriod)) {
           client.end(true, {}, () => {
@@ -967,6 +1024,11 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
         if ((client.options.reconnectPeriod ?? 0) <= 0) process.exit(1)
         if (retryTimes + 1 > maximumReconnectTimes) {
           client.end(true, {}, () => {
+            // Forced shutdown does not settle MQTT.js's stored QoS 1 callbacks.
+            if (guard) {
+              inFlightMessageCount -= clientInFlightMessageCount
+              stats.failed += clientInFlightMessageCount
+            }
             benchLog.reconnectTimesLimit(connectedCount, count, opts.clientId!)
             exhaustedCount += 1
             if (!initialized || exhaustedCount === count) process.exit(1)

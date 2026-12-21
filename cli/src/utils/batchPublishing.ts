@@ -215,12 +215,8 @@ export const decodeBatch = (
 const stringBytes = (value: string | Buffer) => 2 + Buffer.byteLength(value)
 
 // Maximum Packet Size covers headers, properties and payload.
-export const calculatePublishSize = (
-  packet: Omit<BatchPacket, 'payload'> & { payload?: Buffer },
-  mqttVersion: number,
-  payloadBytes = packet.payload!.length,
-): number => {
-  let remaining = stringBytes(packet.topic) + (packet.qos ? 2 : 0) + payloadBytes
+export const calculatePublishSize = (packet: BatchPacket, mqttVersion: number): number => {
+  let remaining = stringBytes(packet.topic) + (packet.qos ? 2 : 0) + packet.payload.length
   if (mqttVersion === 5) {
     const properties = packet.properties ?? {}
     let bytes = 0
