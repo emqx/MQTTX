@@ -37,7 +37,7 @@
               :open-delay="500"
               placement="top"
             >
-              <h2 ref="title" :class="[{ offline: !client.connected }, 'title-name']">
+              <h2 ref="title" :class="[{ offline: !clientConnected }, 'title-name']">
                 {{ titleName }}
               </h2>
             </el-tooltip>
@@ -51,7 +51,7 @@
             </a>
             <transition name="el-fade-in">
               <el-popover
-                v-if="client.connected"
+                v-if="clientConnected"
                 :title="$t('connections.messageCount')"
                 popper-class="message-popover"
                 placement="right"
@@ -85,7 +85,7 @@
               </a>
             </el-tooltip>
             <transition name="el-fade-in">
-              <template v-if="!showClientInfo && client.connected">
+              <template v-if="!showClientInfo && clientConnected">
                 <el-tooltip
                   v-if="sendTimeId"
                   placement="bottom"
@@ -111,7 +111,7 @@
                 </el-tooltip>
               </template>
               <el-tooltip
-                v-if="!showClientInfo && !client.connected"
+                v-if="!showClientInfo && !clientConnected"
                 placement="bottom"
                 :effect="theme !== 'light' ? 'light' : 'dark'"
                 :open-delay="500"
@@ -142,7 +142,7 @@
                 :content="$t('common.config')"
               >
                 <a
-                  :class="['edit-btn', { disabled: client.connected || connectLoading }]"
+                  :class="['edit-btn', { disabled: clientConnected || connectLoading }]"
                   href="javascript:;"
                   @click="handleEdit($route.params.id)"
                 >
@@ -169,7 +169,7 @@
                   </el-dropdown-item>
                   <el-dropdown-item
                     command="useScript"
-                    :disabled="!client.connected || batchPublishing"
+                    :disabled="!clientConnected || batchPublishing"
                     :title="batchPublishing ? $t('connections.batchProcessingDisabled') : ''"
                   >
                     <i class="iconfont icon-use-script"></i>{{ $t('script.useScript') }}
@@ -186,10 +186,10 @@
                   <el-dropdown-item command="syncToTopicTree">
                     <i class="iconfont icon-tree-view"></i>{{ $t('connections.syncToTopicTree') }}
                   </el-dropdown-item>
-                  <el-dropdown-item command="trafficMonitor" :disabled="!client.connected">
+                  <el-dropdown-item command="trafficMonitor" :disabled="!clientConnected">
                     <i class="iconfont icon-bytes-statistics"></i>{{ $t('viewer.trafficMonitor') }}
                   </el-dropdown-item>
-                  <el-dropdown-item command="disconnect" :disabled="!client.connected">
+                  <el-dropdown-item command="disconnect" :disabled="!clientConnected">
                     <i class="el-icon-switch-button"></i>{{ $t('connections.disconnect') }}
                   </el-dropdown-item>
                   <el-dropdown-item class="delete-item" command="deleteConnect" divided>
@@ -206,7 +206,7 @@
             class="connection-info"
             :connection="record"
             :titleName="titleName"
-            :client="client"
+            :client-connected="clientConnected"
             :batch-negotiation="batchNegotiation"
             :maximum-packet-size="brokerMaximumPacketSize"
             :btn-loading="connectLoading"
@@ -348,12 +348,11 @@
           :editor-height="inputHeight - 75"
           :style="{ height: `${inputHeight}px` }"
           :disabled="sendTimeId !== null"
-          :clientConnected="client.connected"
+          :clientConnected="clientConnected"
           :sendTimeId="sendTimeId"
           @focus="loadMessages"
           @handleSend="throttleSendMessage"
           @handleSendTimedMessage="handleCommand('timedMessage')"
-          @onInsertedCode="handleInsertedCode"
         />
       </div>
     </div>
@@ -376,8 +375,9 @@ import { Getter, Action } from 'vuex-class'
 import { ipcRenderer } from 'electron'
 import { MqttClient, IConnackPacket, IPublishPacket, IClientPublishOptions, IDisconnectPacket, Packet } from 'mqtt'
 import _ from 'lodash'
-import { Subject, Subscription, fromEvent } from 'rxjs'
-import { bufferTime, map, filter, takeUntil, shareReplay, distinctUntilChanged } from 'rxjs/operators'
+import { Subject, Subscription, fromEvent, merge, timer } from 'rxjs'
+import { Logger } from 'log4js'
+import { bufferTime, bufferWhen, map, filter, takeUntil, shareReplay, distinctUntilChanged } from 'rxjs/operators'
 
 import time from '@/utils/time'
 import matchMultipleSearch from '@/utils/matchMultipleSearch'
@@ -403,7 +403,7 @@ import type { BatchStorageMode } from '@/utils/data'
 import MessageList from '@/components/MessageList.vue'
 import MsgPublish from '@/components/MsgPublish.vue'
 import SubscriptionsList from '@/components/SubscriptionsList.vue'
-import { connectionBridge, ConnectionView } from '@/utils/ai/agent/connectionBridge'
+import { connectionBridge, connectionErrorSummary, ConnectionView } from '@/utils/ai/agent/connectionBridge'
 import ResizeHeight from '@/components/ResizeHeight.vue'
 import ConnectionInfo from './ConnectionInfo.vue'
 import ResponseInformation from './ResponseInformation.vue'
@@ -418,7 +418,7 @@ import type AgentPanel from '@/components/agent/AgentPanel.vue'
 import AgentIcon from '@/components/agent/AgentIcon.vue'
 
 import sandbox from '@/utils/sandbox'
-import { hasMessagePayloadID, hasMessageHeaderID } from '@/utils/historyRecordUtils'
+import { hasMessagePayloadID, hasMessageHeaderID, compareMessageOrder } from '@/utils/historyRecordUtils'
 import useServices from '@/database/useServices'
 import { getMessageId, getSubscriptionId } from '@/utils/idGenerator'
 import getContextmenuPosition from '@/utils/getContextmenuPosition'
@@ -441,6 +441,15 @@ import {
   MESSAGES_BUFFER_TIME,
   mqttVersionDict,
 } from '@/utils/constant'
+
+// A client can outlive the connection page and still have a receive batch being saved.
+const receiveWrites = new WeakMap<Partial<MqttClient>, { flush: Subject<void>; pending: Set<Promise<void>> }>()
+
+/** Keep handshake diagnostics without logging credentials, authentication data or the will payload. */
+const packetForLog = (packet: Packet) =>
+  ['connect', 'connack', 'auth', 'disconnect'].includes(packet.cmd)
+    ? _.pick(packet, ['cmd', 'protocolVersion', 'clean', 'keepalive', 'sessionPresent', 'returnCode', 'reasonCode'])
+    : packet
 
 type CommandType =
   | 'searchContent'
@@ -501,6 +510,7 @@ export default class ConnectionsDetail extends Vue {
   @Getter('batchStorageMode') private batchStorageMode!: BatchStorageMode
 
   private batchPublishing = false
+  private messageErrorToastAt = new Map<string, number>()
 
   get batchProcessingActive(): boolean {
     return Boolean(
@@ -551,9 +561,18 @@ export default class ConnectionsDetail extends Vue {
   private receivedMsgType: PayloadType = this.getReceivedMsgType()
   private msgType: MessageType = 'all'
 
-  private client: Partial<MqttClient> = {
-    connected: false,
-    options: {},
+  private clientReference = Object.freeze({ client: { connected: false, options: {} } as Partial<MqttClient> })
+
+  get client(): Partial<MqttClient> {
+    return this.clientReference.client
+  }
+
+  set client(client: Partial<MqttClient>) {
+    this.clientReference = Object.freeze({ client })
+  }
+
+  get clientConnected(): boolean {
+    return this.activeConnection[this.curConnectionId]?.connected === true
   }
   private recordMsgs: MessagePaginationModel = {
     total: 0,
@@ -593,12 +612,14 @@ export default class ConnectionsDetail extends Vue {
   }
 
   get responseInformation(): string {
-    if (!this.client.connected || this.record.mqttVersion !== '5.0') return ''
-    return this.activeConnection[this.curConnectionId]?.responseInformation || ''
+    const connection = this.activeConnection[this.curConnectionId]
+    if (connection?.connected === false || !this.client.connected || this.record.mqttVersion !== '5.0') return ''
+    return connection?.responseInformation || ''
   }
 
   get brokerMaximumPacketSize() {
-    return this.client.connected ? this.activeConnection[this.curConnectionId]?.maximumPacketSize : undefined
+    const connection = this.activeConnection[this.curConnectionId]
+    return connection?.connected !== false && this.client.connected ? connection?.maximumPacketSize : undefined
   }
 
   get batchNegotiation(): string {
@@ -740,19 +761,27 @@ export default class ConnectionsDetail extends Vue {
     // new client
     try {
       const { id, name, host, protocol, port, path, clientId, mqttVersion } = this.record
-      const { curConnectClient, connectUrl } = await createClient(this.record)
+      const { curConnectClient } = await createClient(this.record)
       this.client = curConnectClient
-      if (id && this.client.on) {
+      if (id) {
+        for (const event of ['connect', 'close', 'offline', 'reconnect'] as const) {
+          curConnectClient.on(event, () => {
+            if (this.activeConnection[id]?.client !== curConnectClient) return
+            this.changeActiveConnection({ id, client: curConnectClient, connected: event === 'connect' })
+          })
+        }
         this.$log.info(`Assigned ID ${id} to MQTTX client`)
-        this.client.on('connect', (conBack) => this.onConnect(conBack, { id, client: curConnectClient, mqttVersion }))
-        this.client.on('error', this.onError)
-        this.client.on('reconnect', this.onReConnect)
-        this.client.on('disconnect', this.onDisconnect)
-        this.client.on('offline', this.onOffline)
-        this.onMessageArrived(this.client as MqttClient, id)
+        curConnectClient.on('connect', (conBack) =>
+          this.onConnect(conBack, { id, client: curConnectClient, mqttVersion }),
+        )
+        curConnectClient.on('error', this.onError)
+        curConnectClient.on('reconnect', this.onReConnect)
+        curConnectClient.on('disconnect', this.onDisconnect)
+        curConnectClient.on('offline', this.onOffline)
+        this.onMessageArrived(curConnectClient as MqttClient, id)
         // Debug MQTT Packet Log
-        this.client.on('packetsend', (packet) => this.onPacketSent(packet, name))
-        this.client.on('packetreceive', (packet) =>
+        curConnectClient.on('packetsend', (packet) => this.onPacketSent(packet, name))
+        curConnectClient.on('packetreceive', (packet) =>
           this.onPacketReceived(packet, { host, name, clientId, id, protocol, port, path }),
         )
       }
@@ -763,13 +792,12 @@ export default class ConnectionsDetail extends Vue {
         ws: 'MQTT/WS connection',
         wss: 'MQTT/WSS connection',
       }
-      const curOptionsProtocol: Protocol = (this.client as MqttClient).options.protocol as Protocol
-      let connectLog = `Client ${this.record.name} connected using ${protocolLogMap[curOptionsProtocol]} at ${connectUrl}`
-      this.$log.info(connectLog)
+      const curOptionsProtocol: Protocol = (curConnectClient as MqttClient).options.protocol as Protocol
+      this.$log.info(`Client ${name} connected using ${protocolLogMap[curOptionsProtocol]} at ${host}:${port}`)
     } catch (error) {
       const err = error as Error
       this.connectLoading = false
-      this.notifyMsgWithAgent(err.toString())
+      this.notifyMsgWithAgent(err.toString(), { prompt: connectionErrorSummary(err) })
     }
   }
 
@@ -931,9 +959,7 @@ export default class ConnectionsDetail extends Vue {
       this.client = currentActiveConnection.client
       this.setClientsMessageListener()
     } else {
-      this.client = {
-        connected: false,
-      }
+      this.client = { connected: false, options: {} }
     }
   }
 
@@ -1028,7 +1054,7 @@ export default class ConnectionsDetail extends Vue {
       searchParams: { ...this.searchParams },
     })
     if (version !== this.messageQueryVersion) return
-    this.recordMsgs = messages
+    this.recordMsgs = { ...messages, list: messages.list.map((message) => Object.freeze({ ...message })) }
     this.moreMsgAfter = true
     this.moreMsgBefore = this.recordMsgs.total > limit
   }
@@ -1044,12 +1070,25 @@ export default class ConnectionsDetail extends Vue {
     try {
       this.setLoadingState(mode, msgListRef, true)
       const version = this.messageQueryVersion
-      let _messages = _.cloneDeep(this.recordMsgs.list)
-      const { curMsgId, list, moreMsg } = await this.fetchMoreMessages(mode, _messages)
-      if (version !== this.messageQueryVersion) return
+      const current = this.recordMsgs.list
+      const isStale = () =>
+        version !== this.messageQueryVersion ||
+        (mode === 'before' && (current !== this.recordMsgs.list || msgListRef.$el?.scrollTop > 0))
+
+      if (mode === 'before') {
+        // Read only after both buffered and in-flight rows are available to the history cursor.
+        const writes = receiveWrites.get(this.client)
+        writes?.flush.next()
+        if (writes?.pending.size) {
+          await Promise.all(writes.pending)
+          if (isStale()) return
+        }
+      }
+      const { curMsgId, list, moreMsg } = await this.fetchMoreMessages(mode, current)
+      if (isStale()) return
       this.updatePaginationFlags(mode, moreMsg)
       if (list.length > 0) {
-        this.updateRecordMsgList(list, mode, _messages)
+        this.updateRecordMsgList(list, mode, current.slice())
         this.scrollToMessage(curMsgId as string, mode)
       }
     } catch (error) {
@@ -1077,6 +1116,7 @@ export default class ConnectionsDetail extends Vue {
       msgType: this.msgType,
       topic: this.activeTopic,
       searchParams: this.searchParams,
+      cursorId: id,
     })
     return { curMsgId: id, list, moreMsg }
   }
@@ -1093,15 +1133,16 @@ export default class ConnectionsDetail extends Vue {
     mode: 'before' | 'after',
     currentMessages: MessageModel[],
   ): void {
+    const displayMessages = newMessages.map((message) => Object.freeze({ ...message }))
     let updatedMessages = currentMessages
     if (mode === 'before') {
-      updatedMessages.unshift(...newMessages)
+      updatedMessages.unshift(...displayMessages)
       updatedMessages = updatedMessages.slice(0, MAX_MESSAGES_COUNT)
     } else {
-      updatedMessages.push(...newMessages)
+      updatedMessages.push(...displayMessages)
       updatedMessages = updatedMessages.slice(-MAX_MESSAGES_COUNT)
     }
-    this.recordMsgs.list = _.cloneDeep(updatedMessages)
+    this.recordMsgs.list = updatedMessages
   }
   private async scrollToMessage(messageId: string, mode: 'before' | 'after'): Promise<void> {
     const timer = setTimeout(() => {
@@ -1186,8 +1227,11 @@ export default class ConnectionsDetail extends Vue {
   }
 
   private handleSubTopicError(errMsg: string, info?: string) {
-    this.notifyMsgWithAgent(errMsg, info, () => {
-      this.subListRef.showDialog = false
+    this.notifyMsgWithAgent(errMsg, {
+      prompt: info ? `${info}\n${errMsg}` : errMsg,
+      callback: () => {
+        this.subListRef.showDialog = false
+      },
     })
   }
 
@@ -1285,14 +1329,11 @@ export default class ConnectionsDetail extends Vue {
 
   // Error callback
   private onError(error: Error) {
-    let msgTitle = this.$tc('connections.connectFailed')
-    if (error) {
-      msgTitle = error.toString()
-    }
+    const summary = connectionErrorSummary(error)
     this.forceCloseTheConnection()
-    this.notifyMsgWithAgent(msgTitle)
+    this.notifyMsgWithAgent(error?.toString() || this.$tc('connections.connectFailed'), { prompt: summary })
     this.$log.error(
-      `Connection for ${this.record.name}@${this.record.host} failed, MQTT.js onError trigger, Error: ${error.stack}`,
+      `Connection for ${this.record.name}@${this.record.host} failed, MQTT.js onError trigger, Error: ${summary}`,
     )
     this.$emit('reload')
   }
@@ -1340,12 +1381,7 @@ export default class ConnectionsDetail extends Vue {
   private onDisconnect(packet: IDisconnectPacket) {
     const reasonCode = packet.reasonCode!
     const reason = reasonCode === 0 ? 'Normal disconnection' : getErrorReason('5.0', reasonCode)
-    this.notifyMsgWithAgent(
-      this.$t('connections.onDisconnect', { reason, reasonCode }) as string,
-      JSON.stringify(packet),
-      () => {},
-      'warning',
-    )
+    this.notifyMsgWithAgent(this.$t('connections.onDisconnect', { reason, reasonCode }) as string, { type: 'warning' })
     const logMessage = 'Received disconnect packet from Broker. MQTT.js onDisconnect trigger'
     this.$log.warn(logMessage)
   }
@@ -1363,7 +1399,9 @@ export default class ConnectionsDetail extends Vue {
    * @param {string} name - The name of the connection.
    */
   private onPacketSent(packet: Packet, name: string) {
-    this.$log.debug(`[${name}] Sent packet: ${JSON.stringify(packet)}`)
+    if ((this.$log as Logger).isDebugEnabled()) {
+      this.$log.debug(`[${name}] Sent packet: ${JSON.stringify(packetForLog(packet))}`)
+    }
   }
 
   /**
@@ -1401,7 +1439,9 @@ export default class ConnectionsDetail extends Vue {
       port,
       path,
     })
-    this.$log.debug(`[${name}] Received packet: ${JSON.stringify(packet)}`)
+    if ((this.$log as Logger).isDebugEnabled()) {
+      this.$log.debug(`[${name}] Received packet: ${JSON.stringify(packetForLog(packet))}`)
+    }
   }
 
   private forceCloseTheConnection() {
@@ -1538,7 +1578,12 @@ export default class ConnectionsDetail extends Vue {
       }
       receivedPayload = this.convertPayloadByFunction(convertedPayload.toString(), 'received')
       if (this.scriptOption?.schema && this.receivedMsgType === 'Plaintext') {
-        receivedPayload = this.scriptOption?.config?.name + ' ' + printObjectAsString(JSON.parse(receivedPayload))
+        try {
+          receivedPayload = this.scriptOption?.config?.name + ' ' + printObjectAsString(JSON.parse(receivedPayload))
+        } catch (error) {
+          this.reportMessageError('received', 'schema', (error as Error).toString())
+          return
+        }
       }
     } else {
       receivedPayload = this.convertPayloadBySchema(payload, 'received')
@@ -1643,25 +1688,25 @@ export default class ConnectionsDetail extends Vue {
 
   // Push messages to the list
   private batchUpdateMsgs(incomingMsgs: MessageModel[]) {
-    let _messages = _.cloneDeep(this.recordMsgs.list)
-    for (const msg of incomingMsgs) {
-      const isActiveTopicMessages = matchTopicMethod(this.activeTopic, msg.topic)
-      const isActiveMsgType = this.isMessageTypeActive(msg)
-      if (isActiveMsgType && (!this.activeTopic || isActiveTopicMessages)) {
-        if (this.searchParams.topic !== '' || this.searchParams.payload !== '') {
-          const isMatch = this.searchMessage(msg)
-          if (isMatch) {
-            _messages.push(msg)
-          }
-        } else {
-          _messages.push(msg)
-        }
+    const matching = incomingMsgs.filter((msg) => {
+      if (!this.isMessageTypeActive(msg) || (this.activeTopic && !matchTopicMethod(this.activeTopic, msg.topic))) {
+        return false
       }
+      return (this.searchParams.topic === '' && this.searchParams.payload === '') || this.searchMessage(msg)
+    })
+    // Count matches before either trim. A first-page reload pauses both directions until it finishes.
+    const paginationPaused = !this.moreMsgBefore && !this.moreMsgAfter
+    if (!paginationPaused && this.recordMsgs.list.length + matching.length > MAX_MESSAGES_COUNT) {
+      this.moreMsgBefore = true
     }
-    if (_messages.length > MAX_MESSAGES_COUNT) {
-      _messages = _messages.slice(_messages.length - MAX_MESSAGES_COUNT)
-    }
-    this.recordMsgs.list = _messages
+
+    // Keep the database-order tail (createAt, then id) even when a single batch overflows the window.
+    const appended = matching
+      .sort(compareMessageOrder)
+      .slice(-MAX_MESSAGES_COUNT)
+      .map((msg) => Object.freeze({ ...msg }))
+    const sorted = this.recordMsgs.list.concat(appended).sort(compareMessageOrder)
+    this.recordMsgs.list = sorted.slice(-MAX_MESSAGES_COUNT)
   }
 
   // Render message
@@ -1713,6 +1758,9 @@ export default class ConnectionsDetail extends Vue {
     const messageBuffer$ = new Subject<MessageModel>()
     const subscriptions = new Subscription()
     let isBufferEnabled = false
+    let receivedCount = 0
+    let receivedBytes = 0
+    const receivedTopics = new Set<string>()
 
     // Add close event handler; it is part of `subscriptions`, so a rebind removes only our own listener
     subscriptions.add(
@@ -1727,21 +1775,34 @@ export default class ConnectionsDetail extends Vue {
     const messageSubject$ = fromEvent(client, 'message').pipe(
       takeUntil(unsubscribe$),
       map(([topic, payload, packet]: [string, Buffer, IPublishPacket]) => {
+        if (isBufferEnabled) {
+          receivedCount++
+          receivedBytes += payload.length
+          receivedTopics.add(topic)
+        }
         return this.processReceivedMessage(topic, payload, packet, client.options?.protocolVersion)
       }),
+      filter((message): message is MessageModel => message !== undefined),
       shareReplay(1),
     )
 
-    // Save messages with QoS filtering
+    // Save once per second, or earlier when the user scrolls up for history.
+    const writes = receiveWrites.get(client) ?? { flush: new Subject<void>(), pending: new Set<Promise<void>>() }
+    receiveWrites.set(client, writes)
     subscriptions.add(
       messageSubject$
         .pipe(
           filter((message: MessageModel) => !ignoreQoS0Message(message.qos)),
-          bufferTime(1000),
+          bufferWhen(() => merge(timer(MESSAGES_BUFFER_TIME), writes.flush)),
         )
-        .subscribe((messages: MessageModel[]) => {
-          if (messages.length) {
-            this.saveMessage(id, messages)
+        .subscribe(async (messages: MessageModel[]) => {
+          if (!messages.length) return
+          const save = this.saveMessage(id, messages)
+          writes.pending.add(save)
+          try {
+            await save
+          } finally {
+            writes.pending.delete(save)
           }
         }),
     )
@@ -1749,7 +1810,17 @@ export default class ConnectionsDetail extends Vue {
     // Rate monitoring stream
     const rateCheck$ = messageSubject$.pipe(
       bufferTime(MESSAGES_BUFFER_TIME),
-      map((messages) => messages.length),
+      map((messages) => {
+        if (receivedCount) {
+          this.$log.info(
+            `Connection with ID: ${id} received messages: count=${receivedCount}, topics=${receivedTopics.size}, bytes=${receivedBytes}`,
+          )
+          receivedCount = 0
+          receivedBytes = 0
+          receivedTopics.clear()
+        }
+        return messages.length
+      }),
       map((rate) => rate > MESSAGE_RATE_THRESHOLD),
       distinctUntilChanged(),
     )
@@ -1768,10 +1839,10 @@ export default class ConnectionsDetail extends Vue {
     subscriptions.add(
       messageSubject$.subscribe((message) => {
         if (!message) return
-        this.printMessageLog(id, message)
         if (isBufferEnabled) {
           messageBuffer$.next(message)
         } else {
+          this.printMessageLog(id, message)
           this.renderMessage(id, message)
         }
       }),
@@ -1891,7 +1962,7 @@ export default class ConnectionsDetail extends Vue {
 
     let props = properties ? setPublishMQTT5Properties(properties) : undefined
 
-    const connectionId = this.record.id
+    const connectionId = this.record?.id
     await this.insertHistory(
       { payload, payloadType: type, connectionId } as HistoryMessagePayloadModel,
       { qos, topic, retain, batch: Boolean(message.batch), connectionId } as HistoryMessageHeaderModel,
@@ -2103,7 +2174,7 @@ export default class ConnectionsDetail extends Vue {
           count,
         )
       } catch (error) {
-        this.$message.error(`Function Error: ${(error as Error).toString()}`)
+        this.reportMessageError(msgType, 'function', `Function Error: ${(error as Error).toString()}`)
       }
     }
     return convertedPayload
@@ -2143,7 +2214,7 @@ export default class ConnectionsDetail extends Vue {
     switch (schemaType) {
       case 'protobuf':
         if (!protobufMessageName) {
-          this.$message.error(this.$t('viewer.noProtobufMessageName') as string)
+          this.reportMessageError('received', 'schema', this.$t('viewer.noProtobufMessageName') as string)
           return payload
         }
 
@@ -2153,7 +2224,11 @@ export default class ConnectionsDetail extends Vue {
         return deserializeBufferToAvro(payload, rawSchema, format)
 
       default:
-        this.$message.error(`Deserialization: Schema type is not defined or is not supported.`)
+        this.reportMessageError(
+          'received',
+          'schema',
+          `Deserialization: Schema type is not defined or is not supported.`,
+        )
         return payload
     }
   }
@@ -2199,9 +2274,20 @@ export default class ConnectionsDetail extends Vue {
           return payload
       }
     } catch (error) {
-      this.$message.error((error as Error).toString())
+      this.reportMessageError(msgType, 'schema', (error as Error).toString())
       return undefined
     }
+  }
+
+  private reportMessageError(msgType: MessageType, kind: 'schema' | 'function', message: string) {
+    if (msgType === 'received') {
+      this.$log.error(message)
+      const now = Date.now()
+      const previous = this.messageErrorToastAt.get(kind)
+      if (previous !== undefined && now - previous < 5000) return
+      this.messageErrorToastAt.set(kind, now)
+    }
+    this.$message.error(message)
   }
 
   // Show export data dialog
@@ -2269,20 +2355,12 @@ export default class ConnectionsDetail extends Vue {
     })
   }
 
-  /**
-   * Notifies the user with a message and provides an option to ask Agent for assistance.
-   *
-   * @param {string} msgTitle - The title of the message.
-   * @param {string} promptInfo - Additional information to prompt the user.
-   * @param {function} callback - The callback function to be executed after asking Agent.
-   * @param {string} type - The type of the message ('error' or 'warning') defualt error.
-   */
+  /** Use a separate prompt when the local notification contains private diagnostic details. */
   private notifyMsgWithAgent(
     msgTitle: string,
-    promptInfo?: string,
-    callback?: () => void,
-    type: 'error' | 'warning' = 'error',
+    options: { prompt?: string; callback?: () => void; type?: 'error' | 'warning' } = {},
   ) {
+    const { prompt = msgTitle, callback, type = 'error' } = options
     const askAgentButton = `
       <button id="notify-agent-button">Ask Agent</button>
     `
@@ -2300,8 +2378,7 @@ export default class ConnectionsDetail extends Vue {
       const button = document.getElementById('notify-agent-button')
       if (button) {
         button.addEventListener('click', () => {
-          const sendMsg = promptInfo ? `${promptInfo}\n${msgTitle}` : msgTitle
-          this.askAgent(`${this.$tc('agent.promptError')}\n\`\`\`${sendMsg}\`\`\``)
+          this.askAgent(`${this.$tc('agent.promptError')}\n\`\`\`${prompt}\`\`\``)
           notify.close()
           callback?.()
         })
@@ -2316,6 +2393,7 @@ export default class ConnectionsDetail extends Vue {
    */
   private askAgent(askMsg: string) {
     const agentRef = this.toggleAgent()
+    if (!agentRef) return
     agentRef.sendMessage({
       content: askMsg,
       attachments: [],
@@ -2334,16 +2412,11 @@ export default class ConnectionsDetail extends Vue {
     return null
   }
 
-  private toggleAgent(show = true) {
-    const agentRef = this.getAncestorRef('agent') as AgentPanel
-    if (show) agentRef.open('float')
-    else agentRef.closePanel()
+  private toggleAgent() {
+    const agentRef = this.getAncestorRef('agent') as AgentPanel | null
+    if (!agentRef) return null
+    agentRef.open('float')
     return agentRef
-  }
-
-  private handleInsertedCode() {
-    this.$message.success(this.$tc('agent.insertCodeSuccess'))
-    this.toggleAgent(false)
   }
 
   private handleConnectionSelect(connectionId: string) {

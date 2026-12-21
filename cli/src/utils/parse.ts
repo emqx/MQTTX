@@ -3,7 +3,7 @@ import logWrapper from './logWrapper'
 import { getSpecialTypesOption } from '../utils/generator'
 import { processPath } from '../utils/fileUtils'
 
-import { IClientOptions, IClientPublishOptions, IClientSubscribeOptions } from 'mqtt'
+import type { IClientOptions, IClientPublishOptions, IClientSubscribeOptions } from 'mqtt'
 import { getLocalScenarioList, getScenarioFilePath } from './simulate'
 import {
   MAX_INFLIGHT_LIMIT,

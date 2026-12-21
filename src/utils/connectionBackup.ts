@@ -1,3 +1,6 @@
+import moment from 'moment'
+import { sqliteDateFormat } from './time'
+
 export type CollectionBackup = Pick<CollectionModel, 'id' | 'name' | 'isCollection' | 'orderId'> & {
   parentId: string | null
 }
@@ -6,6 +9,15 @@ export type ConnectionBackupRecord = CollectionBackup | ConnectionModel
 const isObject = (value: unknown): value is Record<string, any> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 const isId = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
+
+// Older backups store message times without milliseconds.
+const messageTimeFormats = [sqliteDateFormat, 'YYYY-MM-DD HH:mm:ss']
+const isMessageTime = (value: unknown): boolean => {
+  if (typeof value !== 'string') return false
+  const format = messageTimeFormats.find((pattern) => pattern.length === value.length)
+  return !!format && moment.utc(value, format, true).format(format) === value
+}
+
 /** Record an optional ID, rejecting malformed IDs and IDs already seen for the same record type. */
 const claimId = (seen: Set<string>, id: unknown, label: string) => {
   if (id === undefined) return
@@ -54,6 +66,9 @@ export function readConnectionBackup(data: unknown): {
       for (const child of record[key] ?? []) {
         if (!isObject(child) || typeof child.topic !== 'string') throw new Error(`Invalid ${key} record`)
         if ('connection' in child) throw new Error(`Invalid ${key} relation`)
+        if (key === 'messages' && child.createAt !== undefined && !isMessageTime(child.createAt)) {
+          throw new Error('Invalid message timestamp')
+        }
         if (child.properties != null && !isObject(child.properties)) throw new Error('Invalid MQTT properties')
         claimId(childIds[key], child.id, `${key} ID`)
       }

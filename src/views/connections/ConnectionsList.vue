@@ -88,7 +88,7 @@
                     :class="[
                       'client-name',
                       {
-                        online: activeConnection[data.id] ? activeConnection[data.id].client.connected : false,
+                        online: activeConnection[data.id] ? activeConnection[data.id].connected : false,
                       },
                     ]"
                   >
@@ -483,7 +483,7 @@ export default class ConnectionsList extends Vue {
       this.loadConnectionState()
     })
 
-    return
+    return treeData
   }
 
   private async handleEditCompeleted(node: TreeNode<'id', CollectionModel>, data: CollectionModel) {
@@ -860,8 +860,10 @@ export default class ConnectionsList extends Vue {
     }
   }
 
+  public initialLoad: Promise<ConnectionModelTree[]> | null = null
+
   private mounted() {
-    this.loadData(true)
+    this.initialLoad = this.loadData(true)
     this.initUnreadMessageCount(this.connectionId)
     globalEventBus.on(AGENT_DATA_CHANGED, this.onAgentDataChanged)
     document.addEventListener('mouseup', this.onDocumentMouseUp)

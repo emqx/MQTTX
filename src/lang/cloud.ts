@@ -1,3 +1,12 @@
+const signInAgain = {
+  zh: '登录状态错误，请重新登录。',
+  en: 'There is a problem with your sign-in session. Please sign in again.',
+  ja: 'ログイン状態に問題があります。再ログインしてください。',
+  tr: 'Oturumunuzda bir sorun var. Lütfen yeniden giriş yapın.',
+  hu: 'Probléma van a bejelentkezési munkamenettel. Jelentkezzen be újra.',
+  ko: '로그인 상태에 문제가 있습니다. 다시 로그인해 주세요.',
+}
+
 export default {
   account: {
     zh: '账号菜单',
@@ -376,14 +385,7 @@ export default {
       hu: 'A mentett munkamenet érvénytelen. Jelentkezzen be újra.',
       ko: '저장된 세션이 올바르지 않습니다. 로그아웃 후 다시 로그인하세요.',
     },
-    AUTH_EXPIRED: {
-      zh: '授权已到期，请重新登录。',
-      en: 'Authorization expired. Sign in again.',
-      ja: '認証の有効期限が切れました。再ログインしてください。',
-      tr: 'Yetkilendirmenin süresi doldu. Yeniden giriş yapın.',
-      hu: 'Az engedély lejárt. Jelentkezzen be újra.',
-      ko: '인증이 만료되었습니다. 다시 로그인하세요.',
-    },
+    STORAGE_WRITE_FAILED: signInAgain,
     AUTH_BROWSER_REQUIRED: {
       zh: '请在系统浏览器完成登录授权。',
       en: 'Complete authorization in your browser.',
@@ -464,14 +466,10 @@ export default {
       hu: 'Előbb jelentkezzen be az EMQX Cloudba.',
       ko: '먼저 EMQX Cloud에 로그인하세요.',
     },
-    AUTH_REJECTED: {
-      zh: '授权已失效，请重新登录。',
-      en: 'Authorization is no longer valid. Sign in again.',
-      ja: '認証が無効になりました。再ログインしてください。',
-      tr: 'Yetkilendirme artık geçerli değil. Yeniden giriş yapın.',
-      hu: 'Az engedély már nem érvényes. Jelentkezzen be újra.',
-      ko: '인증이 더 이상 유효하지 않습니다. 다시 로그인하세요.',
-    },
+    AUTH_REJECTED: signInAgain,
+    AUTH_REFRESH_FAILED: signInAgain,
+    AUTH_REFRESH_FORBIDDEN: signInAgain,
+    CLOUD_UNAUTHORIZED: signInAgain,
   },
   callbackPage: {
     successTitle: {

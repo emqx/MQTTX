@@ -12,7 +12,7 @@ import TreeVisual from '@/components/charts/TreeVisual.vue'
 
 echarts.use(SVGRenderer)
 
-describe('Non-reactive ECharts instances', () => {
+describe('ECharts instances', () => {
   const localVue = createLocalVue()
   localVue.use(Vuex)
   const rendererWindow = window as Window & { __ECHARTS__DEFAULT__RENDERER__?: string }
@@ -40,6 +40,56 @@ describe('Non-reactive ECharts instances', () => {
     else delete (HTMLElement.prototype as any).clientWidth
     if (originalHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', originalHeight)
     else delete (HTMLElement.prototype as any).clientHeight
+  })
+
+  it('renders a line chart label as text and keeps the tooltip layout', async () => {
+    const id = 'chart-tooltip'
+    const seriesName = 'Temperature <b>A & B</b>'
+    const chartData = { xData: ['2026-01-01T00:00:00Z'], seriesData: [{ name: 'value', data: [12345] }] }
+    wrapper = shallowMount<Vue>(LineChart, {
+      localVue,
+      store: new Vuex.Store({ getters: { currentTheme: () => 'light' } }),
+      attachToDocument: true,
+      propsData: { id, seriesName, data: { chartData } },
+    })
+    await wrapper.vm.$nextTick()
+
+    const container = document.getElementById(id)!
+    const chart = echarts.getInstanceByDom(container)!
+    await new Promise<void>((resolve) => chart.on('updated', () => resolve()))
+
+    chart.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: 0 })
+
+    expect(container.textContent).to.contain(`${seriesName}: 12.35k`)
+    expect(container.querySelector('b')).to.equal(null)
+    expect(container.querySelector('br')).not.to.equal(null)
+  })
+
+  it('renders traffic times, series names and formatted values as text and keeps the marker', () => {
+    const id = 'traffic-tooltip'
+    const time = '12:00 <b>A & B</b>'
+    const name = 'Traffic <b>in</b>'
+    const formatter = (value: number) => `${value} <b>bytes</b>`
+    const chartData = {
+      xData: [time],
+      seriesData: [{ name, data: [42], areaStyle: { colorFrom: '#00B572', colorTo: '#ffffff' } }],
+    }
+    wrapper = shallowMount<Vue>(LineChartExtent, {
+      localVue,
+      store: new Vuex.Store({ getters: { currentTheme: () => 'light' } }),
+      attachToDocument: true,
+      propsData: { id, chartData, formatter },
+    })
+
+    const container = document.getElementById(id)!
+    const chart = echarts.getInstanceByDom(container)!
+    chart.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: 0 })
+
+    const tooltip = container.querySelector('br')!.parentElement!
+    expect(tooltip.textContent).to.contain(time)
+    expect(tooltip.textContent).to.contain(`${name}: ${formatter(42)}`)
+    expect(tooltip.querySelector('b')).to.equal(null)
+    expect(tooltip.querySelector('span')).not.to.equal(null)
   })
 
   const cases = [

@@ -670,7 +670,6 @@ import { emptyToNull } from '@/utils/handleString'
 import { getClientId } from '@/utils/idGenerator'
 import { getMQTTProtocol, getDefaultRecord } from '@/utils/mqttUtils'
 import { payloadTypeOptions, payloadTypeToEditorLang, validatePayloadByType } from '@/utils/payloadEncoder'
-import Editor from '@/components/Editor.vue'
 import KeyValueEditor from '@/components/KeyValueEditor.vue'
 import { LeftValues } from '@/utils/styles'
 import { parseCloudConnection } from '@/utils/cloudConnection'
@@ -678,7 +677,7 @@ import { sortConnectionTree } from '@/utils/connections'
 
 @Component({
   components: {
-    Editor,
+    Editor: () => import(/* webpackChunkName: "editor" */ '@/components/Editor.vue'),
     KeyValueEditor,
   },
 })

@@ -5,12 +5,14 @@
     :style="{ height: `${height}px`, marginTop: `${marginTop}px` }"
   >
     <span v-show="showBeforeLoadingIcon" class="loading-icon"><i class="el-icon-loading"></i></span>
-    <div v-if="showMessages.length" class="scroller">
-      <template v-for="item in showMessages">
+    <div v-if="messages.length" class="scroller">
+      <template v-for="item in messages">
         <MsgLeftItem
           v-if="!item.out"
+          ref="receivedItems"
           :key="item.id"
           :msgId="item.id"
+          :color="topicColor(item.topic)"
           :searchParams="searchParams"
           v-bind="item"
           @showmenu="handleShowContextMenu(arguments, item)"
@@ -18,6 +20,7 @@
         <MsgRightItem
           v-else
           :key="item.id"
+          :color="topicColor(item.topic)"
           :searchParams="searchParams"
           v-bind="item"
           @showmenu="handleShowContextMenu(arguments, item)"
@@ -34,7 +37,7 @@ import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import MsgRightItem from '@/components/MsgRightItem.vue'
 import MsgLeftItem from '@/components/MsgLeftItem.vue'
 import { matchTopicMethod } from '@/utils/topicMatch'
-import { SCROLL_OFFSET_MAX_NUM } from '@/utils/constant'
+import { MAX_MESSAGES_COUNT, SCROLL_OFFSET_MAX_NUM } from '@/utils/constant'
 
 @Component({
   components: {
@@ -52,7 +55,6 @@ export default class MessageList extends Vue {
     payload: string
   }
 
-  public showMessages: MessageModel[] = []
   public showBeforeLoadingIcon = false
   public showAfterLoadingIcon = false
   public loadSwitch = true
@@ -62,10 +64,13 @@ export default class MessageList extends Vue {
   }
   private isScrolling = false
   private timeout: undefined | number = undefined
+  private throttledGetScrollOffset = _.throttle(this.getScrollOffset, 200)
 
-  @Watch('messages', { deep: true })
-  private handleMessagesChanged(val: MessageModel[]) {
-    this.showMessages = this.getMessageMatchColor(val)
+  @Watch('searchParams', { deep: true })
+  private async handleSearchParamsChanged() {
+    await this.$nextTick()
+    const items = this.$refs.receivedItems as MsgLeftItem[] | undefined
+    items?.forEach((item) => item.applyHighlighting())
   }
 
   @Watch('scrollOffset')
@@ -84,16 +89,16 @@ export default class MessageList extends Vue {
     this.$emit('showContextMenu', msgItemInfo, message)
   }
 
-  private getMessageMatchColor(messages: MessageModel[]): MessageModel[] {
-    return messages.map((msg) => {
-      const topic: SubscriptionModel | undefined = this.subscriptions.find((sub: SubscriptionModel) =>
-        matchTopicMethod(sub.topic, msg.topic),
-      )
-      if (topic && topic.color) {
-        return { ...msg, color: topic.color } as MessageModel
+  get topicColor(): (topic: string) => string {
+    const subscriptions = this.subscriptions.map(({ topic, color }) => ({ topic, color }))
+    const colors = new Map<string, string>()
+    return (topic) => {
+      if (!colors.has(topic)) {
+        if (colors.size >= MAX_MESSAGES_COUNT) colors.delete(colors.keys().next().value!)
+        colors.set(topic, subscriptions.find((sub) => matchTopicMethod(sub.topic, topic))?.color || '')
       }
-      return { ...msg, color: '' } as MessageModel
-    })
+      return colors.get(topic)!
+    }
   }
 
   private getScrollBox() {
@@ -124,12 +129,13 @@ export default class MessageList extends Vue {
   private mounted() {
     this.$nextTick(() => {
       const scrollRef = this.getScrollBox()
-      scrollRef.addEventListener('scroll', _.throttle(this.getScrollOffset, 200))
+      scrollRef.addEventListener('scroll', this.throttledGetScrollOffset)
     })
   }
 
   private beforeDestroy() {
-    this.getScrollBox().removeEventListener('scroll', this.getScrollOffset)
+    this.getScrollBox()?.removeEventListener('scroll', this.throttledGetScrollOffset)
+    this.throttledGetScrollOffset.cancel()
     window.clearTimeout(this.timeout)
   }
 }

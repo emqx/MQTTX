@@ -1,9 +1,11 @@
-import { Entity, Column, PrimaryGeneratedColumn, ManyToOne, JoinColumn } from 'typeorm'
+import { Entity, Column, PrimaryGeneratedColumn, ManyToOne, JoinColumn, Index } from 'typeorm'
 import ConnectionEntity from './ConnectionEntity'
 
 type QoS = 0 | 1 | 2
 
 @Entity('MessageEntity')
+@Index('IDX_MessageEntity_connection_createAt', ['connectionId', 'createAt', 'out'])
+@Index('IDX_MessageEntity_connection_topic', ['connectionId', 'topic'])
 export default class MessageEntity {
   @PrimaryGeneratedColumn('uuid')
   id?: string

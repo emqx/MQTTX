@@ -357,7 +357,7 @@ export default class ConnectionService {
   }
 
   // cascade get
-  public async get(id: string): Promise<ConnectionModel | undefined> {
+  public async get(id: string, options: { remember?: boolean } = {}): Promise<ConnectionModel | undefined> {
     const query: ConnectionEntity | undefined = await this.connectionRepository
       .createQueryBuilder('cn')
       .where('cn.id = :id', { id })
@@ -368,7 +368,7 @@ export default class ConnectionService {
     if (query === undefined) {
       return undefined
     }
-    electronStore.set('leatestId', id)
+    if (options.remember !== false) electronStore.set('leatestId', id)
     return ConnectionService.entityToModel(query)
   }
 

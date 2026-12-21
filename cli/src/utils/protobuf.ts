@@ -1,6 +1,19 @@
-import protobuf from 'protobufjs'
+import type * as Protobuf from 'protobufjs'
 import logWrapper from './logWrapper'
 import { transformPBJSError } from './protobufErrors'
+
+let protobuf: typeof Protobuf
+const schemaCache = new Map<string, Protobuf.Root>()
+
+function getMessageType(path: string, name: string): Protobuf.Type {
+  let root = schemaCache.get(path)
+  if (!root) {
+    protobuf ??= require('protobufjs')
+    root = protobuf.loadSync(path)
+    schemaCache.set(path, root)
+  }
+  return root.lookupType(name)
+}
 
 export const serializeProtobufToBuffer = (
   raw: string | Buffer,
@@ -10,8 +23,7 @@ export const serializeProtobufToBuffer = (
   let rawData = raw.toString('utf-8')
   let bufferMessage = Buffer.from(rawData)
   try {
-    const root = protobuf.loadSync(protobufPath)
-    const Message = root.lookupType(protobufMessageName)
+    const Message = getMessageType(protobufPath, protobufMessageName)
     const err = Message.verify(JSON.parse(rawData))
     if (err) {
       logWrapper.fail(`Message serialization error: ${err}`)
@@ -34,8 +46,7 @@ export const deserializeBufferToProtobuf = (
   needFormat: FormatType | undefined,
 ): string | Buffer => {
   try {
-    const root = protobuf.loadSync(protobufPath)
-    const Message = root.lookupType(protobufMessageName)
+    const Message = getMessageType(protobufPath, protobufMessageName)
     const MessageData = Message.decode(payload)
     const err = Message.verify(MessageData)
     if (err) {

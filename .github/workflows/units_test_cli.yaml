@@ -21,6 +21,8 @@ jobs:
         run: |
           cd cli
           yarn
+          yarn format:check
+          yarn typecheck
           yarn build
           yarn test:coverage
 

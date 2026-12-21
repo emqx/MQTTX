@@ -5,16 +5,26 @@
     :connection-names="connectionNames"
     @view="$emit('view', $event)"
   />
+  <div v-else-if="block.kind === 'credentials'" class="credential-status">
+    <span class="st" :class="block.state" aria-hidden="true">
+      <i v-if="block.state === 'done'" class="el-icon-check"></i>
+      <i v-else-if="block.state === 'denied'" class="el-icon-circle-close"></i>
+      <i v-else-if="block.state === 'running'" class="el-icon-loading"></i>
+      <i v-else class="el-icon-close"></i>
+    </span>
+    {{ $t('agent.credentialCard.' + block.state) }}
+  </div>
   <agent-approval-card
     v-else-if="block.kind === 'approval'"
     :part="block.part"
     :connection-names="connectionNames"
+    :pending-count="block.pendingCount || 1"
     @decide="$emit('approve', { toolCallId: block.part.toolCallId, decision: $event })"
   />
   <div v-else-if="block.kind === 'stepLimit'" class="notice">
     <i class="el-icon-video-pause"></i>
     {{ $t('agent.pausedAfterSteps', { n: block.steps }) }}
-    <button class="btn" @click="$emit('continue')">{{ $t('agent.continue') }}</button>
+    <button class="btn" type="button" @click="$emit('continue')">{{ $t('agent.continue') }}</button>
   </div>
   <agent-thinking
     v-else-if="block.kind === 'reasoning'"
@@ -27,8 +37,8 @@
   <message-render
     v-else
     :content="block.content"
+    :streaming="Boolean(block.streaming)"
     :copy-text="$t('common.copy')"
-    :copy-failed-text="$t('common.copyFailed')"
     :copied-text="$t('common.copied')"
   />
 </template>
@@ -41,7 +51,9 @@ import AgentThinking from './AgentThinking.vue'
 import AgentFileCard from './AgentFileCard.vue'
 import MessageRender from './MessageRender.vue'
 
-@Component({ components: { AgentStepGroup, AgentApprovalCard, AgentThinking, AgentFileCard, MessageRender } })
+@Component({
+  components: { AgentStepGroup, AgentApprovalCard, AgentThinking, AgentFileCard, MessageRender },
+})
 export default class BlockRender extends Vue {
   @Prop({ required: true }) readonly block!: any
   @Prop({ default: () => ({}) }) readonly connectionNames!: Record<string, string>

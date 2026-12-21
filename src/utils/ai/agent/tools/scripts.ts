@@ -5,7 +5,7 @@ import { AgentToolDeps } from './types'
 import { emitAgentDataChanged } from '../agentEvents'
 
 const SCRIPT_TYPES = ['javascript', 'protobuf', 'avro'] as const
-type ScriptType = typeof SCRIPT_TYPES[number]
+type ScriptType = (typeof SCRIPT_TYPES)[number]
 const INPUT_TYPES = ['Plaintext', 'JSON', 'Base64', 'Hex'] as const
 
 const EXTENSIONS: Record<ScriptType, string> = { javascript: 'js', protobuf: 'proto', avro: 'avsc' }

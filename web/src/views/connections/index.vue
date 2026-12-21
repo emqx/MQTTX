@@ -76,7 +76,7 @@ export default class Connections extends Vue {
   @Getter('currentTheme') private theme!: Theme
   @Getter('showConnectionList') private showConnectionList!: boolean
 
-  private isEmpty: boolean = false
+  private isEmpty = false
   private records: ConnectionModel[] | [] = []
   private currentConnection: ConnectionModel = { ...getDefaultRecord() }
 
@@ -104,7 +104,7 @@ export default class Connections extends Vue {
     }
   }
 
-  private async loadData(loadLatest: boolean = false, _firstLoad: boolean = false, callback?: () => {}): Promise<void> {
+  private async loadData(loadLatest = false, _firstLoad = false, callback?: () => void): Promise<void> {
     const connections: ConnectionModel[] | [] = await loadConnections()
     this.changeAllConnections({ allConnections: connections })
     this.records = connections

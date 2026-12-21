@@ -13,7 +13,7 @@ import type { ReasoningEffort } from '@/types/agent'
 
 export const AGENT_REASONING_LEVELS = ['provider-default', 'none', 'low', 'medium', 'high', 'max'] as const
 
-export type AgentReasoning = typeof AGENT_REASONING_LEVELS[number]
+export type AgentReasoning = (typeof AGENT_REASONING_LEVELS)[number]
 
 /** Let the provider use its own default; nothing is added to the request */
 export const DEFAULT_AGENT_REASONING: AgentReasoning = 'provider-default'

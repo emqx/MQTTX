@@ -385,13 +385,13 @@ describe('Desktop batch message pipeline', () => {
     expect(warnings).to.deep.equal(['connections.batchNegotiationRejected', 'connections.batchNegotiationRejected'])
   })
 
-  it('logs count, bytes and error without batch item content', () => {
+  it('info logs count, bytes and error without batch item content', () => {
     const logs: string[] = []
     methods.printMessageLog.call({ $log: { info: (line: string) => logs.push(line) } }, 'c1', {
       payload: 'secret item',
       meta: JSON.stringify({ batch: { count: 2, error: 'TRUNCATED_ITEM' }, payloadBytes: 18 }),
     })
-    expect(logs[0]).to.include('count=2').and.include('bytes=18').and.include('TRUNCATED_ITEM')
+    expect(logs).to.deep.equal(['Batch received: count=2, bytes=18, error=TRUNCATED_ITEM'])
     expect(logs[0]).not.to.include('secret')
   })
 })

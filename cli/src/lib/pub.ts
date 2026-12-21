@@ -536,6 +536,9 @@ const pub = (input: PublishInputOptions) => {
   }
 }
 
+// Give short catch-up batches time to finish while keeping SIGINT responsive.
+const CATCH_UP_BUDGET_MS = 10
+
 const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPublishOptions | SimulatePubOptions) => {
   const { saveOptions, loadOptions } = options
 
@@ -625,6 +628,9 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
   let hasReportedInflightLimit = false
 
   const splitLimit = splitMessages.length * count
+  const intervalNs = messageInterval > 0 ? Math.max(1, messageInterval * 1e6) : 0
+  // Short, fractional and out-of-range Node timer delays need elapsed-time accounting.
+  const nativeCadence = Number.isInteger(messageInterval) && messageInterval >= 3 && messageInterval <= 0x7fffffff
 
   const interactivePub = new Signale({ interactive: true, config: singaleConfig })
 
@@ -649,6 +655,7 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
   const reachedLimit = () => limit > 0 && stats.total + stats.failed >= limit
   const finishedSplit = () => splitLimit > 0 && stats.total + stats.failed >= splitLimit
   let readyAt: bigint | undefined
+  let catchUpDeadline = 0
 
   process.once('SIGINT', () => {
     const elapsed = readyAt === undefined ? 0 : Number(process.hrtime.bigint() - readyAt) / 1e9
@@ -687,6 +694,18 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
       let retryTimes = 0
       let clientInFlightMessageCount = 0
       const pendingQos0 = new Set<(err?: Error) => void>()
+      let previousTickNs = 0 // Relative to the time all connections became ready.
+      let remainderNs = 0
+      let atCapacity = false
+
+      const resumePublishing = () => {
+        if (intervalNs === 0 || readyAt === undefined) return
+        const nowNs = Number(process.hrtime.bigint() - readyAt)
+        // A prompt ACK need not move the next send. Drop any deadlines missed while blocked.
+        if (nowNs - previousTickNs + remainderNs < intervalNs) return
+        previousTickNs = nowNs
+        remainderNs = 0
+      }
 
       interactivePub.await('[%d/%d] - Connecting...', connectedCount, count)
 
@@ -714,68 +733,100 @@ const multiPub = async (commandType: 'benchPub' | 'simulate', options: BenchPubl
               logMethod(publishLog.finish({ ...stats, sent, limitReached, limit, fileRead }))
               process.exit(stats.failed > 0 ? 1 : 0)
             }
-            // If not initialized or client is not connected or message count exceeds the limit, do not send messages.
-            if (
-              !initialized ||
-              !client.connected ||
-              (limit > 0 && sent + inFlightMessageCount >= limit) ||
-              (splitLimit > 0 && sent + inFlightMessageCount >= splitLimit)
-            ) {
-              return
+            if (readyAt === undefined || !isConnected) return
+            let due = 1
+            let availableNs = 0
+            if (intervalNs > 0 && !atCapacity) {
+              const nowNs = Number(process.hrtime.bigint() - readyAt)
+              const elapsedNs = nowNs - previousTickNs
+              previousTickNs = nowNs
+              // Preserve ordinary whole-ms ticks, including the timer's sub-ms jitter.
+              const onTime = nativeCadence && elapsedNs < intervalNs + 1e6
+              availableNs = (onTime ? intervalNs : elapsedNs) + remainderNs
+              due = Math.floor(availableNs / intervalNs)
+              // Discard unused time if a guard stops this tick partway through.
+              remainderNs = 0
             }
-            if (clientInFlightMessageCount >= maxInflight) {
-              if (!hasReportedInflightLimit) {
-                hasReportedInflightLimit = true
-                logWrapper.log(
-                  `Waiting for acknowledgements: in-flight limit ${maxInflight} per connection reached. Use --max-inflight to raise it (max ${MAX_INFLIGHT_LIMIT}).`,
-                )
-              }
-              return
+            if (due > 1 && catchUpDeadline === 0) {
+              // All connections share one catch-up budget until the timers phase ends.
+              catchUpDeadline = performance.now() + CATCH_UP_BUDGET_MS
+              setImmediate(() => {
+                catchUpDeadline = 0
+              })
             }
-            let publishTopic = packet.topic
-            let publishMessage = packet.message
-
-            if (commandType === 'simulate') {
-              options.clientId = opts.clientId || options.clientId
-              const simulationResult = simulator.generator(options as SimulatePubOptions)
-              if (simulationResult.topic) {
-                publishTopic = simulationResult.topic
-              }
-              if (!fileRead) publishMessage = simulationResult.message
-            }
-            if (fileRead && split) {
-              if (splitMessageIndex >= splitMessages.length) return
-              publishMessage = Buffer.from(splitMessages[splitMessageIndex++])
-            }
-            inFlightMessageCount += 1
-            clientInFlightMessageCount += 1
-            let completed = false
-            const onPublish = (err?: Error) => {
-              if (completed) {
+            do {
+              const scheduled = stats.total + stats.failed + inFlightMessageCount
+              if (
+                !client.connected ||
+                (limit > 0 && scheduled >= limit) ||
+                (splitLimit > 0 && scheduled >= splitLimit)
+              ) {
                 return
               }
-              completed = true
-              pendingQos0.delete(onPublish)
-              inFlightMessageCount -= 1
-              clientInFlightMessageCount -= 1
-              if (err) {
-                stats.failed += 1
-                basicLog.error(err)
-              } else {
-                stats.total += 1
+              if (clientInFlightMessageCount >= maxInflight) {
+                if (!hasReportedInflightLimit) {
+                  hasReportedInflightLimit = true
+                  logWrapper.log(
+                    `Waiting for acknowledgements: in-flight limit ${maxInflight} per connection reached. Use --max-inflight to raise it (max ${MAX_INFLIGHT_LIMIT}).`,
+                  )
+                }
+                return
               }
-            }
-            if (pubOpts.opts.qos === 0) {
-              pendingQos0.add(onPublish)
-            }
-            client.publish(
-              batchPacket?.topic ?? publishTopic,
-              batchPacket?.message ?? publishMessage,
-              packet.opts,
-              onPublish,
-            )
+              if (fileRead && split && splitMessageIndex >= splitMessages.length) return
+              if (due === 0) break
+              let publishTopic = packet.topic
+              let publishMessage = packet.message
+
+              if (commandType === 'simulate') {
+                options.clientId = opts.clientId || options.clientId
+                const simulationResult = simulator.generator(options as SimulatePubOptions)
+                if (simulationResult.topic) {
+                  publishTopic = simulationResult.topic
+                }
+                if (!fileRead) publishMessage = simulationResult.message
+              }
+              if (fileRead && split) {
+                publishMessage = Buffer.from(splitMessages[splitMessageIndex++])
+              }
+              inFlightMessageCount += 1
+              clientInFlightMessageCount += 1
+              let completed = false
+              const onPublish = (err?: Error) => {
+                if (completed) {
+                  return
+                }
+                completed = true
+                pendingQos0.delete(onPublish)
+                inFlightMessageCount -= 1
+                clientInFlightMessageCount -= 1
+                if (atCapacity) {
+                  atCapacity = false
+                  resumePublishing()
+                }
+                if (err) {
+                  stats.failed += 1
+                  basicLog.error(err)
+                } else {
+                  stats.total += 1
+                }
+              }
+              if (pubOpts.opts.qos === 0) {
+                pendingQos0.add(onPublish)
+              }
+              client.publish(
+                batchPacket?.topic ?? publishTopic,
+                batchPacket?.message ?? publishMessage,
+                packet.opts,
+                onPublish,
+              )
+              // MQTT.js can complete QoS 0 synchronously, without ever blocking the scheduler.
+              if (clientInFlightMessageCount === maxInflight) atCapacity = true
+              if (due > 1 && performance.now() > catchUpDeadline) return
+            } while (--due > 0)
+            if (intervalNs > 0) remainderNs = availableNs % intervalNs
           }, messageInterval)
         } else {
+          resumePublishing()
           benchLog.reconnected(connectedCount, count, opts.clientId!)
         }
 

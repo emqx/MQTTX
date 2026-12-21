@@ -1,3 +1,4 @@
+// Load the customized Element theme once; component imports do not include styles.
 import '@/assets/scss/element/element-variables.scss'
 import '@/assets/scss/element/element-reset.scss'
 import CollapseTransition from 'element-ui/lib/transitions/collapse-transition'

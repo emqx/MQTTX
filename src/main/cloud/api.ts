@@ -1,29 +1,47 @@
 import { CloudError } from '../../utils/cloudErrors'
-import type { CloudAuth } from './auth'
+import type { CloudAccess, CloudAuth } from './auth'
 
 export async function cloudGet(
   origin: string,
   path: string,
-  auth: Pick<CloudAuth, 'credential' | 'validate' | 'reject'>,
+  auth: Pick<CloudAuth, 'credentialForRequest' | 'rejectCredential' | 'validate'>,
   lifetime: AbortSignal,
 ): Promise<unknown> {
-  const { value, generation } = auth.credential()
-  const checkSession = (): void => {
-    if (lifetime.aborted || !auth.validate(generation)) throw new CloudError('SESSION_CHANGED')
-  }
+  if (lifetime.aborted) throw new CloudError('SESSION_CHANGED')
+  // The extension gives the whole bridge call 15 seconds, including refresh and retry.
+  const deadline = AbortSignal.timeout(14000)
   const controller = new AbortController()
-  try {
-    const response = await fetch(origin + path, {
+  const signal = AbortSignal.any([lifetime, deadline, controller.signal])
+  const checkSession = (generation: number): void => {
+    if (lifetime.aborted || !auth.validate(generation)) throw new CloudError('SESSION_CHANGED')
+    signal.throwIfAborted()
+  }
+  const get = ({ value, generation }: CloudAccess): Promise<Response> => {
+    checkSession(generation)
+    return fetch(origin + path, {
       headers: { Authorization: `Bearer ${value}` },
       credentials: 'omit',
       redirect: 'error',
-      signal: AbortSignal.any([lifetime, AbortSignal.timeout(10000), controller.signal]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
     })
-    checkSession()
+  }
+  // A page can stop waiting without cancelling a refresh shared by other requests.
+  const interrupted = new Promise<never>((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+  })
+  let access: CloudAccess | undefined
+  try {
+    access = await Promise.race([auth.credentialForRequest(), interrupted])
+    let response = await get(access)
+    checkSession(access.generation)
     if (response.status === 401) {
-      auth.reject(generation)
-      throw new CloudError('AUTH_REJECTED')
+      await response.body?.cancel()
+      checkSession(access.generation)
+      access = await Promise.race([auth.credentialForRequest(access), interrupted])
+      response = await get(access)
+      checkSession(access.generation)
     }
+    if (response.status === 401) auth.rejectCredential(access)
     if (response.status === 403) throw new CloudError('SCOPE_DENIED')
     if (response.status === 429) {
       const retry = response.headers.get('retry-after') || ''
@@ -43,7 +61,7 @@ export async function cloudGet(
       if (size > 2 * 1024 * 1024) throw new CloudError('RESPONSE_TOO_LARGE')
       chunks.push(Buffer.from(part.value))
     }
-    checkSession()
+    checkSession(access.generation)
     try {
       return JSON.parse(Buffer.concat(chunks).toString('utf8'))
     } catch {
@@ -51,7 +69,8 @@ export async function cloudGet(
     }
   } catch (error) {
     if (error instanceof CloudError) throw error
-    checkSession()
+    if (lifetime.aborted || (access && !auth.validate(access.generation))) throw new CloudError('SESSION_CHANGED')
+    if (deadline.aborted) throw new CloudError('REQUEST_TIMEOUT')
     throw new CloudError('CLOUD_UNREACHABLE')
   } finally {
     controller.abort()

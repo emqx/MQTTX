@@ -117,6 +117,14 @@ describe('MsgPublish per-connection input', () => {
     Container.get = originalGet
   })
 
+  it('accepts editor lifecycle and layout calls before the async editor mounts', () => {
+    const methods = (MsgPublish as any).options.methods
+    const pending = { $refs: {} }
+    expect(() => methods.editorDestory.call(pending)).not.to.throw()
+    expect(() => methods.editorInit.call(pending)).not.to.throw()
+    expect(() => methods.handleLayout.call(pending)).not.to.throw()
+  })
+
   it('keeps Batch off when Batch publishing is disabled', async () => {
     vm.$store.state.batchPublishEnabled = false
     await settle()

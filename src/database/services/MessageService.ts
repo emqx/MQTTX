@@ -164,6 +164,7 @@ export default class MessageService {
 
     const res = await query
       .orderBy('msg.createAt', 'DESC')
+      .addOrderBy('msg.id', 'DESC')
       .skip((page - 1) * limit)
       .take(limit)
       .getMany()
@@ -191,6 +192,8 @@ export default class MessageService {
       msgType?: MessageType
       topic?: string
       searchParams?: { topic?: string; payload?: string }
+      // Id of the boundary message: breaks ties between messages sharing the same createAt.
+      cursorId?: string
     } = {},
   ) {
     const defaultOpts = { limit: 20, msgType: 'all' }
@@ -215,9 +218,16 @@ export default class MessageService {
       }
     }
 
+    const op = mode === 'before' ? '<' : '>'
+    const dir = mode === 'before' ? 'DESC' : 'ASC'
+    const { cursorId } = options
+    // Row-value comparison keeps the createAt range seek of the (connection_id, createAt) index.
+    const cursor = cursorId ? `(msg.createAt, msg.id) ${op} (:createAt, :cursorId)` : `msg.createAt ${op} :createAt`
+
     const res = await query
-      .andWhere('msg.createAt ' + (mode === 'before' ? '<' : '>') + ' :createAt', { createAt })
-      .orderBy('msg.createAt', mode === 'before' ? 'DESC' : 'ASC')
+      .andWhere(cursor, { createAt, cursorId })
+      .orderBy('msg.createAt', dir)
+      .addOrderBy('msg.id', dir)
       .take(limit + 1)
       .getMany()
 
@@ -512,9 +522,12 @@ export default class MessageService {
       .getMany()
       .then((msgs) => msgs.map((msg) => MessageService.entityToModel(msg)))
 
+    const latestByTopic = new Map<string, MessageModel>()
+    for (const message of latestMessagesModels) {
+      if (!latestByTopic.has(message.topic)) latestByTopic.set(message.topic, message)
+    }
     topicStats.forEach((topicStat) => {
-      const latestMessage = latestMessagesModels.find((msg) => msg.topic === topicStat.msgTopic)
-      topicStat.latestMessage = latestMessage
+      topicStat.latestMessage = latestByTopic.get(topicStat.msgTopic)
     })
 
     return {

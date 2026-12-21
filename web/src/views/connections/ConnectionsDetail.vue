@@ -332,7 +332,7 @@ export default class ConnectionsDetail extends Vue {
 
   private showSubs = true
   private showClientInfo = true
-  private showContextmenu: boolean = false
+  private showContextmenu = false
   private showTitleTooltip = false
 
   private largeDesktop = false
@@ -353,9 +353,9 @@ export default class ConnectionsDetail extends Vue {
   private retryTimes = 0
   private inputHeight = 180
   private msgBottom = 160
-  private messageListHeight: number = 284
-  private messageListMarginTop: number = 19
-  private messagesAddedNewItem: boolean = false
+  private messageListHeight = 284
+  private messageListMarginTop = 19
+  private messagesAddedNewItem = false
   private activeTopic = ''
   private messageQueryVersion = 0
   private connectionTopbarHeight = 0

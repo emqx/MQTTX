@@ -4,7 +4,7 @@ import { AgentToolDeps } from './types'
 import { emitAgentDataChanged } from '../agentEvents'
 
 const WIDGET_TYPES = ['Big Number', 'Gauge', 'Line'] as const
-type WidgetTypeName = typeof WIDGET_TYPES[number]
+type WidgetTypeName = (typeof WIDGET_TYPES)[number]
 
 /** The dashboard grid: 12 columns, 30px per row, widgets compact upwards (see DashboardView) */
 const GRID_COLUMNS = 12

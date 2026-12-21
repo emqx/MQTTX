@@ -1,7 +1,15 @@
 import * as avro from 'avsc'
 import { convertObject } from './schemaUtils'
 
+const schemaTypes = new Map<string, avro.Type>()
+
 export const parseSchema = (rawAvroSchema: string): avro.Type => {
+  const cached = schemaTypes.get(rawAvroSchema)
+  if (cached) {
+    schemaTypes.delete(rawAvroSchema)
+    schemaTypes.set(rawAvroSchema, cached)
+    return cached
+  }
   let parsedSchema
 
   try {
@@ -10,7 +18,10 @@ export const parseSchema = (rawAvroSchema: string): avro.Type => {
     throw new Error(`Schema not following JSON format: ${(err as Error).message}`)
   }
 
-  return avro.Type.forSchema(parsedSchema)
+  const type = avro.Type.forSchema(parsedSchema)
+  schemaTypes.set(rawAvroSchema, type)
+  if (schemaTypes.size > 20) schemaTypes.delete(schemaTypes.keys().next().value!)
+  return type
 }
 
 export const checkAvroInput = (rawAvroSchema: string, input: string, format?: PayloadType): string => {

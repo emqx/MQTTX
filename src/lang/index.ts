@@ -35,4 +35,8 @@ const lang: VueI18n.LocaleMessages = {
   ko: { ...ko, ...koLocale },
 }
 
+// Locale changes remain reactive; the static dictionaries do not need observation.
+Object.values(lang).forEach((messages) => Object.freeze(messages))
+Object.freeze(lang)
+
 export default lang

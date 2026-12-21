@@ -7,6 +7,7 @@ import { CloudAuth } from '../../../src/main/cloud/auth'
 import { CloudDeviceIdentity } from '../../../src/main/cloud/device'
 import { CloudError } from '../../../src/utils/cloudErrors'
 import { cloudCallbackHtml } from '../../../src/main/cloud/callbackPage'
+import type { CloudToken } from '../../../src/main/cloud/storage'
 
 function displayToken(claims: unknown): string {
   return `${Buffer.from('{}').toString('base64url')}.${Buffer.from(JSON.stringify(claims)).toString(
@@ -27,6 +28,7 @@ describe('Cloud authorization contract', function () {
       response.end(
         JSON.stringify({
           access_token: displayToken({ email: 'reader@example.com' }),
+          refresh_token: 'initial-refresh-token',
           token_type: 'Bearer',
           expires_in: 3600,
           scope: 'deployments:read',
@@ -46,10 +48,17 @@ describe('Cloud authorization contract', function () {
     let authorization: URL | undefined
     let callbackResponse: Promise<Response> | undefined
     let oldPathStatus: number | undefined
+    let saved: CloudToken | undefined
     const auth = new CloudAuth({
       authURL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
       getDeviceId: () => identity.get(),
-      vault: { load: () => null, save() {}, clear() {} },
+      vault: {
+        load: () => null,
+        save(token) {
+          saved = token
+        },
+        clear() {},
+      },
       async openExternal(value) {
         authorization = new URL(value)
         const callback = new URL(authorization.searchParams.get('redirect_uri')!)
@@ -72,6 +81,9 @@ describe('Cloud authorization contract', function () {
       assert.strictEqual(state.status, 'signed-in')
       assert.strictEqual(state.email, 'reader@example.com')
       assert.notInclude(JSON.stringify(state), 'signature')
+      assert.notInclude(JSON.stringify(state), 'initial-refresh-token')
+      assert.strictEqual(saved?.refreshToken, 'initial-refresh-token')
+      assert.strictEqual(saved?.value, displayToken({ email: 'reader@example.com' }))
       assert.strictEqual(authorization!.searchParams.get('device_id'), await identity.get())
       assert.notInclude(authorization!.href, '550e8400e29b41d4a716446655440000')
       assert.strictEqual(oldPathStatus, 404)
@@ -126,36 +138,36 @@ describe('Cloud authorization contract', function () {
     }
   })
 
-  it('restores the display email and clears it on logout, expiry or token rejection', () => {
-    for (const action of ['logout', 'expiry', 'rejection']) {
-      let now = Date.now()
-      const auth = new CloudAuth({
-        authURL: 'https://auth.example.com',
-        now: () => now,
-        vault: {
-          load: () => ({ value: displayToken({ email: 'reader@example.com' }), expiresAt: now + 60000 }),
-          save() {},
-          clear() {},
-        },
-        getDeviceId: async () => 'unused',
-        openExternal: async () => {},
-      })
-      try {
-        assert.strictEqual(auth.state().email, 'reader@example.com')
-        if (action === 'logout') auth.invalidate()
-        else if (action === 'expiry') now += 60001
-        else auth.reject(auth.generation)
-        assert.isNull(auth.state().email)
-        assert.notStrictEqual(auth.state().status, 'signed-in')
-      } finally {
-        auth.dispose()
-      }
+  it('restores the display email after access expiry and clears it on logout', () => {
+    const auth = new CloudAuth({
+      authURL: 'https://auth.example.com',
+      vault: {
+        load: () => ({
+          value: displayToken({ email: 'reader@example.com' }),
+          refreshToken: 'saved-refresh-token',
+          expiresAt: Date.now() - 1,
+        }),
+        save() {},
+        clear() {},
+      },
+      getDeviceId: async () => 'unused',
+      openExternal: async () => {},
+    })
+    try {
+      assert.strictEqual(auth.state().email, 'reader@example.com')
+      assert.strictEqual(auth.state().status, 'signed-in')
+      auth.invalidate()
+      assert.isNull(auth.state().email)
+      assert.strictEqual(auth.state().status, 'signed-out')
+    } finally {
+      auth.dispose()
     }
   })
 
   for (const [outcome, code] of [
     ['success', 'AUTH_COMPLETE'],
     ['exchange-failure', 'AUTH_RESULT_INVALID'],
+    ['missing-refresh-token', 'AUTH_RESULT_INVALID'],
     ['storage-json-failure', 'OPERATION_FAILED'],
     ['storage-failure', 'STORAGE_UNAVAILABLE'],
     ['cancel', 'AUTH_CANCELLED'],
@@ -177,7 +189,13 @@ describe('Cloud authorization contract', function () {
         await tokenGate
         response.writeHead(outcome === 'exchange-failure' ? 400 : 200, { 'Content-Type': 'application/json' })
         response.end(
-          JSON.stringify({ access_token: 'token', token_type: 'Bearer', expires_in: 3600, scope: 'deployments:read' }),
+          JSON.stringify({
+            access_token: 'token',
+            refresh_token: outcome === 'missing-refresh-token' ? undefined : 'refresh-token',
+            token_type: 'Bearer',
+            expires_in: 3600,
+            scope: 'deployments:read',
+          }),
         )
       })
       await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -339,7 +357,7 @@ describe('Cloud authorization contract', function () {
     })
   })
 
-  it('keeps sessions usable when display metadata is absent or malformed', () => {
+  it('keeps sessions usable when display metadata is absent or malformed', async () => {
     for (const value of [
       'opaque-token',
       'header.invalid-json.signature',
@@ -351,14 +369,18 @@ describe('Cloud authorization contract', function () {
     ]) {
       const auth = new CloudAuth({
         authURL: 'https://auth.example.com',
-        vault: { load: () => ({ value, expiresAt: Date.now() + 60000 }), save() {}, clear() {} },
+        vault: {
+          load: () => ({ value, refreshToken: 'saved-refresh-token', expiresAt: Date.now() + 60000 }),
+          save() {},
+          clear() {},
+        },
         getDeviceId: async () => 'unused',
         openExternal: async () => {},
       })
       try {
         assert.strictEqual(auth.state().status, 'signed-in')
         assert.isNull(auth.state().email)
-        assert.strictEqual(auth.credential().value, value)
+        assert.strictEqual((await auth.credentialForRequest()).value, value)
       } finally {
         auth.dispose()
       }

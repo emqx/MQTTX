@@ -10,22 +10,217 @@ on:
       - published
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build_packages:
     if: github.event_name != 'workflow_dispatch'
-    runs-on: ubuntu-22.04
+    name: Build and smoke-test ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64, runner: ubuntu-24.04 }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm }
+          - { target: alpine-x64, runner: ubuntu-24.04 }
+          - { target: alpine-arm64, runner: ubuntu-24.04-arm }
+          - { target: macos-x64, runner: macos-15-intel }
+          - { target: macos-arm64, runner: macos-15 }
+          - { target: win-x64, runner: windows-2025 }
+          - { target: win-arm64, runner: windows-11-arm }
+    runs-on: ${{ matrix.runner }}
+    services:
+      emqx:
+        image: ${{ startsWith(matrix.runner, 'ubuntu-') && 'emqx/emqx:5.8.8' || '' }}
+        ports:
+          - 1883:1883
+        options: >-
+          --health-cmd="/opt/emqx/bin/emqx ctl status"
+          --health-interval=5s --health-timeout=25s --health-retries=12
+    defaults:
+      run:
+        working-directory: cli
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      BINARY: release/mqttx-cli-${{ matrix.target }}${{ startsWith(matrix.target, 'win-') && '.exe' || '' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v3
+      - uses: actions/setup-node@v4
         with:
           node-version-file: 'cli/.nvmrc'
-
-      - name: build
+          architecture: ${{ endsWith(matrix.target, '-arm64') && 'arm64' || 'x64' }}
+      - name: Ensure Yarn is installed
+        run: command -v yarn >/dev/null 2>&1 || npm install -g yarn@1
+      - name: Get Yarn cache directory
+        id: yarn-cache-dir
+        run: echo "dir=$(yarn cache dir)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.yarn-cache-dir.outputs.dir }}
+          key: ${{ runner.os }}-${{ matrix.target }}-yarn-${{ hashFiles('cli/yarn.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.target }}-yarn-
+      - name: Build binary
         run: |
-          cd cli
-          yarn && yarn build
-          npm install -g pkg
-          pkg package.json
+          yarn install --frozen-lockfile
+          yarn build
+          node_major=$(tr -d '[:space:]' < .nvmrc)
+          yarn package --targets "node$node_major-$TARGET" --output "$BINARY"
+      - name: Ad-hoc sign macOS binary
+        if: runner.os == 'macOS'
+        run: |
+          codesign --sign - --force "$BINARY"
+          codesign -v "$BINARY"
+      - name: Smoke-test binary
+        timeout-minutes: 5
+        run: |
+          runner=(node)
+          if [[ $TARGET == alpine-* ]]; then
+            runner=(docker run --rm -i --network host -v "$PWD:/cli" -w /cli "node:$(cat .nvmrc)-alpine" node)
+          fi
+          "${runner[@]}" --input-type=module - "$BINARY" <<'JS'
+          import assert from 'node:assert/strict'
+          import { execFile, spawn } from 'node:child_process'
+          import { createServer } from 'node:net'
+          import { once } from 'node:events'
+          import { mkdtempSync, readFileSync } from 'node:fs'
+          import { tmpdir } from 'node:os'
+          import { join, resolve } from 'node:path'
+          import { setTimeout as delay } from 'node:timers/promises'
+          import { promisify } from 'node:util'
+          import mqttPacket from 'mqtt-packet'
+
+          const binary = resolve(process.argv[2])
+          const cwd = mkdtempSync(join(tmpdir(), 'mqttx-smoke-'))
+          const options = { cwd, timeout: 30000, env: { ...process.env, FORCE_COLOR: '0', HOME: cwd, USERPROFILE: cwd } }
+          const run = promisify(execFile)
+          const version = JSON.parse(readFileSync('package.json')).version
+          assert.equal((await run(binary, ['-v'], options)).stdout.split(/\r?\n/)[0], version)
+          const help = await run(process.execPath, [resolve('bin/index.js'), '--help'], options)
+          assert.deepEqual(await run(binary, ['--help'], options), help)
+
+          const topic = 'mqttx/ci/smoke'
+          let port = 1883
+          let broker
+          if (process.platform !== 'linux') {
+            const subscribers = new Set()
+            broker = createServer(socket => {
+              const parser = mqttPacket.parser({ protocolVersion: 5 })
+              const write = packet => socket.write(mqttPacket.generate(packet, { protocolVersion: 5 }))
+              socket.on('data', data => parser.parse(data))
+              socket.on('error', error => { if (error.code !== 'ECONNRESET') throw error })
+              socket.on('close', () => subscribers.delete(socket))
+              parser.on('packet', packet => {
+                if (packet.cmd === 'connect') write({ cmd: 'connack', reasonCode: 0, sessionPresent: false })
+                if (packet.cmd === 'subscribe') {
+                  assert.equal(packet.subscriptions[0].topic, topic)
+                  subscribers.add(socket)
+                  write({ cmd: 'suback', messageId: packet.messageId, granted: [packet.subscriptions[0].qos] })
+                }
+                if (packet.cmd === 'publish') {
+                  assert.equal(packet.topic, topic)
+                  assert.equal(packet.qos, 1)
+                  for (const sub of subscribers) sub.write(mqttPacket.generate(packet, { protocolVersion: 5 }))
+                  write({ cmd: 'puback', messageId: packet.messageId })
+                }
+                if (packet.cmd === 'disconnect') socket.end()
+              })
+            })
+            broker.listen(0, '127.0.0.1')
+            await once(broker, 'listening')
+            port = broker.address().port
+          }
+
+          const args = ['-h', '127.0.0.1', '-p', String(port), '-q', '1', '-t', topic]
+          const sub = spawn(binary, ['sub', ...args], options)
+          let log = ''
+          for (const stream of [sub.stdout, sub.stderr]) stream.on('data', chunk => { log += chunk })
+          async function waitFor(text) {
+            for (let i = 0; i < 100 && sub.exitCode === null; i++) {
+              if (log.includes(text)) return
+              await delay(100)
+            }
+            throw Error(`Subscriber never printed ${text}:\n${log}`)
+          }
+          try {
+            await waitFor(`Subscribed to ${topic}`)
+            await run(binary, ['pub', ...args, '-m', 'mqttx-round-trip'], options)
+            await waitFor('mqttx-round-trip')
+            assert.match(log, /qos: 1\b/)
+            await run(binary, ['simulate', ...args, '-sc', 'weather', '-c', '1', '-L', '1'], options)
+            await run(binary, ['pub', ...args, '-m', 'after-weather'], options)
+            await waitFor('after-weather')
+            assert.equal((log.match(/"station_id":/g) || []).length, 1)
+            console.log(`Verified ${version}, identical help, QoS 1 round trip and one weather message`)
+          } finally {
+            sub.kill()
+            broker?.close()
+          }
+          JS
+      - name: Create macOS tarballs
+        if: runner.os == 'macOS'
+        run: |
+          install -m 755 "$BINARY" "$RUNNER_TEMP/mqttx"
+          COPYFILE_DISABLE=1 tar -czf "$BINARY.tar.gz" -C "$RUNNER_TEMP" mqttx
+          if [[ $TARGET == macos-x64 ]]; then
+            cp "$BINARY.tar.gz" release/mqttx-cli.tar.gz
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mqttx-cli-${{ matrix.target }}
+          path: cli/release/mqttx-cli*
+          if-no-files-found: error
+          retention-days: 3
+
+  publish_binaries:
+    if: github.event_name == 'release'
+    needs: build_packages
+    runs-on: ubuntu-24.04
+    # Share the lock with publish-checksums, including on independent re-runs.
+    concurrency: mqttx-cli-release-${{ github.event.release.tag_name }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mqttx-cli-*
+          path: release
+          merge-multiple: true
+      - name: Upload CLI binaries and tarballs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          cd release
+          gh api "repos/$GH_REPO/releases/tags/$TAG" > ../release.json
+          # Keep successful uploads on retry. Rebuilds need not be byte-identical.
+          jq -r --slurpfile event "$GITHUB_EVENT_PATH" '
+            ($event[0].release.assets // [] | map(.id)) as $draft |
+            .published_at as $published | .assets[] |
+            select(.state == "uploaded" and .digest and .created_at >= $published) |
+            select(.id as $id | $draft | index($id) == null) |
+            "\(.digest | ltrimstr("sha256:"))  \(.name)"' ../release.json > ../uploaded
+          if jq -e 'any(.assets[]; .name == "SHA256SUMS" and .state == "uploaded")' ../release.json; then
+            gh release download "$TAG" --pattern SHA256SUMS --output ../SHA256SUMS
+          fi
+          pending=()
+          for file in mqttx-cli*; do
+            entry=$(awk -v name="$file" '$2 == name {print}' ../uploaded)
+            if [[ -f ../SHA256SUMS ]]; then
+              if [[ -z $entry ]] || ! grep -Fxq "$entry" ../SHA256SUMS; then
+                echo "::error::$file is missing or does not match SHA256SUMS. Restore the original asset or publish a new tag."
+                exit 1
+              fi
+            elif [[ -z $entry ]]; then
+              pending+=("$file")
+            fi
+          done
+          if (( ${#pending[@]} )); then
+            gh release upload "$TAG" --clobber "${pending[@]}"
+          fi
 
   publish_docker:
     if: github.event_name == 'release' && !github.event.release.prerelease
@@ -73,17 +268,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: 'cli/.nvmrc'
+          registry-url: 'https://registry.npmjs.org'
       - name: build
         run: |
+          command -v yarn >/dev/null 2>&1 || npm install -g yarn@1
           cd cli
-          yarn && yarn build
-      - name: set up npm publishing
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          registry-url: 'https://registry.npmjs.org'
-      - name: upgrade npm
-        run: npm install -g npm@11.5.1
+          yarn install --frozen-lockfile && yarn build
       - name: verify trusted publishing
         if: github.event_name == 'workflow_dispatch'
         run: |

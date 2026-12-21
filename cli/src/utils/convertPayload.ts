@@ -1,10 +1,10 @@
 import chalk from 'chalk'
 import { jsonParse, jsonStringify } from './jsonUtils'
-import cbor from 'cbor'
-import { pack, unpack } from 'msgpackr'
 import { basicLog } from './logWrapper'
 
 type Action = 'encode' | 'decode'
+let cbor: typeof import('cbor')
+let msgpackr: typeof import('msgpackr')
 
 const handleError = (err: unknown, value: Buffer | string, action: Action) => {
   basicLog.error(err as Error)
@@ -34,6 +34,7 @@ const convertJSON = (value: Buffer | string, action: Action) => {
  * @returns The converted payload.
  */
 const convertCBOR = (value: Buffer | string, action: Action) => {
+  cbor ??= require('cbor')
   try {
     return action === 'decode'
       ? jsonStringify(cbor.decodeFirstSync(value), null, 2)
@@ -50,6 +51,8 @@ const convertCBOR = (value: Buffer | string, action: Action) => {
  * @returns The converted payload.
  */
 const convertMsgPack = (value: Buffer | string, action: Action) => {
+  msgpackr ??= require('msgpackr')
+  const { pack, unpack } = msgpackr
   try {
     return action === 'decode' ? jsonStringify(unpack(value as Buffer), null, 2) : pack(JSON.parse(value.toString()))
   } catch (err) {

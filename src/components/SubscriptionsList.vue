@@ -296,8 +296,8 @@ export default class SubscriptionsList extends Vue {
   private topicTextColor = topicTextColor
   private TOPIC_TINT_ALPHA = TOPIC_TINT_ALPHA
   private topicColor = ''
-  private client: Partial<MqttClient> = {
-    connected: false,
+  get client(): Partial<MqttClient> {
+    return this.activeConnection[this.connectionId]?.client || { connected: false }
   }
   public showDialog = false
   private subRecord: SubscriptionModel = {
@@ -367,7 +367,6 @@ export default class SubscriptionsList extends Vue {
   @Watch('record')
   private handleRecordChanged(val: ConnectionModel) {
     if (val.id) {
-      this.getCurrentConnection(val.id)
       this.subsList = val.subscriptions
     }
   }
@@ -419,7 +418,6 @@ export default class SubscriptionsList extends Vue {
   }
 
   private saveSubs(): void | boolean {
-    this.getCurrentConnection(this.connectionId)
     this.subRecord.topic = this.subRecord.topic.replace(/[\r\n]+/g, '')
     this.subRecord.alias = this.subRecord.alias?.replace(/[\r\n]+/g, '') || ''
     const form = this.getSubForm()
@@ -438,7 +436,6 @@ export default class SubscriptionsList extends Vue {
   }
 
   public async resubscribe() {
-    this.getCurrentConnection(this.connectionId)
     for (let sub of this.subsList) {
       this.$log.info(`Resubscription in progress for topic: ${sub.topic}`)
       this.subRecord = { ...sub }
@@ -713,13 +710,6 @@ export default class SubscriptionsList extends Vue {
     })
   }
 
-  private getCurrentConnection(id: string) {
-    const $activeConnection = this.activeConnection[id]
-    if ($activeConnection) {
-      this.client = $activeConnection.client
-    }
-  }
-
   private onCopySuccess() {
     this.copySuccess = true
     setTimeout(() => {
@@ -803,10 +793,6 @@ export default class SubscriptionsList extends Vue {
     }
     this.selectedTopic.disabled = disable
     await this.subscribe(this.selectedTopic, false, true)
-  }
-
-  private created() {
-    this.getCurrentConnection(this.connectionId)
   }
 }
 </script>

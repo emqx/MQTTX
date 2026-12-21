@@ -17,7 +17,8 @@ jobs:
         with:
           node-version-file: '.nvmrc'
 
-      - name: Install dependencies and run lint check
+      - name: Install dependencies and run lint and typecheck
         run: |
           yarn install
           yarn lint:check
+          yarn typecheck

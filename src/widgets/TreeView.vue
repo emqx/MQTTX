@@ -137,6 +137,7 @@
 <script lang="ts">
 import { Component, Vue, Watch, Prop } from 'vue-property-decorator'
 import { Getter } from 'vuex-class'
+// Element styles come from the shared customized theme.
 import { Tree } from 'element-ui'
 import { ComponentOptions, CreateElement, VNode, VueConstructor } from 'vue'
 import { getAllIDs, isPayloadEmpty } from '@/utils/topicTree'
@@ -199,30 +200,25 @@ export default class TreeView extends Vue {
     }
 
     const { data, treeAncestors } = params
+    const row = (label: string, value: unknown) =>
+      `<div>${label}: <span class="tooltip-topic-value">${escapeHtml(String(value))}</span></div>`
     const tooltipParts = []
 
     if (treeAncestors) {
-      tooltipParts.push(
-        `<div>Full Topic: <span class="tooltip-topic-value">${escapeHtml(
-          this.transformTreeAncestors(treeAncestors),
-        )}</span></div>`,
-      )
+      tooltipParts.push(row('Full Topic', this.transformTreeAncestors(treeAncestors)))
     }
 
     tooltipParts.push(
-      `<div>Label: <span class="tooltip-topic-value">${escapeHtml(String(data.label))}</span></div>`,
-      `<div>Messages: <span class="tooltip-topic-value">${data.messageCount}</span></div>`,
-      `<div>Sub-topics: <span class="tooltip-topic-value">${data.subTopicCount}</span></div>`,
+      row('Label', data.label),
+      row('Messages', data.messageCount),
+      row('Sub-topics', data.subTopicCount),
     )
 
     if (data.message) {
       const maxLength = 50
       const payload = data.message.payload
       const truncatedPayload = payload.length > maxLength ? `${payload.slice(0, maxLength)}...` : payload
-      tooltipParts.push(
-        `<div>Last payload: <span class="tooltip-topic-value">${escapeHtml(truncatedPayload)}</span></div>`,
-        `<div>Received Time: <span class="tooltip-topic-value">${data.message.createAt}</span></div>`,
-      )
+      tooltipParts.push(row('Last payload', truncatedPayload), row('Received Time', data.message.createAt))
     }
 
     return tooltipParts.join('')

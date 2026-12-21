@@ -696,9 +696,13 @@ import type { PermissionMode } from '@/utils/ai/agent/approval'
 import { isAutoConfirmedInSession, rememberAutoConfirmed } from '@/utils/ai/agent/permissionMode'
 import {
   MAX_AGENT_MAX_STEPS,
-  MIN_BATCH_MAX_ITEMS, MAX_BATCH_MAX_ITEMS, MIN_BATCH_MAX_BYTES, MAX_BATCH_MAX_BYTES, DEFAULT_BATCH_MAX_BYTES,
-  normalizeBatchMaxItems, normalizeBatchMaxBytes,
-
+  MIN_BATCH_MAX_ITEMS,
+  MAX_BATCH_MAX_ITEMS,
+  MIN_BATCH_MAX_BYTES,
+  MAX_BATCH_MAX_BYTES,
+  DEFAULT_BATCH_MAX_BYTES,
+  normalizeBatchMaxItems,
+  normalizeBatchMaxBytes,
   MAX_MAX_PAYLOAD_DISPLAY_SIZE,
   MIN_AGENT_MAX_STEPS,
   MIN_MAX_PAYLOAD_DISPLAY_SIZE,
@@ -752,8 +756,12 @@ export default class Settings extends Vue {
   @Action('SET_AGENT_MAX_STEPS') private actionSetAgentMaxSteps!: (payload: { agentMaxSteps: number }) => void
   @Action('SET_AGENT_REASONING') private actionSetAgentReasoning!: (payload: { agentReasoning: AgentReasoning }) => void
 
-  @Action('SET_BATCH_PUBLISH_ENABLED') private actionBatchPublishEnabled!: (payload: { batchPublishEnabled: boolean }) => void
-  @Action('SET_BATCH_STORAGE_MODE') private actionBatchStorageMode!: (payload: { batchStorageMode: App['batchStorageMode'] }) => void
+  @Action('SET_BATCH_PUBLISH_ENABLED') private actionBatchPublishEnabled!: (payload: {
+    batchPublishEnabled: boolean
+  }) => void
+  @Action('SET_BATCH_STORAGE_MODE') private actionBatchStorageMode!: (payload: {
+    batchStorageMode: App['batchStorageMode']
+  }) => void
   @Action('SET_BATCH_MAX_ITEMS') private actionBatchMaxItems!: (payload: { batchMaxItems: number }) => void
   @Action('SET_BATCH_MAX_BYTES') private actionBatchMaxBytes!: (payload: { batchMaxBytes: number }) => void
 
@@ -991,7 +999,9 @@ export default class Settings extends Vue {
     if (Number.isNaN(value)) {
       this.$message.warning(this.$t('settings.batchSettingInvalid') as string)
     } else if (value < min || value > max) {
-      this.$message.warning(this.$t('settings.batchLimitAdjusted', { value: Math.min(max, Math.max(min, value)) }) as string)
+      this.$message.warning(
+        this.$t('settings.batchLimitAdjusted', { value: Math.min(max, Math.max(min, value)) }) as string,
+      )
     }
   }
 
