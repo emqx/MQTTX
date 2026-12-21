@@ -253,8 +253,8 @@ pub struct BenchConnCmd {
 pub struct BenchPubCmd {
     #[command(flatten)]
     pub bench: BenchOpts,
-    #[arg(long = "message-interval", value_name = "MILLISECONDS", default_value_t = 1000, help = "interval of publishing messages")]
-    pub message_interval: u64,
+    #[arg(long = "message-interval", value_name = "MILLISECONDS", default_value_t = 1000.0, help = "interval of publishing messages")]
+    pub message_interval: f64,
     #[arg(short = 'L', long, value_name = "NUMBER", default_value_t = 0, help = "the maximum number of messages to publish. a value of 0 means no limit on the number of messages")]
     pub limit: u64,
     #[arg(long = "max-inflight", value_name = "NUMBER", default_value_t = 1000, value_parser = clap::value_parser!(u32).range(1..=65535), help = "the maximum number of unacknowledged messages per connection (1-65535)")]
