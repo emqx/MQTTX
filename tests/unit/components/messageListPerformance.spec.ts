@@ -208,75 +208,47 @@ describe('message batches and pagination', () => {
     expect(Object.isFrozen(ignored)).to.equal(false)
   })
 
-  it('keeps live messages sharing a createAt in database order so paging never repeats them', async () => {
-    const createAt = '2026-01-01T00:00:00.000Z'
-    // Arrival order is descending by id, the opposite of the database order for equal timestamps.
-    const arrived = Array.from({ length: MAX_MESSAGES_COUNT + 5 }, (_, i) => ({
-      ...message(`live-${String(MAX_MESSAGES_COUNT + 4 - i).padStart(3, '0')}`),
-      createAt,
-    }))
-    const stored = arrived.slice().sort((a, b) => ((a.id as string) < (b.id as string) ? -1 : 1))
-    // Same predicate as MessageService.loadMore: (createAt, id) compared as a row value.
-    const loadMore = async (_: string, _at: string, mode: string, opts: { cursorId: string; limit?: number }) => {
-      const before = mode === 'before'
-      const found = stored.filter((m) => {
-        if (m.id === opts.cursorId) return false
-        return before ? (m.id as string) < opts.cursorId : (m.id as string) > opts.cursorId
-      })
-      const page = before ? found.slice(-5) : found.slice(0, 5)
-      return { list: page, moreMsg: false }
-    }
-    const originalGet = Container.get
-    ;(Container as any).get = () => ({ loadMore })
-    const context: any = {
-      recordMsgs: { list: [] as MessageModel[] },
-      curConnectionId: 'a',
-      msgType: 'all',
-      activeTopic: '',
-      searchParams: { topic: '', payload: '' },
-      isMessageTypeActive: () => true,
-    }
-    context.fetchMoreMessages = options.methods.fetchMoreMessages
-    context.updateRecordMsgList = options.methods.updateRecordMsgList
-    const load = async (mode: 'before' | 'after') => {
-      const current = context.recordMsgs.list.slice()
-      const { list } = await context.fetchMoreMessages(mode, current)
-      context.updateRecordMsgList(list, mode, current)
-    }
-    const visibleIds = () => context.recordMsgs.list.map((m: MessageModel) => m.id)
-    try {
-      options.methods.batchUpdateMsgs.call(context, arrived.slice(0, 20))
-      options.methods.batchUpdateMsgs.call(context, arrived.slice(20))
-      expect(visibleIds()).to.deep.equal(stored.slice(-MAX_MESSAGES_COUNT).map((m) => m.id))
-      await load('before')
-      expect(visibleIds()).to.deep.equal(stored.slice(0, MAX_MESSAGES_COUNT).map((m) => m.id))
-      await load('after')
-      expect(visibleIds()).to.deep.equal(stored.slice(-MAX_MESSAGES_COUNT).map((m) => m.id))
-      expect(new Set(visibleIds()).size).to.equal(MAX_MESSAGES_COUNT)
-    } finally {
-      Container.get = originalGet
-    }
-  })
-
-  it('keeps the database-order tail when one large batch shares a createAt', () => {
-    const createAt = '2026-01-01T00:00:00.000Z'
-    // One batch larger than the window, arriving in descending id order (opposite of the database order).
-    const arrived = Array.from({ length: MAX_MESSAGES_COUNT * 2 }, (_, i) => ({
-      ...message(`batch-${String(MAX_MESSAGES_COUNT * 2 - 1 - i).padStart(3, '0')}`),
-      createAt,
-    }))
-    const stored = arrived.slice().sort((a, b) => ((a.id as string) < (b.id as string) ? -1 : 1))
-    const context = {
-      recordMsgs: { list: [] as MessageModel[] },
-      activeTopic: '',
-      searchParams: { topic: '', payload: '' },
-      isMessageTypeActive: () => true,
-    }
-    options.methods.batchUpdateMsgs.call(context, arrived)
-    expect(context.recordMsgs.list.map((m: MessageModel) => m.id)).to.deep.equal(
-      stored.slice(-MAX_MESSAGES_COUNT).map((m) => m.id),
-    )
-  })
+  for (const singleBatch of [true, false]) {
+    const delivery = singleBatch ? 'one oversized batch' : 'two batches'
+    it(`pages back and forward after receiving ${delivery} with a shared timestamp`, async () => {
+      const stored = Array.from({ length: MAX_MESSAGES_COUNT + 5 }, (_, i) => ({
+        ...message(`live-${100 + i}`),
+        createAt: '2026-01-01T00:00:00.000Z',
+      }))
+      // The five rows outside the window all fit in one page in either direction.
+      const loadMore = async (_: string, _at: string, mode: string, { cursorId }: { cursorId: string }) => {
+        const list = stored.filter(({ id }) => (mode === 'before' ? id! < cursorId : id! > cursorId))
+        return { list, moreMsg: false }
+      }
+      const originalGet = Container.get
+      ;(Container as any).get = () => ({ get: async () => ({ list: [], total: 0 }), loadMore })
+      const context = {
+        ...options.methods,
+        messageQueryVersion: 0,
+        curConnectionId: 'a',
+        msgType: 'all',
+        activeTopic: '',
+        searchParams: { topic: '', payload: '' },
+        getMsgListRef: () => ({}),
+        scrollToMessage: () => {},
+      }
+      const visibleIds = () => context.recordMsgs.list.map((m: MessageModel) => m.id)
+      const latest = stored.slice(-MAX_MESSAGES_COUNT).map((m) => m.id)
+      try {
+        await context.getMessages()
+        const arrived = stored.slice().reverse()
+        const batches = singleBatch ? [arrived] : [arrived.slice(0, 20), arrived.slice(20)]
+        for (const batch of batches) context.batchUpdateMsgs(batch)
+        expect(visibleIds()).to.deep.equal(latest)
+        await context.loadMoreMessages('before')
+        expect(visibleIds()).to.deep.equal(stored.slice(0, MAX_MESSAGES_COUNT).map((m) => m.id))
+        await context.loadMoreMessages('after')
+        expect(visibleIds()).to.deep.equal(latest)
+      } finally {
+        Container.get = originalGet
+      }
+    })
+  }
 
   it('keeps retained references when loading older and newer pages', () => {
     for (const mode of ['before', 'after']) {
