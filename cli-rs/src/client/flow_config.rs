@@ -75,14 +75,11 @@ pub(super) fn options(common: &Common, session: &Session, conn: &Conn) -> Result
         .max_outgoing_packet_count(usize::from(session.inflight).max(64));
     options.retransmit_on_timer = false;
     options.ping_timeout_multiplier = 1;
-    if let Some(username) = &common.username {
-        options.username = (!username.is_empty()).then(|| username.clone());
-        options.password = common
-            .password
-            .as_ref()
-            .filter(|p| !p.is_empty())
-            .map(|p| p.as_bytes().to_vec());
+    options.username = common.username.clone().filter(|name| !name.is_empty());
+    if !conn.v5 && options.username.is_none() && common.password.is_some() {
+        return Err("MQTT 3.1.1 requires a username when a password is supplied".into());
     }
+    options.password = common.password.as_ref().map(|p| p.as_bytes().to_vec());
     if conn.v5 {
         options.maximum_packet_size = Some(incoming_maximum);
         options.session_expiry_interval = common.session_expiry_interval;

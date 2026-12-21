@@ -18,6 +18,9 @@ pub fn exit_err(msg: &str) -> i32 {
 /// Resolves defaults from ~/.mqttx-cli/config and the protocol's version.
 pub fn resolve(common: &mut Common, client_id: Option<String>) -> Result<Conn, String> {
     config::apply(common);
+    if !matches!(common.protocol.as_deref(), Some("mqtt" | "mqtts")) {
+        return Err("Invalid MQTT protocol in ~/.mqttx-cli/config".into());
+    }
     if common.mqtt_version == "3.1" {
         return Err("MQTT 3.1 is only available in the Node edition of MQTTX CLI.".into());
     }

@@ -149,7 +149,7 @@ fn default_value(option: &Value, config: &config::Defaults) -> Option<Value> {
         "--port" => Value::from(config.port),
         "--protocol" => Value::from(config.protocol.clone()),
         "--username" => Value::from(config.username.clone()),
-        "--password" => Value::from(config.password.clone()),
+        "--password" => return None,
         "--maximum-reconnect-times" => Value::from(config.max_reconnect_times),
         _ => {
             let value = &option["default"];

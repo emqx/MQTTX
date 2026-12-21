@@ -15,6 +15,35 @@ pub fn load() -> &'static Defaults {
     &DEFAULTS
 }
 
+// Recognize ini comments without truncating quoted or escaped credentials.
+fn value(raw: &str) -> String {
+    let raw = raw.trim();
+    if let Some(quote @ ('"' | '\'')) = raw.chars().next() {
+        let mut escape = false;
+        for (i, c) in raw.char_indices().skip(1) {
+            if c == quote && !escape {
+                if quote == '"' {
+                    if let Ok(parsed) = serde_json::from_str::<String>(&raw[..=i]) {
+                        return parsed;
+                    }
+                }
+                return raw[1..i].to_owned();
+            }
+            escape = c == '\\' && !escape;
+        }
+    }
+    let mut out = String::new();
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            ';' | '#' => break,
+            '\\' if matches!(chars.peek(), Some(';' | '#' | '\\')) => out.push(chars.next().unwrap()),
+            _ => out.push(c),
+        }
+    }
+    out.trim_end().to_owned()
+}
+
 fn read() -> Defaults {
     let mut d = Defaults {
         host: "localhost".into(),
@@ -35,8 +64,8 @@ fn read() -> Defaults {
             continue;
         }
         let Some((k, v)) = line.split_once('=') else { continue };
-        let (k, v) = (k.trim(), v.trim().trim_matches('"').to_string());
-        if section != "mqtt" || v.is_empty() {
+        let (k, v) = (k.trim(), value(v));
+        if section != "mqtt" || (v.is_empty() && k != "protocol") {
             continue;
         }
         match k {
@@ -64,5 +93,18 @@ pub fn apply(common: &mut Common) {
     }
     if common.password.is_none() {
         common.password.clone_from(&d.password);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ini_comments_and_secrets() {
+        assert_eq!(value("mqtts ; TLS"), "mqtts");
+        assert_eq!(value("mqtts # TLS"), "mqtts");
+        assert_eq!(value(r#""a;#b" ; comment"#), "a;#b");
+        assert_eq!(value(r"a\;b\#c"), "a;b#c");
     }
 }
