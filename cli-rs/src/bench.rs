@@ -1,14 +1,18 @@
 // bench conn / pub / sub. Each connection is one tokio task (no thread per connection).
 use crate::cli::{BenchConnCmd, BenchOpts, BenchPubCmd, BenchSubCmd, Common, Session};
-use crate::client::{self, Event};
+use crate::client::{self, Event, PublishFailure};
 use crate::commands::{exit_err, publish_options, resolve, subscribe_properties, subscriptions};
 use crate::connection_error::PollError;
 use crate::{log, payload};
 use bytes::Bytes;
 use futures_util::{stream::FuturesUnordered, StreamExt};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{
+    AtomicBool, AtomicU64,
+    Ordering::{AcqRel, Relaxed},
+};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio::sync::Notify;
 use tokio::time::{interval, sleep, MissedTickBehavior};
 
 #[derive(Default)]
@@ -19,12 +23,65 @@ struct Stats {
     exhausted: AtomicU64,
     total: AtomicU64,
     failed: AtomicU64,
-    inflight: AtomicU64,
+    unknown: AtomicU64,
+    settled: AtomicU64,
+    finished: Notify,
     /// Messages handed to a client so far; reserving here keeps -L exact across tasks.
     reserved: AtomicU64,
     /// Set once every connection is up; publishing starts then, like the Node edition.
     started: AtomicBool,
-    done: AtomicBool,
+    aborted: AtomicBool,
+    stopped: Notify,
+}
+
+impl Stats {
+    fn stop(&self) {
+        self.aborted.store(true, Relaxed);
+        self.stopped.notify_one();
+    }
+
+    fn exhausted(&self, count: u32) {
+        let exhausted = self.exhausted.fetch_add(1, Relaxed) + 1;
+        if !self.started.load(Relaxed) || exhausted == u64::from(count) {
+            self.stop();
+        }
+    }
+
+    fn reserve(&self, limit: u64) -> bool {
+        limit == 0
+            || self
+                .reserved
+                .fetch_update(Relaxed, Relaxed, |n| (n < limit).then(|| n + 1))
+                .is_ok()
+    }
+
+    fn settle(&self, result: Result<(), PublishFailure>, limit: u64) {
+        let bucket = match result {
+            Ok(()) => &self.total,
+            Err(ref err) => {
+                log::fail(&err.to_string());
+                match err {
+                    PublishFailure::Failed(_) => &self.failed,
+                    PublishFailure::Unknown(_) => &self.unknown,
+                }
+            }
+        };
+        bucket.fetch_add(1, Relaxed);
+        // Only signal after all outcome counters have been updated. Reservations
+        // are global, while each worker owns its own set of SDK operations.
+        if limit > 0 && self.settled.fetch_add(1, AcqRel) + 1 == limit {
+            self.finished.notify_one();
+        }
+    }
+
+    fn summary(&self) -> String {
+        format!(
+            "Published total: {}, failed: {}, unknown: {}",
+            self.total.load(Relaxed),
+            self.failed.load(Relaxed),
+            self.unknown.load(Relaxed)
+        )
+    }
 }
 
 /// getBenchClientId: replace %i, or append _index when there are several clients.
@@ -75,8 +132,14 @@ where
     // A fixed-rate ticker keeps the average spacing at --interval even when the OS timer is coarse.
     let mut pace = interval(Duration::from_millis(p.opts.interval.max(1)));
     for i in 1..=p.opts.count {
+        if stats.aborted.load(Relaxed) {
+            break;
+        }
         if p.opts.interval > 0 {
-            pace.tick().await;
+            tokio::select! {
+                _ = pace.tick() => {},
+                _ = stats.stopped.notified() => break,
+            }
         }
         let id = bench_client_id(&p.base_id, i, p.opts.count);
         let conn = client::Conn {
@@ -94,7 +157,8 @@ where
             }
             Err(e) => {
                 log::s_fail(&e);
-                std::process::exit(1);
+                stats.stop();
+                break;
             }
         }
     }
@@ -111,8 +175,11 @@ fn clone_conn(c: &client::Conn) -> client::Conn {
     }
 }
 
-async fn all_connected(stats: &Stats, count: u32, start: Instant) {
+async fn all_connected(stats: &Stats, count: u32, start: Instant) -> bool {
     while stats.connected.load(Relaxed) < count as u64 {
+        if stats.aborted.load(Relaxed) {
+            return false;
+        }
         sleep(Duration::from_millis(5)).await;
     }
     if log::tty() {
@@ -122,6 +189,7 @@ async fn all_connected(stats: &Stats, count: u32, start: Instant) {
         "Created {count} connections in {}s",
         start.elapsed().as_millis() as f64 / 1000.0
     ));
+    true
 }
 
 #[derive(Default)]
@@ -143,8 +211,20 @@ impl ConnectionState {
         }
     }
 
-    fn reconnect(&mut self, common: &Common, stats: &Stats, count: u32, id: &str, error: PollError) -> bool {
-        let prefix = || format!("[{}/{count}] - Client ID: {id}", stats.connected.load(Relaxed));
+    fn reconnect(
+        &mut self,
+        common: &Common,
+        stats: &Stats,
+        count: u32,
+        id: &str,
+        error: PollError,
+    ) -> bool {
+        let prefix = || {
+            format!(
+                "[{}/{count}] - Client ID: {id}",
+                stats.connected.load(Relaxed)
+            )
+        };
         log::fail(&format!("{}, {error}", prefix()));
         if self.online {
             stats.connected.fetch_sub(1, Relaxed);
@@ -152,17 +232,13 @@ impl ConnectionState {
         }
         log::fail(&format!("{}, Connection closed", prefix()));
         if common.reconnect_period == 0 || !error.should_retry() {
-            std::process::exit(1);
+            return false;
         }
         if self.retries as f64 + 1.0 > common.maximum_reconnect_times.unwrap_or(10.0) {
             log::fail(&format!(
                 "{}, Exceed the maximum reconnect times limit, stop retry",
                 prefix()
             ));
-            let exhausted = stats.exhausted.fetch_add(1, Relaxed) + 1;
-            if !stats.started.load(Relaxed) || exhausted == u64::from(count) {
-                std::process::exit(1);
-            }
             return false;
         }
         self.retries += 1;
@@ -206,6 +282,7 @@ pub async fn conn(c: BenchConnCmd) -> i32 {
                     Ok(_) => {}
                     Err(e) => {
                         if !state.reconnect(&common, &stats, count, &id, e) {
+                            stats.exhausted(count);
                             return;
                         }
                     }
@@ -214,14 +291,13 @@ pub async fn conn(c: BenchConnCmd) -> i32 {
         }
     })
     .await;
-    all_connected(&stats, count, start).await;
+    if !all_connected(&stats, count, start).await {
+        return 1;
+    }
     stats.started.store(true, Relaxed);
     tokio::select! {
+        _ = stats.stopped.notified() => return 1,
         _ = tokio::signal::ctrl_c() => {}
-        _ = sleep(Duration::from_secs(1)) => {
-            println!("- Press Ctrl+C to disconnect and exit");
-            let _ = tokio::signal::ctrl_c().await;
-        }
     }
     println!("Connected total: {}/{count}", stats.connected.load(Relaxed));
     130
@@ -243,14 +319,16 @@ pub async fn publish(c: BenchPubCmd) -> i32 {
         Err(e) => return exit_err(&e),
     };
     let body = match &c.props.payload_size {
-        Some(s) if !s.is_empty() && c.message == "Hello From MQTTX CLI" => match payload::generate(s) {
-            Ok(bytes) => bytes,
-            Err(e) => return exit_err(&e),
-        },
+        Some(s) if !s.is_empty() && c.message == "Hello From MQTTX CLI" => {
+            match payload::generate(s) {
+                Ok(bytes) => bytes,
+                Err(e) => return exit_err(&e),
+            }
+        }
         _ => c.message.clone().into_bytes(),
     };
     let body = Bytes::from(body);
-    let (count, limit, max_inflight) = (p.opts.count, c.limit, c.max_inflight as u64);
+    let (count, limit, max_inflight) = (p.opts.count, c.limit, c.max_inflight as usize);
     log::running(&format!(
         "Starting publish benchmark, connections: {count}, req interval: {}ms, message interval: {}ms",
         p.opts.interval, c.message_interval
@@ -269,16 +347,8 @@ pub async fn publish(c: BenchPubCmd) -> i32 {
             let mut pending = FuturesUnordered::new();
             loop {
                 tokio::select! {
-                    Some(result) = pending.next(), if !pending.is_empty() => {
-                        stats.inflight.fetch_sub(1, Relaxed);
-                        match result {
-                            Ok(()) => { stats.total.fetch_add(1, Relaxed); }
-                            Err(reason) => {
-                                log::fail(&format!("Error: {reason}"));
-                                stats.failed.fetch_add(1, Relaxed);
-                            }
-                        }
-                    }
+                    biased;
+                    Some(result) = pending.next(), if !pending.is_empty() => stats.settle(result, limit),
                     event = el.poll() => match event {
                         Ok(Event::ConnAck { .. }) => {
                             state.connected(&stats, count, &id);
@@ -290,26 +360,22 @@ pub async fn publish(c: BenchPubCmd) -> i32 {
                         Ok(_) => {}
                         Err(e) => {
                             if !state.reconnect(&common, &stats, count, &id, e) {
+                                // A worker going away must not strand any global -L slots.
+                                // Acknowledgments already available were drained first.
+                                for _ in 0..pending.len() {
+                                    stats.settle(Err(PublishFailure::Unknown("connection lost".into())), limit);
+                                }
+                                stats.exhausted(count);
                                 return;
                             }
                         }
                     },
-                    _ = tick.tick(), if state.online && pending.len() < max_inflight as usize => {
-                        if stats.done.load(Relaxed) || !stats.started.load(Relaxed) {
-                            continue;
-                        }
-                        if limit > 0 && stats.reserved.fetch_add(1, Relaxed) >= limit {
-                            stats.reserved.fetch_sub(1, Relaxed);
-                            continue;
-                        }
-                        match client.publish(&topic, body.clone(), &opts) {
-                            Ok(operation) => {
-                                stats.inflight.fetch_add(1, Relaxed);
-                                pending.push(operation.finish());
-                            }
-                            Err(e) => {
-                                log::fail(&e);
-                                stats.failed.fetch_add(1, Relaxed);
+                    _ = tick.tick(), if state.online && pending.len() < max_inflight
+                        && (limit == 0 || stats.reserved.load(Relaxed) < limit) => {
+                        if stats.started.load(Relaxed) && stats.reserve(limit) {
+                            match client.publish(&topic, body.clone(), &opts) {
+                                Ok(operation) => pending.push(operation.finish()),
+                                Err(e) => stats.settle(Err(PublishFailure::Failed(e)), limit),
                             }
                         }
                     }
@@ -318,25 +384,30 @@ pub async fn publish(c: BenchPubCmd) -> i32 {
         }
     })
     .await;
-    all_connected(&stats, count, start).await;
+    if !all_connected(&stats, count, start).await {
+        return 1;
+    }
     let ready_at = Instant::now();
     stats.started.store(true, Relaxed);
-    let stats2 = stats.clone();
-    let summary = move || {
-        let (t, f) = (stats2.total.load(Relaxed), stats2.failed.load(Relaxed));
-        format!(
-            "Published total: {t}{}",
-            if f > 0 { format!(", failed: {f}") } else { String::new() }
-        )
-    };
     let mut tick = interval(Duration::from_secs(1));
     tick.tick().await;
     let mut last = 0u64;
     loop {
         tokio::select! {
+            biased;
+            _ = stats.finished.notified() => {
+                println!("{}", stats.summary());
+                if stats.total.load(Relaxed) != limit { return 1; }
+                log::success(&format!("All {limit} messages have been sent, reaching the limit of {limit}."));
+                return 0;
+            }
+            _ = stats.stopped.notified() => {
+                println!("{}", stats.summary());
+                return 1;
+            }
             _ = tokio::signal::ctrl_c() => {
                 if log::tty() { println!(); }
-                println!("{}, elapsed: {:.2}s", summary(), ready_at.elapsed().as_secs_f64());
+                println!("{}, elapsed: {:.2}s", stats.summary(), ready_at.elapsed().as_secs_f64());
                 return 130;
             }
             _ = tick.tick() => {
@@ -344,18 +415,6 @@ pub async fn publish(c: BenchPubCmd) -> i32 {
                 let line = format!("Published total: {total}, message rate: {}/s", total - last);
                 last = total;
                 if c.verbose { println!("{line}") } else { log::interactive(&line) }
-                let (failed, sent) = (stats.failed.load(Relaxed), total + stats.failed.load(Relaxed));
-                if limit > 0 && sent >= limit {
-                    stats.done.store(true, Relaxed);
-                    sleep(Duration::from_secs(1)).await;
-                    if log::tty() { println!(); }
-                    if failed > 0 {
-                        log::fail(&format!("{failed} of {sent} messages failed to publish."));
-                        return 1;
-                    }
-                    log::success(&format!("All {total} messages have been sent, reaching the limit of {limit}."));
-                    return 0;
-                }
             }
         }
     }
@@ -403,7 +462,8 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
                         state.connected(&stats, count, &id);
                         if let Err(e) = client.subscribe(&subs, props.clone()).await {
                             log::fail(&e);
-                            std::process::exit(1);
+                            stats.stop();
+                            return;
                         }
                     }
                     Ok(Event::SubAck(codes)) => {
@@ -439,6 +499,7 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
                             stats.granted.fetch_sub(accepted, Relaxed);
                         }
                         if !state.reconnect(&common, &stats, count, &id, e) {
+                            stats.exhausted(count);
                             return;
                         }
                     }
@@ -447,8 +508,13 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
         }
     })
     .await;
-    all_connected(&stats, count, start).await;
+    if !all_connected(&stats, count, start).await {
+        return 1;
+    }
     while stats.subscribed.load(Relaxed) < count as u64 {
+        if stats.aborted.load(Relaxed) {
+            return 1;
+        }
         sleep(Duration::from_millis(5)).await;
     }
     let granted = stats.granted.load(Relaxed);
@@ -458,7 +524,9 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
     if granted == filter_count {
         log::success("All connections subscribed");
     } else {
-        log::warn(&format!("Subscribed {granted} of {filter_count} subscriptions"));
+        log::warn(&format!(
+            "Subscribed {granted} of {filter_count} subscriptions"
+        ));
     }
     stats.started.store(true, Relaxed);
     let ready_at = Instant::now();
@@ -467,6 +535,7 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
     let mut last = 0u64;
     loop {
         tokio::select! {
+            _ = stats.stopped.notified() => return 1,
             _ = tokio::signal::ctrl_c() => {
                 if log::tty() { println!(); }
                 println!("Received total: {}, elapsed: {:.2}s", stats.total.load(Relaxed), ready_at.elapsed().as_secs_f64());
