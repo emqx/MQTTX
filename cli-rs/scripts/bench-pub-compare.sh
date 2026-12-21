@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 PORT=${1:-1883}
 ulimit -n 65536
 export HOME=$(mktemp -d)
-NODE=${NODE:-node}; NJ=$PWD/scripts/node-mqttx.js; M=$PWD/target/release/mqttx
+NODE=${NODE:-node}; NJ=$PWD/../cli/bin/index.js; M=$PWD/target/release/mqttx
 mkdir -p results
 runp(){ ed=$1; q=$2; L=$3; shift 3
   /usr/bin/time -l timeout -s INT 90 "$@" bench pub -h 127.0.0.1 -p "$PORT" -c 200 -i 1 -im 1 -q $q -L $L -t 'bp/%i' -v > results/bp-$ed-$q.out 2> results/bp-$ed-$q.time
