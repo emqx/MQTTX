@@ -70,6 +70,9 @@ fn numeric(option: &Value, value: &str) -> Result<String, String> {
             ));
         }
     }
+    if long == "--message-interval" {
+        return Ok(n.to_string());
+    }
     if long == "--maximum-reconnect-times" {
         return Ok(n.to_string());
     }

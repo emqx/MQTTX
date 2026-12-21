@@ -84,6 +84,36 @@ impl Stats {
     }
 }
 
+fn publish_interval(ms: f64) -> Result<Duration, String> {
+    // Keep the existing minimum delay for an explicit zero. Positive fractions
+    // are real durations, even on platforms where timer wakeups are coarser.
+    if ms == 0.0 {
+        return Ok(Duration::from_millis(1));
+    }
+    Duration::try_from_secs_f64(ms / 1000.0)
+        .ok()
+        .filter(|d| !d.is_zero() && Instant::now().checked_add(*d).is_some())
+        .ok_or_else(|| "Invalid message interval in milliseconds".to_owned())
+}
+
+struct Rate {
+    time: Instant,
+    total: u64,
+}
+
+impl Rate {
+    fn sample(&mut self, now: Instant, total: u64) -> u64 {
+        let elapsed = now.duration_since(self.time);
+        if elapsed.is_zero() {
+            return 0;
+        }
+        let delta = total - self.total;
+        self.time = now;
+        self.total = total;
+        (delta as f64 / elapsed.as_secs_f64()).round() as u64
+    }
+}
+
 /// getBenchClientId: replace %i, or append _index when there are several clients.
 fn bench_client_id(base: &str, i: u32, count: u32) -> String {
     if base.contains("%i") {
@@ -304,6 +334,10 @@ pub async fn conn(c: BenchConnCmd) -> i32 {
 }
 
 pub async fn publish(c: BenchPubCmd) -> i32 {
+    let period = match publish_interval(c.message_interval) {
+        Ok(period) => period,
+        Err(e) => return exit_err(&e),
+    };
     let session = Session {
         keepalive: c.keepalive,
         connect_user_properties: c.conn_user_properties.clone(),
@@ -339,10 +373,9 @@ pub async fn publish(c: BenchPubCmd) -> i32 {
     let start = spawn_all(&p, &stats, |i, id, client, mut el| {
         let (stats, common, opts, body) = (stats.clone(), common.clone(), opts.clone(), body.clone());
         let topic = topic_for(&c.topic, i, &id, username.as_deref());
-        let message_interval = c.message_interval.max(1);
         async move {
             let mut state = ConnectionState::default();
-            let mut tick = interval(Duration::from_millis(message_interval));
+            let mut tick = interval(period);
             tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
             let mut pending = FuturesUnordered::new();
             loop {
@@ -353,6 +386,7 @@ pub async fn publish(c: BenchPubCmd) -> i32 {
                         Ok(Event::ConnAck { .. }) => {
                             state.connected(&stats, count, &id);
                             state.retries = 0;
+                            tick.reset_immediately();
                         }
                         Ok(Event::Disconnect { code, reason }) => log::warn(&format!(
                             "Client ID: {id}, The Broker has actively disconnected, Reason: {reason} (Code: {code})"
@@ -391,7 +425,10 @@ pub async fn publish(c: BenchPubCmd) -> i32 {
     stats.started.store(true, Relaxed);
     let mut tick = interval(Duration::from_secs(1));
     tick.tick().await;
-    let mut last = 0u64;
+    let mut rate = Rate {
+        time: ready_at,
+        total: 0,
+    };
     loop {
         tokio::select! {
             biased;
@@ -412,8 +449,7 @@ pub async fn publish(c: BenchPubCmd) -> i32 {
             }
             _ = tick.tick() => {
                 let total = stats.total.load(Relaxed);
-                let line = format!("Published total: {total}, message rate: {}/s", total - last);
-                last = total;
+                let line = format!("Published total: {total}, message rate: {}/s", rate.sample(Instant::now(), total));
                 if c.verbose { println!("{line}") } else { log::interactive(&line) }
             }
         }
@@ -532,7 +568,10 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
     let ready_at = Instant::now();
     let mut tick = interval(Duration::from_secs(1));
     tick.tick().await;
-    let mut last = 0u64;
+    let mut rate = Rate {
+        time: ready_at,
+        total: 0,
+    };
     loop {
         tokio::select! {
             _ = stats.stopped.notified() => return 1,
@@ -543,10 +582,34 @@ pub async fn subscribe(c: BenchSubCmd) -> i32 {
             }
             _ = tick.tick() => {
                 let total = stats.total.load(Relaxed);
-                let line = format!("Received total: {total}, rate: {}/s", total - last);
-                last = total;
+                let line = format!("Received total: {total}, rate: {}/s", rate.sample(Instant::now(), total));
                 if c.verbose { println!("{line}") } else { log::interactive(&line) }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn supports_fractional_milliseconds() {
+        assert_eq!(publish_interval(0.1).unwrap(), Duration::from_micros(100));
+        assert_eq!(publish_interval(1.25).unwrap(), Duration::from_micros(1250));
+        for bad in [-1.0, f64::INFINITY, f64::NAN, 1e-9] {
+            assert!(publish_interval(bad).is_err());
+        }
+    }
+
+    #[test]
+    fn samples_use_actual_elapsed_time() {
+        let start = Instant::now();
+        let mut rate = Rate {
+            time: start,
+            total: 0,
+        };
+        assert_eq!(rate.sample(start + Duration::from_millis(1500), 120), 80);
+        assert_eq!(rate.sample(start + Duration::from_millis(1750), 150), 120);
     }
 }
