@@ -6,6 +6,7 @@ import VueRouter from 'vue-router'
 import { Container } from 'typedi'
 import ElementUI from 'element-ui'
 import ConnectionsDetail from '@/views/connections/ConnectionsDetail.vue'
+import { MAX_MESSAGES_COUNT } from '@/utils/constant'
 
 const methods = (ConnectionsDetail as any).options.methods
 const record = { id: 'A', name: 'A', mqttVersion: '5.0', subscriptions: [{ topic: 'a/#' }], messages: [] }
@@ -138,7 +139,7 @@ describe('Desktop topic filter transitions', () => {
       curConnectionId: 'A',
       activeTopic: 'a/#',
       msgType: 'all',
-      searchParams: {},
+      searchParams: { topic: '', payload: '' },
       messageQueryVersion: 0,
       recordMsgs: { list: [{ id: 'old', topic: 'b/old' }] },
       moreMsgBefore: true,
@@ -149,6 +150,7 @@ describe('Desktop topic filter transitions', () => {
     }
     try {
       const firstPage = vm.getMessages()
+      vm.batchUpdateMsgs(Array.from({ length: MAX_MESSAGES_COUNT }, (_, i) => ({ id: `live-${i}`, topic: 'a/new' })))
       const before = vm.loadMoreMessages('before')
       const after = vm.loadMoreMessages('after')
       resolveFirstPage({ list: [{ id: 'new', topic: 'a/new' }], total: 1 })

@@ -1678,11 +1678,14 @@ export default class ConnectionsDetail extends Vue {
       }
       return (this.searchParams.topic === '' && this.searchParams.payload === '') || this.searchMessage(msg)
     })
-    // Keep the window in database order (createAt, then id) so the pagination cursors taken from its
-    // first and last messages stay valid when messages sharing a timestamp arrive in any id order.
-    // Order before trimming: the last arrivals of an oversized batch are not its database-order tail.
+    // Count matches before either trim. A first-page reload pauses both directions until it finishes.
+    const paginationPaused = !this.moreMsgBefore && !this.moreMsgAfter
+    if (!paginationPaused && this.recordMsgs.list.length + matching.length > MAX_MESSAGES_COUNT) {
+      this.moreMsgBefore = true
+    }
+
+    // Keep the database-order tail (createAt, then id) even when a single batch overflows the window.
     const appended = matching
-      .slice()
       .sort(compareMessageOrder)
       .slice(-MAX_MESSAGES_COUNT)
       .map((msg) => Object.freeze({ ...msg }))
