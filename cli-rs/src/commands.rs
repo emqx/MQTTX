@@ -464,7 +464,6 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
                 response_information,
                 session_present,
             }) => {
-                retry.times = 0;
                 if !session_present {
                     pending_qos2.clear();
                 }
@@ -505,6 +504,9 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
                     }
                 } else if !any_granted {
                     return 1;
+                } else {
+                    // A CONNACK alone cannot make the subscription usable.
+                    retry.times = 0;
                 }
             }
             Ok(Event::Publish(m)) => {
