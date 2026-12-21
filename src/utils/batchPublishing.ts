@@ -10,9 +10,8 @@ export interface BatchPacket {
 }
 
 export interface BatchLimits {
-  maxItems?: number
-  maxBytes?: number
-  maxItemBytes?: number
+  maxItems: number
+  maxBytes: number
 }
 
 export const DEFAULT_BATCH_LIMITS = { maxItems: DEFAULT_BATCH_MAX_ITEMS, maxBytes: DEFAULT_BATCH_MAX_BYTES }
@@ -136,12 +135,7 @@ export const calculateBatchPayloadSize = (
   bytes = items.reduce((total, item) => total + batchItemSize(item.length), 0),
 ): number => {
   parseBatchCount(String(items.length))
-  const { maxItemBytes } = limits
-  if (
-    items.length > (limits.maxItems ?? 65535) ||
-    bytes > Math.min(limits.maxBytes ?? Infinity, 268435455) ||
-    (maxItemBytes !== undefined && items.some((item) => item.length > maxItemBytes))
-  ) {
+  if (items.length > limits.maxItems || bytes > Math.min(limits.maxBytes, 268435455)) {
     return reject('BATCH_LIMIT_EXCEEDED')
   }
   return bytes
@@ -165,7 +159,7 @@ export const encodeBatchPayload = (items: readonly Buffer[], limits: BatchLimits
 }
 
 const decodeBatchPayload = (payload: Buffer, count: number, limits: BatchLimits, retainedItems: number): Buffer[] => {
-  if (count > (limits.maxItems ?? 65535) || payload.length > (limits.maxBytes ?? 268435455)) {
+  if (count > limits.maxItems || payload.length > limits.maxBytes) {
     return reject('BATCH_LIMIT_EXCEEDED')
   }
   if (count > payload.length) return reject('BATCH_COUNT_MISMATCH')
@@ -185,7 +179,6 @@ const decodeBatchPayload = (payload: Buffer, count: number, limits: BatchLimits,
       }
     }
     if (length > payload.length - offset) return reject('TRUNCATED_ITEM')
-    if (limits.maxItemBytes !== undefined && length > limits.maxItemBytes) return reject('BATCH_LIMIT_EXCEEDED')
     if (index < retainedItems) items.push(payload.subarray(offset, offset + length))
     offset += length
   }

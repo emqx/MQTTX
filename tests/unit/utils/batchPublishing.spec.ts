@@ -193,7 +193,7 @@ describe('batch topics and validation order', () => {
     packet.properties!.payloadFormatIndicator = false
     expect(decodeBatch(packet, 5)?.error).to.equal('INVALID_BATCH_COUNT')
     packet.properties!.userProperties!['batch-size'] = '1'
-    expect(decodeBatch(packet, 5, { maxBytes: 0 })?.error).to.equal('BATCH_LIMIT_EXCEEDED')
+    expect(decodeBatch(packet, 5, { ...large, maxBytes: 0 })?.error).to.equal('BATCH_LIMIT_EXCEEDED')
   })
   it('requires both exact markers, counts duplicate formats and ignores ordinary data', () => {
     expect(decodeBatch({ ...property('1', '00'), properties: undefined }, 5)).to.equal(undefined)
@@ -208,7 +208,6 @@ describe('batch topics and validation order', () => {
     const decoded = decodeBatch(property('3', payload), 5)!
     expect(decoded.items).to.deep.equal([Buffer.from(' A '), Buffer.alloc(0), Buffer.from([0xff])])
     expect(decoded.items![0].buffer).to.equal(payload.buffer)
-    expect(decodeBatch(property('3', payload), 5, { maxItemBytes: 2 })?.error).to.equal('BATCH_LIMIT_EXCEEDED')
     expect(() => encodeBatchPayload([Buffer.alloc(65534)])).to.throw('BATCH_LIMIT_EXCEEDED')
     expect(() => encodeBatchPayload([], large)).to.throw('INVALID_BATCH_COUNT')
     for (let size = 0; size < 256; size++) {

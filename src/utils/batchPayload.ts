@@ -172,18 +172,10 @@ export const formatBatchPublishError = (
     })
   }
   if (input.error === 'BATCH_LIMIT_EXCEEDED') {
-    if (input.count > (limits.maxItems ?? 65535)) {
-      return translate('connections.batchItemsLimit', { count: input.count, max: limits.maxItems ?? 65535 })
+    if (input.count > limits.maxItems) {
+      return translate('connections.batchItemsLimit', { count: input.count, max: limits.maxItems })
     }
-    if (input.bytes > (limits.maxBytes ?? 268435455)) {
-      return translate('connections.batchBytesLimit', { bytes: input.bytes, max: limits.maxBytes ?? 268435455 })
-    }
-    const max = limits.maxItemBytes
-    if (max !== undefined && input.items) {
-      const index = input.items.findIndex((item) => item.length > max)
-      if (index !== -1)
-        return translate('connections.batchItemBytesLimit', { line: index + 1, bytes: input.items[index].length, max })
-    }
+    return translate('connections.batchBytesLimit', { bytes: input.bytes, max: limits.maxBytes })
   }
   const keys: Record<string, string> = {
     BATCH_PAYLOAD_TYPE: 'batchPayloadType',

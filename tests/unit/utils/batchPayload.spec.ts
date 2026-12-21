@@ -99,8 +99,8 @@ describe('Desktop batch input', () => {
       [{}, 5, { payloadFormatIndicator: true }, DEFAULT_BATCH_LIMITS, 'INVALID_BATCH_METADATA'],
       [{}, 5, { userProperties: { 'batch-format': 'v1' } }, DEFAULT_BATCH_LIMITS, 'INVALID_BATCH_MARKERS'],
       [{}, 5, { userProperties: { 'batch-size': ['2'] } }, DEFAULT_BATCH_LIMITS, 'INVALID_BATCH_MARKERS'],
-      [{}, 5, undefined, { maxItems: 1 }, 'BATCH_LIMIT_EXCEEDED'],
-      [{}, 5, undefined, { maxBytes: 15 }, 'BATCH_LIMIT_EXCEEDED'],
+      [{}, 5, undefined, { ...DEFAULT_BATCH_LIMITS, maxItems: 1 }, 'BATCH_LIMIT_EXCEEDED'],
+      [{}, 5, undefined, { ...DEFAULT_BATCH_LIMITS, maxBytes: 15 }, 'BATCH_LIMIT_EXCEEDED'],
     ] as any[])
       expect(prepareBatchPublish({ ...message, ...override }, 'Plaintext', version, props, limits).error).to.equal(
         error,
@@ -189,20 +189,15 @@ describe('Localized batch publish diagnostics', () => {
     i18n.locale = lang
     return String(i18n.t(key, values))
   }
-  it('reports exceeded item, payload and per-item byte limits', () => {
+  it('reports exceeded item counts and payload sizes', () => {
     const cases = [
-      [{ ...message, payload: '\n'.repeat(120) }, { maxItems: 100, maxBytes: 65536 }, '超出上限：120 条 > 100'],
-      [{ ...message, payload: 'x'.repeat(69997) }, DEFAULT_BATCH_LIMITS, '超出上限：70000 B > 65536 B'],
-      [
-        { ...message, payload: 'x'.repeat(65536) },
-        { maxItems: 100, maxBytes: 1048576, maxItemBytes: 60000 },
-        '第 1 条超出上限：65536 B > 60000 B',
-      ],
+      ['\n'.repeat(120), '超出上限：120 条 > 100'],
+      ['x'.repeat(69997), '超出上限：70000 B > 65536 B'],
     ] as const
-    for (const [input, limits, expected] of cases) {
-      const prepared = prepareBatchPublish(input, 'Plaintext', 5, undefined, limits)
+    for (const [payload, expected] of cases) {
+      const prepared = prepareBatchPublish({ ...message, payload }, 'Plaintext', 5, undefined, DEFAULT_BATCH_LIMITS)
       expect(prepared.error).to.equal('BATCH_LIMIT_EXCEEDED')
-      expect(formatBatchPublishError(prepared, limits, undefined, translate('zh'))).to.equal(expected)
+      expect(formatBatchPublishError(prepared, DEFAULT_BATCH_LIMITS, undefined, translate('zh'))).to.equal(expected)
     }
   })
   for (const lang of ['zh', 'en', 'tr', 'ja', 'hu', 'ko'] as Language[]) {
