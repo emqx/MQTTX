@@ -38,13 +38,13 @@ export default class SettingEntity {
   @Column({ type: 'boolean', default: true })
   enableAgent!: boolean
 
-  @Column({ type: 'varchar', default: 'https://api.openai.com/v1' })
+  @Column({ type: 'varchar', default: 'https://api.deepseek.com/v1' })
   openAIAPIHost!: string
 
   @Column({ type: 'varchar', default: '' })
   openAIAPIKey!: string
 
-  @Column({ type: 'varchar', default: 'gpt-4o' })
+  @Column({ type: 'varchar', default: 'deepseek-flash' })
   model!: string
 
   @Column({ type: 'simple-enum', enum: ['debug', 'info', 'warn', 'error'], default: 'info' })

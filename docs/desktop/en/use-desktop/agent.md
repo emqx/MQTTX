@@ -17,8 +17,8 @@ Common API hosts are listed below. Use the endpoint and credentials supplied by 
 
 | Provider     | API Host                                           |
 | ------------ | -------------------------------------------------- |
-| OpenAI       | `https://api.openai.com/v1`                        |
 | DeepSeek     | `https://api.deepseek.com/v1`                      |
+| OpenAI       | `https://api.openai.com/v1`                        |
 | Anthropic    | `https://api.anthropic.com/v1`                     |
 | xAI          | `https://api.x.ai/v1`                              |
 | Google       | `https://generativelanguage.googleapis.com/v1beta` |

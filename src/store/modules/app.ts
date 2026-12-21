@@ -6,6 +6,7 @@ import { getGlobal } from '@electron/remote'
 import { ipcRenderer } from 'electron'
 import { DEFAULT_MAX_PAYLOAD_DISPLAY_SIZE, normalizeMaxPayloadDisplaySize } from '@/utils/data'
 import { DEFAULT_AGENT_MAX_STEPS, normalizeAgentMaxSteps } from '@/utils/data'
+import { DEFAULT_AI_API_HOST, DEFAULT_AI_MODEL } from '@/utils/ai/defaults'
 import { DEFAULT_AGENT_REASONING, migrateLegacyThinkingModel, normalizeAgentReasoning } from '@/utils/ai/reasoning'
 import type { AgentReasoning } from '@/utils/ai/reasoning'
 import { ENABLE_HARDWARE_ACCELERATION_SETTING_KEY, getEnableHardwareAccelerationSetting } from '@/utils/settings'
@@ -86,9 +87,9 @@ const app = {
     currentScript: null,
     currentConnectionId: null,
     enableAgent: initialSettings.enableAgent,
-    openAIAPIHost: initialSettings.openAIAPIHost || 'https://api.openai.com/v1',
+    openAIAPIHost: initialSettings.openAIAPIHost || DEFAULT_AI_API_HOST,
     openAIAPIKey: initialSettings.openAIAPIKey || '',
-    model: initialSettings.model || 'gpt-4o',
+    model: initialSettings.model || DEFAULT_AI_MODEL,
     logLevel: initialSettings.logLevel || 'info',
     showConnectionList: getShowConnectionList(),
     connectDatabaseFailMessage: initialSettings.connectDatabaseFailMessage || '',

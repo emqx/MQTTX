@@ -133,8 +133,8 @@ const makeDeps = (spies: Spies, overrides: Record<string, any> = {}): any => {
         agentReasoning: 'medium',
         enableHardwareAcceleration: true,
         openAIAPIKey: 'secret',
-        openAIAPIHost: 'https://api.openai.com/v1',
-        model: 'gpt-4o',
+        openAIAPIHost: 'https://api.deepseek.com/v1',
+        model: 'deepseek-flash',
         enableAgent: true,
       },
       dispatch: async (type: string, payload: any) => {
@@ -660,7 +660,7 @@ describe('agent tools — settings', () => {
       agentPermissionMode: 'ask',
       agentMaxSteps: 50,
       agentReasoning: 'medium',
-      model: 'gpt-4o',
+      model: 'deepseek-flash',
       enableHardwareAcceleration: true,
     })
     expect(result).to.not.have.property('openAIAPIKey')

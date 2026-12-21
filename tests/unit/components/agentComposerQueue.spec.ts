@@ -8,7 +8,7 @@ const mountComposer = (queued: OutgoingMessage) => {
   const wrapper = shallowMount(AgentComposer, {
     localVue: createLocalVue(),
     sync: false,
-    propsData: { model: 'gpt-4o', queuedMessages: [queued] },
+    propsData: { model: 'deepseek-flash', queuedMessages: [queued] },
     mocks: {
       $t: (key: string) => key,
       $message: { warning: (message: string) => warnings.push(message) },
