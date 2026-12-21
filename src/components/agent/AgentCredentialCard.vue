@@ -42,28 +42,26 @@
         <div v-else-if="!form.rejectUnauthorized" role="alert">{{ $t('agent.credentials.unverified') }}</div>
 
         <div v-if="section === 'certificates'" key="certificates" class="credential-files">
-          <div v-for="{ field, base, name, ext } in fileRows" :key="field" class="credential-file">
-            <label :for="'agent-' + field">{{ $t('agent.credentials.' + field) }}</label>
+          <div v-for="file in fileRows" :key="file.field" class="credential-file">
+            <label :for="file.id">{{ file.label }}</label>
             <div class="file-control">
               <button
-                :id="'agent-' + field"
+                :id="file.id"
                 type="button"
                 class="pick-file"
-                :title="base || undefined"
-                :aria-describedby="'agent-' + field + '-filename'"
-                @click="chooseFile(field)"
+                :title="file.base || undefined"
+                :aria-describedby="file.id + '-filename'"
+                @click="chooseFile(file.field)"
               >
                 <i class="el-icon-folder-opened" aria-hidden="true"></i>
-                <span :id="'agent-' + field + '-filename'" class="filename">
-                  <span v-text="base ? name : $t('agent.credentials.chooseFile')" />{{ ext }}
-                </span>
+                <span :id="file.id + '-filename'" class="filename"> <span v-text="file.name" />{{ file.ext }} </span>
               </button>
               <button
-                v-if="form[field]"
+                v-if="form[file.field]"
                 type="button"
                 class="remove-file"
-                :aria-label="$t('agent.credentials.removeFile', { field: $t('agent.credentials.' + field) })"
-                @click="removeFile(field)"
+                :aria-label="$t('agent.credentials.removeFile', { field: file.label })"
+                @click="removeFile(file.field)"
               >
                 <i class="el-icon-close" aria-hidden="true"></i>
               </button>
@@ -197,7 +195,14 @@ export default class AgentCredentialCard extends Vue {
   get fileRows() {
     return FILE_FIELDS.map((field) => {
       const { base, name, ext } = path.parse(this.form[field] || '')
-      return { field, base, name, ext }
+      return {
+        field,
+        id: 'agent-' + field,
+        label: this.$t('agent.credentials.' + field),
+        base,
+        name: base ? name : this.$t('agent.credentials.chooseFile'),
+        ext,
+      }
     })
   }
 
@@ -286,17 +291,15 @@ export default class AgentCredentialCard extends Vue {
     overflow-wrap: anywhere;
     font-size: 13px;
   }
-  .credential-header,
-  .approval-head {
+  .credential-header {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--agent-space-2);
-  }
-  .credential-header {
     align-items: center;
     justify-content: space-between;
+    gap: var(--agent-space-2);
   }
   .approval-head {
+    flex-wrap: wrap;
     row-gap: 2px;
     .text {
       flex: none;
