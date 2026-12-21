@@ -5,6 +5,7 @@ use crate::commands::{exit_err, publish_options, resolve, subscribe_properties, 
 use crate::connection_error::PollError;
 use crate::{log, payload};
 use bytes::Bytes;
+use futures_util::{stream::FuturesUnordered, StreamExt};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -81,7 +82,7 @@ where
             client_id: id.clone(),
             ..clone_conn(&p.conn)
         };
-        match client::create(&p.common, &p.session, &conn) {
+        match client::create(&p.common, &p.session, &conn).await {
             Ok((c, el)) => {
                 log::interactive(&format!(
                     "…  [{}/{}] - Connecting...",
@@ -144,9 +145,7 @@ impl ConnectionState {
 
     async fn reconnect(&mut self, common: &Common, stats: &Stats, count: u32, id: &str, error: PollError) -> bool {
         let prefix = || format!("[{}/{count}] - Client ID: {id}", stats.connected.load(Relaxed));
-        for _ in 0..error.reports() {
-            log::fail(&format!("{}, {error}", prefix()));
-        }
+        log::fail(&format!("{}, {error}", prefix()));
         if self.online {
             stats.connected.fetch_sub(1, Relaxed);
             self.online = false;
@@ -167,7 +166,6 @@ impl ConnectionState {
             return false;
         }
         self.retries += 1;
-        sleep(Duration::from_millis(common.reconnect_period)).await;
         log::wait(&format!("{}, Reconnecting...", prefix()));
         true
     }
@@ -262,74 +260,51 @@ pub async fn publish(c: BenchPubCmd) -> i32 {
         let topic = topic_for(&c.topic, i, &id, username.as_deref());
         let message_interval = c.message_interval.max(1);
         async move {
-            let client = Arc::new(client);
-            let mine = Arc::new(AtomicU64::new(0));
-            let ready = Arc::new(AtomicBool::new(false));
-            // Publisher: one message per --message-interval while connected.
-            {
-                let (client, stats, mine, ready, opts) =
-                    (client.clone(), stats.clone(), mine.clone(), ready.clone(), opts.clone());
-                tokio::spawn(async move {
-                    let mut tick = interval(Duration::from_millis(message_interval));
-                    tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
-                    loop {
-                        tick.tick().await;
-                        if stats.done.load(Relaxed) || !stats.started.load(Relaxed) || !ready.load(Relaxed) {
-                            continue;
+            let mut state = ConnectionState::default();
+            let mut tick = interval(Duration::from_millis(message_interval));
+            tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+            let mut pending = FuturesUnordered::new();
+            loop {
+                tokio::select! {
+                    Some(result) = pending.next(), if !pending.is_empty() => {
+                        stats.inflight.fetch_sub(1, Relaxed);
+                        match result {
+                            Ok(()) => { stats.total.fetch_add(1, Relaxed); }
+                            Err(reason) => {
+                                log::fail(&format!("Error: {reason}"));
+                                stats.failed.fetch_add(1, Relaxed);
+                            }
                         }
-                        if mine.load(Relaxed) >= max_inflight {
+                    }
+                    event = el.poll() => match event {
+                        Ok(Event::ConnAck { .. }) => state.connected(&stats, count, &id),
+                        Ok(Event::Disconnect { code, reason }) => log::warn(&format!(
+                            "Client ID: {id}, The Broker has actively disconnected, Reason: {reason} (Code: {code})"
+                        )),
+                        Ok(_) => {}
+                        Err(e) => {
+                            if !state.reconnect(&common, &stats, count, &id, e).await {
+                                return;
+                            }
+                        }
+                    },
+                    _ = tick.tick(), if state.online && pending.len() < max_inflight as usize => {
+                        if stats.done.load(Relaxed) || !stats.started.load(Relaxed) {
                             continue;
                         }
                         if limit > 0 && stats.reserved.fetch_add(1, Relaxed) >= limit {
                             stats.reserved.fetch_sub(1, Relaxed);
                             continue;
                         }
-                        mine.fetch_add(1, Relaxed);
-                        stats.inflight.fetch_add(1, Relaxed);
-                        if client.publish(&topic, body.clone(), &opts).await.is_err() {
-                            mine.fetch_sub(1, Relaxed);
-                            stats.inflight.fetch_sub(1, Relaxed);
-                            stats.failed.fetch_add(1, Relaxed);
-                        }
-                    }
-                });
-            }
-            let qos = opts.qos;
-            let mut state = ConnectionState::default();
-            loop {
-                match el.poll().await {
-                    Ok(Event::ConnAck { .. }) => {
-                        ready.store(true, Relaxed);
-                        state.connected(&stats, count, &id)
-                    }
-                    Ok(Event::SentQos0) if qos == 0 => {
-                        mine.fetch_sub(1, Relaxed);
-                        stats.inflight.fetch_sub(1, Relaxed);
-                        stats.total.fetch_add(1, Relaxed);
-                    }
-                    Ok(Event::Acked { reason }) => {
-                        mine.fetch_sub(1, Relaxed);
-                        stats.inflight.fetch_sub(1, Relaxed);
-                        match reason {
-                            None => stats.total.fetch_add(1, Relaxed),
-                            Some(reason) => {
-                                log::fail(&format!("Error: {reason}"));
-                                stats.failed.fetch_add(1, Relaxed)
+                        match client.publish(&topic, body.clone(), &opts) {
+                            Ok(operation) => {
+                                stats.inflight.fetch_add(1, Relaxed);
+                                pending.push(operation.finish());
                             }
-                        };
-                    }
-                    Ok(Event::Disconnect { code, reason }) => log::warn(&format!(
-                        "Client ID: {id}, The Broker has actively disconnected, Reason: {reason} (Code: {code})"
-                    )),
-                    Ok(_) => {}
-                    Err(e) => {
-                        ready.store(false, Relaxed);
-                        // Unacknowledged messages of this connection are lost with it (clean start).
-                        let lost = mine.swap(0, Relaxed);
-                        stats.inflight.fetch_sub(lost, Relaxed);
-                        stats.failed.fetch_add(lost, Relaxed);
-                        if !state.reconnect(&common, &stats, count, &id, e).await {
-                            return;
+                            Err(e) => {
+                                log::fail(&e);
+                                stats.failed.fetch_add(1, Relaxed);
+                            }
                         }
                     }
                 }

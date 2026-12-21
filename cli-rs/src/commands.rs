@@ -49,38 +49,20 @@ impl Retry {
         }
     }
 
-    // The basic commands end the client on 'error'. Only a close without an
-    // error (including the MQTT.js CONNACK timer) goes through the reconnect timer.
-    async fn again(&mut self, err: &PollError, publishing: bool, quiet: bool) -> bool {
+    // The SDK runs the reconnect timer. Only decide whether the command can continue.
+    fn again(&mut self, err: &PollError, quiet: bool) -> bool {
         if !quiet {
-            for _ in 0..err.reports() {
+            log::fail(&err.to_string());
+        }
+        if !err.should_retry() || self.period == 0 || self.times as f64 + 1.0 > self.max {
+            if quiet {
                 log::fail(&err.to_string());
-            }
-            if !publishing {
-                log::fail("Connection closed");
-            }
-        }
-        if !matches!(err, PollError::Closed) || self.period == 0 {
-            return false;
-        }
-        tokio::time::sleep(Duration::from_millis(self.period)).await;
-        if self.times as f64 + 1.0 > self.max {
-            if !quiet {
-                log::fail("Exceed the maximum reconnect times limit, stop retry");
-                if !publishing {
-                    log::fail("Connection closed");
-                }
             }
             return false;
         }
         self.times += 1;
         if !quiet {
-            let limit = if self.max == f64::INFINITY {
-                "Infinity".into()
-            } else {
-                self.max.to_string()
-            };
-            log::wait(&format!("Reconnecting...[{}/{limit}]", self.times));
+            log::wait(&format!("Reconnecting... [{}/{}]", self.times, self.max));
         }
         true
     }
@@ -168,13 +150,13 @@ pub async fn conn(mut c: ConnCmd) -> i32 {
         req_response_info: c.req_response_info,
         inflight: 32,
     };
-    let (_client, mut el) = match client::create(&c.common, &session, &conn) {
+    let (_client, mut el) = match client::create(&c.common, &session, &conn).await {
         Ok(v) => v,
         Err(e) => return exit_err(&e),
     };
     let mut retry = Retry::new(&c.common);
     log::wait("Connecting...");
-    let mut hint = None;
+    let mut _hint = None;
     loop {
         match el.poll().await {
             Ok(Event::ConnAck {
@@ -183,18 +165,15 @@ pub async fn conn(mut c: ConnCmd) -> i32 {
                 retry.times = 0;
                 log::success("Connected");
                 response_info(c.req_response_info, response_information);
-                hint = Some(exit_hint());
+                _hint = Some(exit_hint());
             }
             Ok(Event::Disconnect { code, reason }) => log::warn(&format!(
                 "The Broker has actively disconnected, Reason: {reason} (Code: {code})"
             )),
             Ok(_) => {}
             Err(e) => {
-                if !retry.again(&e, false, false).await {
-                    if let Some(hint) = hint {
-                        let _ = hint.await;
-                    }
-                    return 0;
+                if !retry.again(&e, false) {
+                    return 1;
                 }
             }
         }
@@ -237,14 +216,14 @@ async fn send_message(
     body: Vec<u8>,
     opts: &PublishOptions,
 ) -> Result<(), String> {
-    client.publish(topic, Bytes::from(body), opts).await?;
+    let publication = client.publish(topic, Bytes::from(body), opts)?;
+    let finish = publication.finish();
+    tokio::pin!(finish);
     loop {
-        match el.poll().await {
-            Ok(Event::SentQos0) if opts.qos == 0 => return Ok(()),
-            Ok(Event::Acked { reason: Some(r) }) => return Err(format!("Error: {r}")),
-            Ok(Event::Acked { reason: None }) if opts.qos > 0 => return Ok(()),
-            Ok(_) => {}
-            Err(err) => return Err(err.to_string()),
+        tokio::select! {
+            biased;
+            result = &mut finish => return result,
+            event = el.poll() => if let Err(e) = event { return Err(e.to_string()); },
         }
     }
 }
@@ -274,7 +253,7 @@ pub async fn publish(mut c: PubCmd) -> i32 {
         req_response_info: c.req_response_info,
         inflight: 32,
     };
-    let (client, mut el) = match client::create(&c.common, &session, &conn) {
+    let (client, mut el) = match client::create(&c.common, &session, &conn).await {
         Ok(v) => v,
         Err(e) => return exit_err(&e),
     };
@@ -297,7 +276,7 @@ pub async fn publish(mut c: PubCmd) -> i32 {
             }
             Ok(_) => {}
             Err(e) => {
-                if !retry.again(&e, true, false).await {
+                if !retry.again(&e, false) {
                     return 1;
                 }
             }
@@ -357,11 +336,6 @@ pub async fn publish(mut c: PubCmd) -> i32 {
         }
     }
     client.disconnect().await;
-    while let Ok(ev) = el.poll().await {
-        if matches!(ev, Event::Closed) {
-            break;
-        }
-    }
     0
 }
 
@@ -449,7 +423,6 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
         Err(e) => return exit_err(&e),
     };
     let clean = c.output_mode == "clean";
-    let mut aliases = HashMap::new();
     let mut pending_qos2 = HashMap::new();
     let mut next_topic = 0;
     let mut any_granted = false;
@@ -464,7 +437,7 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
         req_response_info: c.req_response_info,
         inflight: 32,
     };
-    let (client, mut el) = match client::create(&c.common, &session, &conn) {
+    let (client, mut el) = match client::create(&c.common, &session, &conn).await {
         Ok(v) => v,
         Err(e) => return exit_err(&e),
     };
@@ -485,7 +458,6 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
                 session_present,
             }) => {
                 retry.times = 0;
-                aliases.clear();
                 if !session_present {
                     pending_qos2.clear();
                 }
@@ -529,27 +501,14 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
                 }
             }
             Ok(Event::Publish(m)) => {
-                let mut topic = m.topic_name.as_str();
-                let alias = m.properties.iter().find_map(|p| match p {
-                    Property::TopicAlias(id) => Some(*id),
-                    _ => None,
-                });
-                if let Some(alias) = alias {
-                    if !topic.is_empty() {
-                        aliases.insert(alias, topic.to_owned());
-                    } else {
-                        topic = aliases.get(&alias).map(String::as_str).unwrap_or(topic);
-                    }
-                }
                 if m.qos == 2 {
                     pending_qos2.insert(m.packet_id.expect("QoS 2 packet id"), m);
                 } else {
-                    print_message(&m, topic, c.format.as_deref(), clean, c.verbose, conn.v5);
+                    print_message(&m, &m.topic_name, c.format.as_deref(), clean, c.verbose, conn.v5);
                 }
             }
             Ok(Event::PubRel(id)) => {
                 if let Some(m) = pending_qos2.remove(&id) {
-                    // mqtt.js delivers the original stored packet (including its wire topic).
                     print_message(&m, &m.topic_name, c.format.as_deref(), clean, c.verbose, conn.v5);
                 }
             }
@@ -560,10 +519,9 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
                     ))
                 }
             }
-            Ok(_) => {}
             Err(e) => {
-                if !retry.again(&e, false, clean).await {
-                    return 0;
+                if !retry.again(&e, clean) {
+                    return 1;
                 }
             }
         }
