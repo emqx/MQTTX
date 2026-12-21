@@ -299,7 +299,10 @@ export class Commander {
         '--split [CHARACTER]',
         'split the input message in a single file by a specified character, default is "\\n"',
       )
-      .option('-b, --batch', 'send messages in batches (MQTT 5.0 or 3.1.1)')
+      .option(
+        '-b, --batch',
+        'send v1 batches with VBI lengths (MQTT 5.0 or 3.1.1). Retained items must fit in one batch',
+      )
       .option(
         '--batch-max-items <NUMBER>',
         `maximum items per batch (1-${MAX_BATCH_ITEMS})`,
@@ -456,7 +459,7 @@ export class Commander {
           .conflicts('fileWrite'),
       )
       .option('--delimiter [CHARACTER]', 'append a delimiter to the end of each message, default is "\\n"')
-      .option('-b, --batch', 'decode batch messages')
+      .option('-b, --batch', 'decode v1 batches with VBI lengths')
       .option(
         '--batch-max-items <NUMBER>',
         `maximum items per batch (1-${MAX_BATCH_ITEMS})`,
@@ -706,7 +709,7 @@ export class Commander {
         '--split [CHARACTER]',
         'split the input message in a single file by a specified character, default is "\\n"',
       )
-      .option('-b, --batch', `send batches of ${DEFAULT_BATCH_ITEMS} items by default`)
+      .option('-b, --batch', `send v1 batches of ${DEFAULT_BATCH_ITEMS} items by default (VBI lengths)`)
       .option(
         '-bi, --batch-items <NUMBER>',
         `items per batch (1-${MAX_BATCH_ITEMS}, requires -b, -L counts packets)`,
@@ -824,7 +827,7 @@ export class Commander {
         '-lo, --load-options [PATH]',
         'load the parameters from the local configuration file, which supports json and yaml format, default path is ./mqttx-cli-options.json',
       )
-      .option('-b, --batch', 'count batch items and failed packets')
+      .option('-b, --batch', 'count v1 batch items (VBI lengths) and failed packets')
       .option(
         '-am, --authentication-method <METHOD>',
         'authentication method for MQTT 5.0 enhanced authentication (SCRAM-SHA-1, SCRAM-SHA-256, SCRAM-SHA-512)',

@@ -40,9 +40,9 @@ const parseBatchCount = (text: string): number => {
   return Number(text)
 }
 
-export const validLogicalTopic = (topic: string): boolean =>
+export const validLogicalTopic = (topic: string, carrier: BatchCarrier = 'topic'): boolean =>
   topic.length > 0 &&
-  !topic.startsWith('$') &&
+  (carrier === 'topic' ? !topic.startsWith('$') : topic !== '$batch' && !topic.startsWith('$batch/')) &&
   !/[\u0000#+]/.test(topic) &&
   Buffer.byteLength(topic) <= 65535 &&
   Buffer.from(topic).toString() === topic
@@ -118,17 +118,29 @@ const validateBatchMetadata = (packet: BatchPacket, carrier: BatchCarrier): Batc
   return { carrier, logicalTopic, count: parseBatchCount(countText) }
 }
 
+const vbiBytes = (value: number): number => {
+  if (!Number.isInteger(value) || value < 0 || value > 268435455) return reject('Packet exceeds the MQTT size limit.')
+  if (value < 128) return 1
+  if (value < 16384) return 2
+  if (value < 2097152) return 3
+  return 4
+}
+
+// Both carriers use the shortest MQTT VBI for each item's byte length.
+export const batchItemSize = (length: number): number => vbiBytes(length) + length
+
 // The status line needs the packet size without allocating the payload.
 export const calculateBatchPayloadSize = (
   items: readonly Buffer[],
   limits: BatchLimits = DEFAULT_BATCH_LIMITS,
-  bytes = items.reduce((total, item) => total + 2 + item.length, 0),
+  bytes = items.reduce((total, item) => total + batchItemSize(item.length), 0),
 ): number => {
   parseBatchCount(String(items.length))
+  const { maxItemBytes } = limits
   if (
     items.length > (limits.maxItems ?? 65535) ||
-    bytes > (limits.maxBytes ?? 268435455) ||
-    items.some((item) => item.length > Math.min(limits.maxItemBytes ?? 65535, 65535))
+    bytes > Math.min(limits.maxBytes ?? Infinity, 268435455) ||
+    (maxItemBytes !== undefined && items.some((item) => item.length > maxItemBytes))
   ) {
     return reject('BATCH_LIMIT_EXCEEDED')
   }
@@ -140,9 +152,14 @@ export const encodeBatchPayload = (items: readonly Buffer[], limits: BatchLimits
   const payload = Buffer.allocUnsafe(bytes)
   let offset = 0
   items.forEach((item) => {
-    payload.writeUInt16BE(item.length, offset)
-    item.copy(payload, offset + 2)
-    offset += 2 + item.length
+    let length = item.length
+    while (length >= 128) {
+      payload[offset++] = (length & 0x7f) | 0x80
+      length >>>= 7
+    }
+    payload[offset++] = length
+    item.copy(payload, offset)
+    offset += item.length
   })
   return payload
 }
@@ -151,17 +168,24 @@ const decodeBatchPayload = (payload: Buffer, count: number, limits: BatchLimits,
   if (count > (limits.maxItems ?? 65535) || payload.length > (limits.maxBytes ?? 268435455)) {
     return reject('BATCH_LIMIT_EXCEEDED')
   }
-  if (count > Math.floor(payload.length / 2)) return reject('BATCH_COUNT_MISMATCH')
+  if (count > payload.length) return reject('BATCH_COUNT_MISMATCH')
   const items: Buffer[] = []
   let offset = 0
   for (let index = 0; index < count; index++) {
-    const remaining = payload.length - offset
-    if (remaining === 0) return reject('BATCH_COUNT_MISMATCH')
-    if (remaining === 1) return reject('INVALID_ITEM_LENGTH')
-    const length = payload.readUInt16BE(offset)
-    offset += 2
+    if (offset === payload.length) return reject('BATCH_COUNT_MISMATCH')
+    let length = 0
+    for (let shift = 0; ; shift += 7) {
+      if (offset === payload.length || shift === 28) return reject('INVALID_ITEM_LENGTH')
+      const byte = payload[offset++]
+      length |= (byte & 0x7f) << shift
+      if (byte < 128) {
+        // A redundant final zero would admit a nonminimal VBI.
+        if (shift > 0 && byte === 0) return reject('INVALID_ITEM_LENGTH')
+        break
+      }
+    }
     if (length > payload.length - offset) return reject('TRUNCATED_ITEM')
-    if (length > (limits.maxItemBytes ?? 65535)) return reject('BATCH_LIMIT_EXCEEDED')
+    if (limits.maxItemBytes !== undefined && length > limits.maxItemBytes) return reject('BATCH_LIMIT_EXCEEDED')
     if (index < retainedItems) items.push(payload.subarray(offset, offset + length))
     offset += length
   }
@@ -192,13 +216,6 @@ export const decodeBatch = (
   }
 }
 
-const vbiBytes = (value: number): number => {
-  if (!Number.isInteger(value) || value < 0 || value > 268435455) return reject('Packet exceeds the MQTT size limit.')
-  if (value < 128) return 1
-  if (value < 16384) return 2
-  if (value < 2097152) return 3
-  return 4
-}
 const stringBytes = (value: string | Buffer) => 2 + Buffer.byteLength(value)
 
 // The broker's packet limit includes headers and MQTT 5 properties.

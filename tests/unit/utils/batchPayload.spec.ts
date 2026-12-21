@@ -35,10 +35,27 @@ describe('Desktop batch input', () => {
   it('encodes each line independently and includes all length prefixes', () => {
     const input = inspectBatchLines('41 42\r\n\r\nff\r\n', 'Hex')
     expect(input.count).to.equal(3)
-    expect(input.bytes).to.equal(9)
+    expect(input.bytes).to.equal(6)
     expect(input.items).to.deep.equal([Buffer.from('AB'), Buffer.alloc(0), Buffer.from([255])])
     expect(inspectBatchLines('QQ==\nQg==', 'Base64').items).to.deep.equal([Buffer.from('A'), Buffer.from('B')])
     expect(inspectBatchLines('{"a":1}\n\nfalse', 'JSON').items?.map(text)).to.deep.equal(['{"a":1}', '', 'false'])
+  })
+  it('counts VBI widths from encoded bytes across boundaries', () => {
+    const lines = ['A'.repeat(127), 'é'.repeat(64), 'x'.repeat(16383), 'x'.repeat(16384)]
+    const input = inspectBatchLines(lines.join('\n'), 'Plaintext')
+    expect(input.bytes).to.equal(128 + 130 + 16385 + 16387)
+    expect(encodeBatchPayload(input.items!).length).to.equal(input.bytes)
+  })
+  it('keeps a large retained snapshot intact when it fits the configured payload limit', () => {
+    const snapshot = { ...message, retain: true, payload: 'x'.repeat(65536) }
+    const limits = { maxItems: 100, maxBytes: 65539 }
+    const prepared = prepareBatchPublish(snapshot, 'Plaintext', 5, undefined, limits)
+    expect(prepared.packet?.retain).to.equal(true)
+    expect(prepared.bytes).to.equal(65539)
+    expect(encodeBatchPayload(prepared.items!, limits).subarray(0, 3).toString('hex')).to.equal('808004')
+    const rejected = prepareBatchPublish(snapshot, 'Plaintext', 5, undefined, DEFAULT_BATCH_LIMITS)
+    expect(rejected.error).to.equal('BATCH_LIMIT_EXCEEDED')
+    expect(rejected.packet).to.equal(undefined)
   })
   it('reports the invalid Hex, Base64 or JSON line without returning items', () => {
     for (const [payload, type] of [
@@ -56,13 +73,20 @@ describe('Desktop batch input', () => {
     for (const version of [4, 5]) {
       const prepared = prepareBatchPublish(message, 'Plaintext', version, undefined, DEFAULT_BATCH_LIMITS)
       expect(prepared.error).to.equal(undefined)
-      expect(prepared.bytes).to.equal(18)
+      expect(prepared.bytes).to.equal(16)
       expect(
         decodeBatch({ ...prepared.packet!, payload: encodeBatchPayload(prepared.items!) }, version)?.items?.map(text),
       ).to.deep.equal(['Msg1', 'LongerMsg2'])
       expect(prepared.packet?.topic).to.equal(version === 5 ? 'demo/topic' : '$batch/2/demo/topic')
       expect(message.payload).to.equal('Msg1\nLongerMsg2')
     }
+  })
+  it('allows a non-reserved dollar prefix only on the MQTT 5 property carrier', () => {
+    const request = { ...message, topic: '$batchx/demo' }
+    const prepare = (version: number) =>
+      prepareBatchPublish(request, 'Plaintext', version, undefined, DEFAULT_BATCH_LIMITS)
+    expect(prepare(5).packet?.topic).to.equal(request.topic)
+    expect(prepare(4).error).to.equal('INVALID_BATCH_TOPIC')
   })
   it('rejects unsupported settings, invalid topics and exceeded limits', () => {
     for (const [override, version, props, limits, error] of [
@@ -76,7 +100,7 @@ describe('Desktop batch input', () => {
       [{}, 5, { userProperties: { 'batch-format': 'v1' } }, DEFAULT_BATCH_LIMITS, 'INVALID_BATCH_MARKERS'],
       [{}, 5, { userProperties: { 'batch-size': ['2'] } }, DEFAULT_BATCH_LIMITS, 'INVALID_BATCH_MARKERS'],
       [{}, 5, undefined, { maxItems: 1 }, 'BATCH_LIMIT_EXCEEDED'],
-      [{}, 5, undefined, { maxBytes: 17 }, 'BATCH_LIMIT_EXCEEDED'],
+      [{}, 5, undefined, { maxBytes: 15 }, 'BATCH_LIMIT_EXCEEDED'],
     ] as any[])
       expect(prepareBatchPublish({ ...message, ...override }, 'Plaintext', version, props, limits).error).to.equal(
         error,
@@ -144,14 +168,14 @@ describe('Desktop batch storage bounds', () => {
     expect(batchHexPreview(Buffer.alloc(4), 0)).to.equal('')
   })
   it('normalizes defaults and clamps integer batch settings to the specified ranges', () => {
-    expect(normalizeBatchMaxItems()).to.equal(256)
+    expect(normalizeBatchMaxItems()).to.equal(100)
     expect(normalizeBatchMaxBytes()).to.equal(65536)
     expect(normalizeBatchMaxItems(0)).to.equal(1)
     expect(normalizeBatchMaxBytes(1048577)).to.equal(1048576)
     expect(normalizeBatchStorageMode()).to.equal('full')
     expect(normalizeBatchStorageMode('invalid')).to.equal('full')
     expect(normalizeBatchStorageMode('summary')).to.equal('summary')
-    for (const value of [1, 100, 65535]) expect(normalizeBatchMaxItems(value)).to.equal(value)
+    for (const value of [1, 100, 256, 65535]) expect(normalizeBatchMaxItems(value)).to.equal(value)
     for (const value of [0, 65536, 1.5, NaN, Infinity, '100', undefined])
       expect(normalizeBatchMaxItems(value as number)).not.to.equal(value)
     for (const value of [1024, 65536, 1048576]) expect(normalizeBatchMaxBytes(value)).to.equal(value)
@@ -168,11 +192,11 @@ describe('Localized batch publish diagnostics', () => {
   it('reports exceeded item, payload and per-item byte limits', () => {
     const cases = [
       [{ ...message, payload: '\n'.repeat(120) }, { maxItems: 100, maxBytes: 65536 }, '超出上限：120 条 > 100'],
-      [{ ...message, payload: 'x'.repeat(69998) }, DEFAULT_BATCH_LIMITS, '超出上限：70000 B > 65536 B'],
+      [{ ...message, payload: 'x'.repeat(69997) }, DEFAULT_BATCH_LIMITS, '超出上限：70000 B > 65536 B'],
       [
         { ...message, payload: 'x'.repeat(65536) },
-        { maxItems: 100, maxBytes: 1048576 },
-        '第 1 条超出上限：65536 B > 65535 B',
+        { maxItems: 100, maxBytes: 1048576, maxItemBytes: 60000 },
+        '第 1 条超出上限：65536 B > 60000 B',
       ],
     ] as const
     for (const [input, limits, expected] of cases) {
@@ -202,6 +226,7 @@ describe('Localized batch publish diagnostics', () => {
         'INVALID_BATCH_TOPIC',
         'INVALID_BATCH_MARKERS',
         'INVALID_BATCH_METADATA',
+        'BATCH_NEGOTIATION_REJECTED',
         'UNSUPPORTED_BATCH_QOS',
         'BATCH_LIMIT_EXCEEDED',
       ]) {
@@ -209,7 +234,7 @@ describe('Localized batch publish diagnostics', () => {
         const reason = formatBatchPublishError(input, DEFAULT_BATCH_LIMITS, undefined, translate(lang))
         expect(reason).to.be.a('string').and.not.equal('')
         expect(reason).not.to.include(error).and.not.to.include('connections.').and.not.to.include('{')
-        if (error === 'BATCH_LIMIT_EXCEEDED') expect(reason).to.include('300').and.include('256')
+        if (error === 'BATCH_LIMIT_EXCEEDED') expect(reason).to.include('300').and.include('100')
         expect(input.error).to.equal(error)
       }
     })

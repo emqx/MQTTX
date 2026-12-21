@@ -114,6 +114,14 @@ const validateBatchOptions = (
   if (qos.includes(2)) {
     fail('Batch publishing requires QoS 0 or 1.')
   }
+  if (
+    options.willTopic &&
+    (options.willTopic === '$batch' ||
+      options.willTopic.startsWith('$batch/') ||
+      (options.mqttVersion === 5 && hasMarker(options.willUserProperties)))
+  ) {
+    fail('Batch messages cannot be used as Wills.')
+  }
   if (!publishing) return
   if (pub.topic.startsWith('$batch/')) {
     let suggestion = ''
@@ -126,7 +134,7 @@ const validateBatchOptions = (
     }
     fail(`With -b, use -t without the $batch/{N}/ prefix.${suggestion}`)
   }
-  if (!validLogicalTopic(pub.topic)) {
+  if (!validLogicalTopic(pub.topic, options.mqttVersion === 5 ? 'property' : 'topic')) {
     fail(`Invalid topic for -b: ${pub.topic} (INVALID_BATCH_TOPIC).`)
   }
   if (options.mqttVersion === 4) {

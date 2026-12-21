@@ -7,6 +7,7 @@ import {
   parseBatchCount,
   buildTopicCarrier,
   parseTopicCarrier,
+  batchItemSize,
   encodeBatchPayload,
   decodeBatch,
   calculatePublishSize,
@@ -22,6 +23,8 @@ const property = (count: string | string[], hex: string | Buffer, format: string
   properties: { userProperties: { 'batch-format': format, 'batch-size': count } },
 })
 const large = PROTOCOL_BATCH_LIMITS
+const largeItem = Buffer.concat([Buffer.from('808004', 'hex'), Buffer.alloc(65536, 0x41)])
+const emptyItems = Buffer.alloc(65535)
 const vectors: {
   name: string
   count: string | string[]
@@ -31,47 +34,55 @@ const vectors: {
   error?: string
   lengths?: number[]
 }[] = [
-  { name: '1 empty item', count: '1', payload: '0000', lengths: [0] },
+  { name: 'empty item', count: '1', payload: '00', lengths: [0] },
+  { name: 'A followed by an empty item', count: '2', payload: '014100', lengths: [1, 0] },
   {
-    name: '2 256-byte item',
+    name: 'item exceeding the old 16-bit length',
     count: '1',
-    payload: Buffer.concat([Buffer.from('0100', 'hex'), Buffer.alloc(256, 0x41)]),
-    lengths: [256],
-  },
-  {
-    name: '3 maximum item',
-    count: '1',
-    payload: Buffer.concat([Buffer.from('ffff', 'hex'), Buffer.alloc(65535, 0x41)]),
+    payload: largeItem,
     limits: large,
-    lengths: [65535],
+    lengths: [65536],
   },
   {
-    name: '4 maximum count',
+    name: 'maximum count',
     count: '65535',
-    payload: Buffer.alloc(131070),
+    payload: emptyItems,
     limits: large,
     lengths: Array(65535).fill(0),
   },
-  { name: '5 count 65536', count: '65536', payload: Buffer.alloc(131072), error: 'INVALID_BATCH_COUNT' },
-  { name: '6 count 65537', count: '65537', payload: '0000', error: 'INVALID_BATCH_COUNT' },
-  { name: '7 leading zero', count: '01', payload: '0000', error: 'INVALID_BATCH_COUNT' },
-  { name: '8 minimum payload', count: '1', payload: '00', error: 'BATCH_COUNT_MISMATCH' },
-  { name: '9 partial second length', count: '2', payload: '00014100', error: 'INVALID_ITEM_LENGTH' },
-  { name: '10 truncated item', count: '1', payload: '000241', error: 'TRUNCATED_ITEM' },
-  { name: '11 missing second frame', count: '2', payload: '00024142', error: 'BATCH_COUNT_MISMATCH' },
-  { name: '12 trailing byte', count: '1', payload: '00014100', error: 'BATCH_COUNT_MISMATCH' },
+  { name: 'count 65536', count: '65536', payload: '00', error: 'INVALID_BATCH_COUNT' },
+  { name: 'count 65537', count: '65537', payload: '00', error: 'INVALID_BATCH_COUNT' },
+  { name: 'leading zero', count: '01', payload: '00', error: 'INVALID_BATCH_COUNT' },
+  { name: 'empty payload', count: '1', payload: '', error: 'BATCH_COUNT_MISMATCH' },
+  { name: 'minimum payload', count: '2', payload: '00', error: 'BATCH_COUNT_MISMATCH' },
+  { name: 'missing second frame', count: '2', payload: '0141', error: 'BATCH_COUNT_MISMATCH' },
+  { name: 'trailing byte', count: '1', payload: '014100', error: 'BATCH_COUNT_MISMATCH' },
+  { name: 'incomplete VBI', count: '1', payload: '80', error: 'INVALID_ITEM_LENGTH' },
+  { name: 'nonminimal zero', count: '1', payload: '8000', error: 'INVALID_ITEM_LENGTH' },
+  { name: 'nonminimal nonzero length', count: '1', payload: '810041', error: 'INVALID_ITEM_LENGTH' },
+  { name: 'continuation on fourth byte', count: '1', payload: '8080808001', error: 'INVALID_ITEM_LENGTH' },
+  { name: 'incomplete second length', count: '2', payload: '014180', error: 'INVALID_ITEM_LENGTH' },
+  { name: 'maximum VBI without body', count: '1', payload: 'ffffff7f', error: 'TRUNCATED_ITEM' },
+  { name: 'truncated second item', count: '2', payload: '01410242', error: 'TRUNCATED_ITEM' },
   {
-    name: '13 count budget',
+    name: 'count budget',
     count: '2',
-    payload: '00000000',
+    payload: '0000',
     limits: { ...large, maxItems: 1 },
     error: 'BATCH_LIMIT_EXCEEDED',
   },
-  { name: '14 repeated size', count: ['1', '1'], payload: '0000', error: 'INVALID_BATCH_MARKERS' },
-  { name: '15 unknown format', count: '1', payload: '0000', format: 'unknown', error: 'UNSUPPORTED_BATCH_FORMAT' },
+  {
+    name: 'ambiguous fixed-width bytes always use VBI',
+    count: '2',
+    payload: Buffer.concat([Buffer.from('01008002', 'hex'), Buffer.alloc(256)]),
+    lengths: [1, 256],
+  },
+  { name: 'no fixed-width fallback', count: '1', payload: '000141', error: 'BATCH_COUNT_MISMATCH' },
+  { name: 'repeated size', count: ['1', '1'], payload: '00', error: 'INVALID_BATCH_MARKERS' },
+  { name: 'unknown format', count: '1', payload: '00', format: 'unknown', error: 'UNSUPPORTED_BATCH_FORMAT' },
 ]
 
-describe('batch validation vectors', () => {
+describe('Appendix B.1 decoder vectors', () => {
   it.each(vectors)('$name (properties)', (vector) => {
     const packet = property(vector.count, vector.payload, vector.format)
     const result = decodeBatch(packet, 5, vector.limits)
@@ -84,42 +95,66 @@ describe('batch validation vectors', () => {
     else expect(result?.items?.map((item) => item.length)).toEqual(vector.lengths)
   })
 
-  it.each(vectors.slice(0, 13))('$name ($batch topic)', (vector) => {
-    const packet = {
-      ...property(vector.count, vector.payload),
-      topic: `$batch/${vector.count}/batch/demo`,
-      properties: undefined,
-    }
-    const result = decodeBatch(packet, 4, vector.limits)
-    expect(result?.error).toBe(vector.error)
-    if (vector.error) expect(result?.items).toBeUndefined()
-    else expect(result?.items?.map((item) => item.length)).toEqual(vector.lengths)
-  })
+  it.each(vectors.filter((vector) => typeof vector.count === 'string' && !vector.format))(
+    '$name ($batch topic)',
+    (vector) => {
+      const packet = {
+        ...property(vector.count, vector.payload),
+        topic: `$batch/${vector.count}/batch/demo`,
+        properties: undefined,
+      }
+      const result = decodeBatch(packet, 4, vector.limits)
+      expect(result?.error).toBe(vector.error)
+      if (vector.error) expect(result?.items).toBeUndefined()
+      else expect(result?.items?.map((item) => item.length)).toEqual(vector.lengths)
+    },
+  )
 
-  it('rejects the largest item with the default byte limit', () => {
-    expect(decodeBatch(property('1', vectors[2].payload), 5)?.error).toBe('BATCH_LIMIT_EXCEEDED')
+  it('includes the VBI prefix in the payload limit', () => {
+    expect(decodeBatch(property('1', largeItem), 5)?.error).toBe('BATCH_LIMIT_EXCEEDED')
   })
 
   it('rejects item counts above the batch limit', () => {
-    expect(decodeBatch(property('65535', vectors[3].payload), 5, { ...large, maxItems: 65534 })?.error).toBe(
+    expect(decodeBatch(property('65535', emptyItems), 5, { ...large, maxItems: 65534 })?.error).toBe(
       'BATCH_LIMIT_EXCEEDED',
     )
   })
 })
 
+describe('minimal VBI encoding', () => {
+  it.each([
+    [0, '00'],
+    [127, '7f'],
+    [128, '8001'],
+    [16383, 'ff7f'],
+    [16384, '808001'],
+    [65536, '808004'],
+    [2097151, 'ffff7f'],
+    [2097152, '80808001'],
+  ] as [number, string][])('encodes and decodes %i bytes', (size, prefix) => {
+    const item = Buffer.alloc(size, 0x41)
+    const payload = encodeBatchPayload([item], large)
+    const prefixBytes = prefix.length / 2
+    expect(payload.subarray(0, prefixBytes).toString('hex')).toBe(prefix)
+    expect(payload.length).toBe(size + prefixBytes)
+    expect(batchItemSize(size)).toBe(payload.length)
+    expect(decodeBatch(property('1', payload), 5, large)?.items?.[0].equals(item)).toBe(true)
+  })
+})
+
 describe('batch topics and validation order', () => {
   it.each([
-    ['$batch/2/batch/demo', '00000000', undefined, 'batch/demo', 2],
-    ['$batch/1//demo', '0000', undefined, '/demo', 1],
-    ['$batch/01/batch/demo', '0000', 'INVALID_BATCH_COUNT', undefined, undefined],
-    ['$batch/0/batch/demo', '0000', 'INVALID_BATCH_COUNT', undefined, undefined],
-    ['$batch/2', '0000', 'INVALID_BATCH_TOPIC', undefined, undefined],
-    ['$batch/2/', '0000', 'INVALID_BATCH_TOPIC', undefined, undefined],
-    ['$batch', '0000', 'INVALID_BATCH_TOPIC', undefined, undefined],
-    ['$batch/2/$SYS/demo', '0000', 'INVALID_BATCH_TOPIC', undefined, undefined],
-    ['$batch/1/a+b', '0000', 'INVALID_BATCH_TOPIC', undefined, undefined],
-    ['$batch/1/a#b', '0000', 'INVALID_BATCH_TOPIC', undefined, undefined],
-    ['$batch/1/a\0b', '0000', 'INVALID_BATCH_TOPIC', undefined, undefined],
+    ['$batch/2/batch/demo', '0000', undefined, 'batch/demo', 2],
+    ['$batch/1//demo', '00', undefined, '/demo', 1],
+    ['$batch/01/batch/demo', '00', 'INVALID_BATCH_COUNT', undefined, undefined],
+    ['$batch/0/batch/demo', '00', 'INVALID_BATCH_COUNT', undefined, undefined],
+    ['$batch/2', '00', 'INVALID_BATCH_TOPIC', undefined, undefined],
+    ['$batch/2/', '00', 'INVALID_BATCH_TOPIC', undefined, undefined],
+    ['$batch', '00', 'INVALID_BATCH_TOPIC', undefined, undefined],
+    ['$batch/2/$SYS/demo', '00', 'INVALID_BATCH_TOPIC', undefined, undefined],
+    ['$batch/1/a+b', '00', 'INVALID_BATCH_TOPIC', undefined, undefined],
+    ['$batch/1/a#b', '00', 'INVALID_BATCH_TOPIC', undefined, undefined],
+    ['$batch/1/a\0b', '00', 'INVALID_BATCH_TOPIC', undefined, undefined],
   ])('decodes %s', (topic, hex, error, logicalTopic?, count?) => {
     const result = decodeBatch({ topic: topic as string, payload: Buffer.from(hex as string, 'hex'), qos: 1 }, 4)
     expect(result?.error).toBe(error)
@@ -141,7 +176,7 @@ describe('batch topics and validation order', () => {
   })
 
   it('checks $batch topic metadata before its item count', () => {
-    const packet = property('1', '0000')
+    const packet = property('1', '00')
     packet.topic = '$batch/01/demo'
     expect(decodeBatch(packet, 5)?.error).toBe('INVALID_BATCH_METADATA')
     packet.properties = undefined
@@ -157,7 +192,7 @@ describe('batch topics and validation order', () => {
   )
 
   it.each([false, 0, undefined])('accepts PFI %p', (payloadFormatIndicator) => {
-    const packet = property('1', '0000')
+    const packet = property('1', '00')
     packet.properties!.payloadFormatIndicator = payloadFormatIndicator
     expect(decodeBatch(packet, 5)?.items).toHaveLength(1)
   })
@@ -181,21 +216,21 @@ describe('batch topics and validation order', () => {
   })
 
   it('ignores MQTT 5 packets without batch markers', () => {
-    expect(decodeBatch({ ...property('1', '0000'), properties: undefined }, 5)).toBeUndefined()
+    expect(decodeBatch({ ...property('1', '00'), properties: undefined }, 5)).toBeUndefined()
   })
 
   it('rejects duplicate format markers', () => {
-    expect(decodeBatch(property('1', '0000', ['v1', 'v1']), 5)?.error).toBe('INVALID_BATCH_MARKERS')
+    expect(decodeBatch(property('1', '00', ['v1', 'v1']), 5)?.error).toBe('INVALID_BATCH_MARKERS')
   })
 
   it('treats marker names as case sensitive', () => {
-    const packet = property('1', '0000')
+    const packet = property('1', '00')
     packet.properties = { userProperties: { 'Batch-format': 'v1', 'Batch-size': '1' } }
     expect(decodeBatch(packet, 5)).toBeUndefined()
   })
 
   it('ignores property markers in MQTT 3.1.1', () => {
-    expect(decodeBatch(property('1', '0000'), 4)).toBeUndefined()
+    expect(decodeBatch(property('1', '00'), 4)).toBeUndefined()
   })
 
   it('keeps item order, spaces, empty items and binary bytes', () => {
@@ -204,8 +239,8 @@ describe('batch topics and validation order', () => {
     expect(decoded.items).toEqual([Buffer.from(' A '), Buffer.alloc(0), Buffer.from([0xff])])
   })
 
-  it('rejects an item too large for its length prefix', () => {
-    expect(() => encodeBatchPayload([Buffer.alloc(65536)], large)).toThrow('BATCH_LIMIT_EXCEEDED')
+  it('rejects an item that exceeds the payload limit with its prefix', () => {
+    expect(() => encodeBatchPayload([Buffer.alloc(65534)])).toThrow('BATCH_LIMIT_EXCEEDED')
   })
 
   it('rejects an empty batch', () => {
@@ -214,10 +249,10 @@ describe('batch topics and validation order', () => {
 })
 
 const hex5 =
-  '32 44 00 0A 62 61 74 63 68 2F 64 65 6D 6F 00 01 23 26 00 0C 62 61 74 63 68 2D 66 6F 72 6D 61 74 00 02 76 31 26 00 0A 62 61 74 63 68 2D 73 69 7A 65 00 01 32 00 04 4D 73 67 31 00 0A 4C 6F 6E 67 65 72 4D 73 67 32'
+  '32 42 00 0A 62 61 74 63 68 2F 64 65 6D 6F 00 01 23 26 00 0C 62 61 74 63 68 2D 66 6F 72 6D 61 74 00 02 76 31 26 00 0A 62 61 74 63 68 2D 73 69 7A 65 00 01 32 04 4D 73 67 31 0A 4C 6F 6E 67 65 72 4D 73 67 32'
 
 const hex4 =
-  '32 29 00 13 24 62 61 74 63 68 2F 32 2F 62 61 74 63 68 2F 64 65 6D 6F 00 01 00 04 4D 73 67 31 00 0A 4C 6F 6E 67 65 72 4D 73 67 32'
+  '32 27 00 13 24 62 61 74 63 68 2F 32 2F 62 61 74 63 68 2F 64 65 6D 6F 00 01 04 4D 73 67 31 0A 4C 6F 6E 67 65 72 4D 73 67 32'
 
 const fromHex = (hex: string) => Buffer.from(hex.replace(/\s/g, ''), 'hex')
 
@@ -253,26 +288,26 @@ describe('exact batch packets', () => {
     [
       5,
       { ...base5, qos: 0 },
-      Buffer.concat([fromHex('3042'), fromHex(hex5).subarray(2, 14), fromHex(hex5).subarray(16)]),
+      Buffer.concat([fromHex('3040'), fromHex(hex5).subarray(2, 14), fromHex(hex5).subarray(16)]),
       undefined,
     ],
     [
       4,
       { ...base4, qos: 0 },
-      Buffer.concat([fromHex('3027'), fromHex(hex4).subarray(2, 23), fromHex(hex4).subarray(25)]),
+      Buffer.concat([fromHex('3025'), fromHex(hex4).subarray(2, 23), fromHex(hex4).subarray(25)]),
       undefined,
     ],
     [
       5,
       { ...base5, qos: 2, retain: true },
-      Buffer.concat([fromHex('3544'), fromHex(hex5).subarray(2)]),
+      Buffer.concat([fromHex('3542'), fromHex(hex5).subarray(2)]),
       'UNSUPPORTED_BATCH_QOS',
     ],
-    [4, { ...base4, qos: 2 }, Buffer.concat([fromHex('3429'), fromHex(hex4).subarray(2)]), 'UNSUPPORTED_BATCH_QOS'],
+    [4, { ...base4, qos: 2 }, Buffer.concat([fromHex('3427'), fromHex(hex4).subarray(2)]), 'UNSUPPORTED_BATCH_QOS'],
     [
       5,
       { ...base4, qos: 2 },
-      Buffer.concat([fromHex('342a'), fromHex(hex4).subarray(2, 25), fromHex('00'), fromHex(hex4).subarray(25)]),
+      Buffer.concat([fromHex('3428'), fromHex(hex4).subarray(2, 25), fromHex('00'), fromHex(hex4).subarray(25)]),
       'UNSUPPORTED_BATCH_QOS',
     ],
   ] as [number, BatchPacket, Buffer, string | undefined][])(
@@ -311,13 +346,13 @@ describe('PUBLISH size against mqtt-packet.generate', () => {
     { userProperties: { a: 'x'.repeat(16380) } },
   ]
   it.each(properties)('counts bytes for PUBLISH property %#', (properties) => {
-    const packet = { ...property('1', '0000'), properties }
+    const packet = { ...property('1', '00'), properties }
     expect(calculatePublishSize(packet, 5)).toBe(wire(packet, 5).length)
   })
 
   it.each([0, 1, 2] as const)('counts all property bytes at QoS %i', (qos) => {
     const merged = Object.assign({}, ...properties.slice(1, 12))
-    const packet = { ...property('1', '0000'), qos, properties: merged }
+    const packet = { ...property('1', '00'), qos, properties: merged }
     expect(calculatePublishSize(packet, 5)).toBe(wire(packet, 5).length)
   })
 
@@ -358,6 +393,13 @@ describe('batch-publish=v1 replies', () => {
     const check = createBatchSelectionCheck({ 'batch-publish': 'v1' }, true)
     check(selected)
     expect(() => check({ sessionPresent: false })).toThrow('Broker did not return batch-publish=v1 exactly once.')
+  })
+
+  it('clears an optional pin when a new session starts without selection', () => {
+    const check = createBatchSelectionCheck({ 'batch-publish': 'v1' })
+    check(selected)
+    expect(check({ sessionPresent: false })).toBe(false)
+    expect(check({ sessionPresent: true })).toBe(false)
   })
 
   it('accepts session resume before any batch-publish=v1 reply', () => {

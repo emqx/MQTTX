@@ -32,7 +32,7 @@ describe('batch benchmarks', () => {
       if (packet.cmd === 'subscribe') {
         write(socket, { cmd: 'suback', messageId: packet.messageId, granted: [1] })
         write(socket, publication('demo', publications[0].payload, { properties: publications[0].properties }))
-        write(socket, publication('demo', Buffer.from('0002ff', 'hex'), { count: 1 }))
+        write(socket, publication('demo', Buffer.from('02ff', 'hex'), { count: 1 }))
         write(socket, publication('demo', 'ordinary'))
       }
     })
@@ -52,13 +52,53 @@ describe('batch benchmarks', () => {
     expect(published.output).toContain('Published total: 202 items (2 packets), failed: 1 packets')
   })
 
-  it('defaults to 256 items per packet', async () => {
+  it('defaults to 100 items per packet', async () => {
     const { port, publications } = await benchmarkBroker()
     const defaults = await launch(port, 'bench pub -b -c 1 -im 1 -L 1 -q 1 -t demo -m template'.split(' ')).closed
     expect(defaults.code).toBe(0)
     expect(publications).toHaveLength(1)
-    expect(items(publications[0])).toEqual(Array(256).fill('template'))
-    expect(defaults.output).toContain('Published total: 256 items (1 packets), failed: 0 packets')
+    expect(items(publications[0])).toEqual(Array(100).fill('template'))
+    expect(defaults.output).toContain('Published total: 100 items (1 packets), failed: 0 packets')
+  })
+
+  it('publishes 64 eight-byte items with one-byte lengths', async () => {
+    const { port, publications } = await benchmarkBroker()
+    const result = await launch(port, 'bench pub -b -bi 64 -c 1 -im 1 -L 1 -q 1 -t demo -m 12345678'.split(' ')).closed
+    expect(result.code).toBe(0)
+    expect(publications[0].payload).toEqual(Buffer.from('\x0812345678'.repeat(64)))
+    expect(publications[0].properties?.userProperties).toMatchObject({ 'batch-format': 'v1', 'batch-size': '64' })
+  })
+
+  it('keeps the requested benchmark batch size fixed when the broker limit is smaller', async () => {
+    let publishes = 0
+    const port = await listen(5, (packet, socket) => {
+      if (packet.cmd === 'connect') connack(socket, 5, { maximumPacketSize: 60 })
+      if (packet.cmd === 'publish') publishes++
+    })
+    const result = await launch(port, 'bench pub -b -bi 64 -c 1 -im 1 -L 1 -q 1 -t demo -m x'.split(' ')).closed
+    expect(result.code).toBe(1)
+    expect(result.output).toContain('Batch packet too large')
+    expect(publishes).toBe(0)
+  })
+
+  it('respects broker Receive Maximum for QoS 1 batches', async () => {
+    let count = 0
+    let ackFirst: () => void
+    const port = await listen(5, (packet, socket) => {
+      if (packet.cmd === 'connect') connack(socket, 5, { receiveMaximum: 1 })
+      if (packet.cmd === 'publish') {
+        const ack = () => write(socket, { cmd: 'puback', messageId: packet.messageId, reasonCode: 0 })
+        if (++count === 1) ackFirst = ack
+        else ack()
+      }
+    })
+    const client = launch(port, 'bench pub -b -c 1 -im 1 -L 2 -q 1 -t demo -m x'.split(' '))
+    await client.until(() => count > 0 && client.output.includes('broker Receive Maximum 1 reached'), 'broker limit')
+    expect(count).toBe(1)
+    ackFirst!()
+    const result = await client.closed
+    expect(result.code).toBe(0)
+    expect(count).toBe(2)
   })
 
   it('counts items, rejected batches and ordinary messages separately', async () => {
@@ -81,7 +121,7 @@ describe('batch benchmarks', () => {
     expect(benchPub.opts()).toMatchObject({ batch: true, batchItems: 101 })
     const help = benchPub.helpInformation()
     expect(help).toContain('-b, --batch')
-    expect(help).toContain('batches of 256 items by default')
+    expect(help).toContain('batches of 100 items by default')
     expect(help).toContain('requires -b')
   })
 })

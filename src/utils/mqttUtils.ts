@@ -8,6 +8,7 @@ import { setupScramAuth, setupAuthHandler } from '@/utils/scramUtils'
 import { setMQTT5Properties, setWillMQTT5Properties } from '@/utils/mqtt5Properties'
 import { encodePayloadByType } from '@/utils/payloadEncoder'
 import { mqttVersionDict } from '@/utils/constant'
+import { hasMarker } from '@/utils/batchPublishing'
 
 export { setMQTT5Properties, setWillMQTT5Properties }
 
@@ -94,6 +95,12 @@ export const getClientOptions = (record: ConnectionModel): IClientOptions => {
       lastWillRetain: retain,
     } = will
     if (topic) {
+      if (
+        options.properties?.userProperties?.['batch-publish'] !== undefined &&
+        (topic === '$batch' || topic.startsWith('$batch/') || hasMarker(will.properties?.userProperties))
+      ) {
+        throw new Error('Batch messages cannot be used as Wills.')
+      }
       // Encode the payload the same way the publish box does.
       // The form already validates it; if encoding still fails, send the raw text.
       let willPayload: Buffer | string = payload
