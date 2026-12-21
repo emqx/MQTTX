@@ -775,7 +775,11 @@ export default class ConnectionsDetail extends Vue {
         curConnectClient.on('connect', (conBack) =>
           this.onConnect(conBack, { id, client: curConnectClient, mqttVersion }),
         )
-        curConnectClient.on('error', this.onError)
+        curConnectClient.on('error', (error) => {
+          // A rejected batch resume is already closing this transport. A second
+          // end(true) would reset the reconnect counter in forceCloseTheConnection.
+          if (!curConnectClient.disconnecting) this.onError(error)
+        })
         curConnectClient.on('reconnect', this.onReConnect)
         curConnectClient.on('disconnect', this.onDisconnect)
         curConnectClient.on('offline', this.onOffline)
