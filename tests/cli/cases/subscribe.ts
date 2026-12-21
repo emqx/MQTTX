@@ -163,19 +163,21 @@ test('sub becomes ready only after SUBACK and accepts a wildcard filter', async 
 for (const command of [['sub'], ['bench', 'sub', '-c', '1']]) {
   test(command.join(' ') + ' reuses a confirmed subscription in a resumed session', async (t) => {
     let disconnect: (() => void) | undefined
+    let deliver: (() => void) | undefined
     const { args, packets } = await broker(t, 5, (p, peer) => {
       if (p.cmd === 'connect') {
         peer.accept(peer.connection === 2)
         if (peer.connection === 2) {
-          peer.send({
-            cmd: 'publish',
-            topic: 'shared/session',
-            payload: 'after-resume',
-            qos: 1,
-            messageId: 91,
-            dup: false,
-            retain: false,
-          })
+          deliver = () =>
+            peer.send({
+              cmd: 'publish',
+              topic: 'shared/session',
+              payload: 'after-resume',
+              qos: 1,
+              messageId: 91,
+              dup: false,
+              retain: false,
+            })
         }
       }
       if (p.cmd === 'subscribe') {
@@ -203,6 +205,14 @@ for (const command of [['sub'], ['bench', 'sub', '-c', '1']]) {
     await sub.waitFor((out) => out.includes(bench ? 'All connections subscribed' : 'Subscribed to shared/session'))
     assert.ok(disconnect)
     disconnect()
+    // Sending PUBLISH with CONNACK can print a queued message just before the
+    // client exits. Verify the subscription still works after reconnecting.
+    await sub.waitFor(
+      (out) =>
+        !sub.running() || (bench ? out.includes('Reconnected') : (out.match(/\bConnected\b/g) ?? []).length === 2),
+    )
+    assert.ok(deliver)
+    if (sub.running()) deliver()
     const received = bench ? 'Received total: 1' : 'after-resume'
     await sub.waitFor((out) => !sub.running() || out.includes(received))
     assert.equal(packets.filter((p) => p.cmd === 'connect').length, 2)
@@ -222,6 +232,7 @@ for (const command of [['sub'], ['bench', 'sub', '-c', '1']]) {
     }
     assert.ok(sub.output().includes(received), sub.output())
     await sub.waitFor(() => packets.some((p) => p.cmd === 'puback' && p.messageId === 91))
+    assert.ok(sub.running(), sub.output())
   })
 }
 
