@@ -58,7 +58,7 @@ describe('batch sub', () => {
       if (packet.cmd === 'connect') connack(socket)
       if (packet.cmd === 'subscribe') {
         write(socket, { cmd: 'suback', messageId: packet.messageId, granted: [1] })
-        write(socket, publication('demo', Buffer.from('000166000267', 'hex'), { qos: 1, messageId: 1, count: 2 }))
+        write(socket, publication('demo', Buffer.from('01660267', 'hex'), { qos: 1, messageId: 1, count: 2 }))
         write(socket, publication('demo', payload, { qos: 1, messageId: 2, count: 3 }))
         write(socket, publication('$batch/3/demo', payload, { qos: 1, messageId: 3 }))
         write(socket, publication('demo', 'after-batch', { qos: 1, messageId: 4 }))
@@ -76,13 +76,13 @@ describe('batch sub', () => {
     await broker.stop(subscriber)
 
     const topicHeader = subscriber.stdout.split('\n').find((line) => line.includes('topic: $batch/3/demo'))
-    expect(topicHeader).toContain('size: 15B, batch: 3 items, logical_topic: demo')
+    expect(topicHeader).toContain('size: 12B, batch: 3 items, logical_topic: demo')
     expect(subscriber.stdout).not.toMatch(/Batch ×|Wire topic:/)
     expect(subscriber.stdout.match(/received_at:/g)).toHaveLength(3)
   })
 
-  it('receives 256 items by default', async () => {
-    const messages = Array(256).fill(Buffer.from('item'))
+  it('receives 100 items by default', async () => {
+    const messages = Array(100).fill(Buffer.from('item'))
     const port = await listen(5, (packet, socket) => {
       if (packet.cmd === 'connect') connack(socket)
       if (packet.cmd === 'subscribe') {
@@ -94,7 +94,7 @@ describe('batch sub', () => {
     await subscriber.until('"batch":')
     await broker.stop(subscriber)
 
-    expect(JSON.parse(subscriber.stdout).batch.items).toEqual(Array(256).fill('item'))
+    expect(JSON.parse(subscriber.stdout).batch.items).toEqual(Array(100).fill('item'))
   })
 
   it('rejects whole batches and keeps reading items on demo and $batch', async () => {
@@ -113,8 +113,8 @@ describe('batch sub', () => {
     expect(outputs[0].batch.error).toBe('TRUNCATED_ITEM')
     expect(outputs[0].batch.items).toBeUndefined()
     expect(outputs[0]).toMatchObject({
-      payload: '000166000267',
-      batch: { rawPreviewEncoding: 'hex', rawPreviewBytes: 6, rawPreviewTruncated: false },
+      payload: '01660267',
+      batch: { rawPreviewEncoding: 'hex', rawPreviewBytes: 4, rawPreviewTruncated: false },
     })
     expect(outputs[1].batch).toMatchObject({
       carrier: 'property',
@@ -140,7 +140,7 @@ describe('batch sub', () => {
     await saveSub.until('after-batch')
     await broker.stop(saveSub, 'SIGINT')
     expect(saveSub.stdout).toContain(`Saved to file: ${saved}`)
-    expect(readFileSync(saved)).toEqual(Buffer.from('000166000267', 'hex'))
+    expect(readFileSync(saved)).toEqual(Buffer.from('01660267', 'hex'))
     expect(readFileSync(join(broker.directory, 'envelope(1).bin'))).toEqual(payload)
     expect(readFileSync(join(broker.directory, 'envelope(2).bin'))).toEqual(payload)
   })

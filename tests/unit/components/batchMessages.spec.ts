@@ -254,7 +254,7 @@ describe('Batch settings persistence', () => {
     expect(app.state).to.include({
       batchPublishEnabled: false,
       batchStorageMode: 'full',
-      batchMaxItems: 256,
+      batchMaxItems: 100,
       batchMaxBytes: 65536,
     })
     const commits: any[] = []

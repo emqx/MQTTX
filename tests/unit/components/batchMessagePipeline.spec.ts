@@ -40,6 +40,7 @@ const receiveContext = () => {
 const publishContext = (overrides: Record<string, any> = {}): any => ({
   ...methods,
   record: { id: 'c1', mqttVersion: '5.0' },
+  clientConnected: true,
   batchPublishEnabled: true,
   batchMaxItems: 100,
   batchMaxBytes: 65536,
@@ -71,13 +72,29 @@ describe('Desktop batch message pipeline', () => {
     expect(JSON.parse(message.payload)).to.deep.equal([' A ', '', { b64: '/w==' }])
     expect(JSON.parse(message.meta)).to.deep.equal({
       batch: { carrier: 'property', logicalTopic: 'demo', count: 3 },
-      payloadBytes: 10,
+      payloadBytes: 7,
       msgType: 'Plaintext',
     })
     context.receivedMsgType = 'Hex'
     expect(
       JSON.parse(context.processReceivedMessage(incoming.topic, incoming.payload, incoming).payload),
     ).to.deep.equal(['2041 20', '', 'ff'])
+  })
+
+  it('uses only the VBI decoder for both carriers and delivers no items on malformed input', () => {
+    const context = receiveContext()
+    for (const [version, topic] of [
+      [5, 'demo'],
+      [4, '$batch/2/demo'],
+    ] as const) {
+      const incoming = { ...packet(), topic, properties: version === 5 ? packet().properties : undefined }
+      const receive = (hex: string) => context.processReceivedMessage(topic, Buffer.from(hex, 'hex'), incoming, version)
+      expect(JSON.parse(receive('014100').payload)).to.deep.equal(['A', ''])
+      const malformed = receive('01418000')
+      expect(JSON.parse(malformed.meta).batch.error).to.equal('INVALID_ITEM_LENGTH')
+      expect(malformed.payload).to.equal('014180')
+      expect(JSON.parse(receive('0001410000').meta).batch.error).to.equal('BATCH_COUNT_MISMATCH')
+    }
   })
 
   it('checks the $batch topic first with the receiving client version', () => {
@@ -121,7 +138,7 @@ describe('Desktop batch message pipeline', () => {
     const incoming = packet()
     const message = context.processReceivedMessage(incoming.topic, incoming.payload, incoming)
     expect(JSON.parse(message.meta).batch.error).to.equal('BATCH_LIMIT_EXCEEDED')
-    expect(message.payload).to.equal('000566')
+    expect(message.payload).to.equal('056669')
   })
   it('records when a received item is saved as text after conversion fails', () => {
     const context = receiveContext()
@@ -235,6 +252,32 @@ describe('Desktop batch message pipeline', () => {
     expect(result!.message).to.equal('connections.batchPublishingDisabled')
   })
 
+  it('rechecks the connection and negotiation after saving batch history', async () => {
+    const sent: Buffer[] = []
+    const errors: string[] = []
+    const context = publishContext({
+      handleErrorOnPublish: (error: Error) => errors.push(error.message),
+      client: { publish: (_: string, payload: Buffer) => sent.push(payload) },
+    })
+    const publish = () =>
+      methods.publishMessage.call(
+        context,
+        { topic: 'demo', payload: 'A\n\n', qos: 1, retain: false, batch: true },
+        'Plaintext',
+      )
+    const pending = publish()
+    context.clientConnected = false
+    expect(await pending).to.equal(false)
+    context.clientConnected = true
+    context.batchNegotiationRejected = true
+    expect(await publish()).to.equal(false)
+    expect(errors).to.deep.equal(['connections.notConnect', 'connections.batchNegotiationRejected'])
+    expect(sent).to.have.length(0)
+    context.batchNegotiationRejected = false
+    expect(await publish()).to.equal(true)
+    expect(sent[0].toString('hex')).to.equal('014100')
+  })
+
   it('saves Batch history before reporting a validation error', async () => {
     const errors: string[] = []
     const events: string[] = []
@@ -297,10 +340,12 @@ describe('Desktop batch message pipeline', () => {
     expect(await methods.publishMessage.call(context, message, 'Plaintext')).to.equal(true)
     expect(sent).to.have.length(1)
     expect(sent[0].topic).to.equal('$batch/2/demo')
+    expect(sent[0].payload.toString('hex')).to.equal('056669727374067365636f6e64')
     expect(decodeBatch(sent[0], 4)?.items?.map((item) => item.toString())).to.deep.equal(['first', 'second'])
     expect(history[0][0].payload).to.equal(message.payload)
     expect(history[0][1]).to.include({ batch: true, topic: 'demo' })
     expect(bubbles[0][1]).to.equal(message.payload)
+    expect(JSON.parse(bubbles[0][0].meta).payloadBytes).to.equal(13)
     expect(JSON.parse(bubbles[0][0].meta).batch).to.include({ count: 2, payloadType: 'Plaintext' })
   })
 

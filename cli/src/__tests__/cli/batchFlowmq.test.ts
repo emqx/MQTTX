@@ -1,6 +1,6 @@
 /**
  * Set FLOWMQ_HOST and FLOWMQ_PORT, or these tests are skipped.
- * FlowMQ needs these batch routes:
+ * FlowMQ must use v1 VBI item lengths and these batch routes:
  * [
  *   {"tenant": "plant", "logical_topic": "demo/batch", "carrier": "property",
  *    "packets_per_second": 1000, "bytes_per_second": 1048576, "items_per_second": 10000},
@@ -109,12 +109,10 @@ describeFlowmq('batch publishing with FlowMQ', () => {
     )
   })
 
-  it('receives length-prefixed bytes and user properties without -b', async () => {
+  it('receives VBI lengths and user properties without -b', async () => {
     const subscriber = await subscribe('-V 5 -t demo/batch -f hex'.split(' '))
-    const messages = [`${token}-first`, `${token}-second`]
-    const hex = messages
-      .map((message) => Buffer.byteLength(message).toString(16).padStart(4, '0') + Buffer.from(message).toString('hex'))
-      .join('')
+    const messages = [token.padEnd(127, 'a'), token.padEnd(128, 'b')]
+    const hex = `7f${Buffer.from(messages[0]).toString('hex')}8001${Buffer.from(messages[1]).toString('hex')}`
     expect((await publish(['-m', messages[0], '-m', messages[1]])).code).toBe(0)
     const matching = () => records(subscriber).filter((message) => message.payload?.replace(/\s/g, '') === hex)
     await subscriber.until(() => matching().length > 0, 'raw batch bytes')
