@@ -1,6 +1,6 @@
 import { expect } from 'chai'
 import { ipcRenderer } from 'electron'
-import { DEFAULT_AI_API_HOST, DEFAULT_AI_MODEL } from '@/utils/ai/defaults'
+import { DEFAULT_AI_API_HOST, DEFAULT_AI_MODEL } from '@/utils/data'
 
 // jsdom lacks an API Monaco calls while registering its clipboard contribution
 ;(document as any).queryCommandSupported = () => false

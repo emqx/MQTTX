@@ -5,7 +5,6 @@ import { resolve } from 'path'
 import { runInNewContext } from 'vm'
 import Vue from 'vue'
 import * as data from '@/utils/data'
-import * as aiDefaults from '@/utils/ai/defaults'
 import * as reasoning from '@/utils/ai/reasoning'
 import * as settings from '@/utils/settings'
 
@@ -67,7 +66,6 @@ describe('shared settings across renderer lifetimes', () => {
       vue: Vue,
       log4js: { getLogger: () => ({ level: 'info' }) },
       '@/utils/data': data,
-      '@/utils/ai/defaults': aiDefaults,
       '@/utils/ai/reasoning': reasoning,
       '@/utils/settings': settings,
       '@/database/useServices': () => ({
