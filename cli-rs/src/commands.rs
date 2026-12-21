@@ -20,14 +20,16 @@ pub fn exit_err(msg: &str) -> i32 {
 
 /// Resolves defaults from ~/.mqttx-cli/config and the protocol's version.
 pub fn resolve(common: &mut Common, client_id: Option<String>) -> Result<Conn, String> {
-    config::apply(common);
-    if !matches!(common.protocol.as_deref(), Some("mqtt" | "mqtts")) {
-        return Err("Invalid MQTT protocol in ~/.mqttx-cli/config".into());
-    }
+    config::apply(common)?;
+    let protocol = match common.protocol.as_deref() {
+        Some(p @ ("mqtt" | "mqtts")) => p.to_owned(),
+        Some(p @ ("ws" | "wss")) => crate::arguments::unsupported(p),
+        _ => return Err("Invalid MQTT protocol in ~/.mqttx-cli/config".into()),
+    };
     Ok(Conn {
         host: common.hostname.clone().unwrap(),
         port: common.port.unwrap(),
-        protocol: common.protocol.clone().unwrap(),
+        protocol,
         v5: common.mqtt_version.starts_with('5'),
         client_id: client_id.unwrap_or_else(log::client_id),
     })

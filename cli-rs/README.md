@@ -19,8 +19,10 @@ cargo test --locked
 
 Use `mqttx <command> --help` for options. The preview supports MQTT 3.1.1 and
 5.0 over TCP and TLS, including custom CAs, mutual TLS and ALPN. Explicit flags
-override `[mqtt]` defaults in `~/.mqttx-cli/config`. Use both `--cert` and `--key`
-for mutual TLS. Use `--insecure` only for a local test broker.
+override `[mqtt]` defaults in `~/.mqttx-cli/config`. An unreadable file, a
+malformed section header or an invalid effective protocol stops the command
+before it connects. Use both `--cert` and `--key` for mutual TLS. Use
+`--insecure` only for a local test broker.
 
 | Command | Examples of supported behavior |
 | --- | --- |
