@@ -1295,14 +1295,6 @@ export default {
     hu: 'Payloadkorlát túllépve: {bytes} B > {max} B',
     ko: '페이로드 한도 초과: {bytes} B > {max} B',
   },
-  batchItemBytesLimit: {
-    zh: '第 {line} 条超出上限：{bytes} B > {max} B',
-    en: 'Item {line} exceeds the limit: {bytes} B > {max} B',
-    tr: '{line}. öğe sınırı aşıyor: {bytes} B > {max} B',
-    ja: '{line} 件目が上限超過：{bytes} B > {max} B',
-    hu: 'A(z) {line}. elem túllépi a korlátot: {bytes} B > {max} B',
-    ko: '{line}번째 항목 한도 초과: {bytes} B > {max} B',
-  },
   batchInvalidTopic: {
     zh: '主题无效，请检查名称和长度',
     en: 'Invalid topic. Check its name and length.',
