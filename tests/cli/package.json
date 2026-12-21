@@ -6,7 +6,7 @@
     "test:live": "tsc && node --test dist/live.test.js"
   },
   "devDependencies": {
-    "@types/node": "18.19.76",
+    "@types/node": "24.19.5",
     "mqtt-packet": "6.10.0",
     "typescript": "5.9.3"
   }
