@@ -1,0 +1,87 @@
+name: CLI behavior
+
+on:
+  pull_request:
+    paths:
+      - 'cli/**'
+      - 'cli-rs/**'
+      - 'tests/cli/**'
+      - '.github/workflows/cli_behavior.yaml'
+
+permissions:
+  contents: read
+
+jobs:
+  targets:
+    runs-on: ubuntu-latest
+    outputs:
+      editions: ${{ steps.changes.outputs.editions }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: changes
+        shell: bash
+        run: |
+          # Compare the PR merge commit with its base parent, including deletions.
+          paths=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          if grep -Eq '^(tests/cli/|\.github/workflows/cli_behavior\.yaml)' <<< "$paths"; then
+            editions='["node","rust"]'
+          elif ! grep -q '^cli/' <<< "$paths"; then
+            editions='["rust"]'
+          elif ! grep -q '^cli-rs/' <<< "$paths"; then
+            editions='["node"]'
+          else
+            editions='["node","rust"]'
+          fi
+          echo "editions=$editions" >> "$GITHUB_OUTPUT"
+
+  behavior:
+    needs: targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: ${{ fromJSON(needs.targets.outputs.editions) }}
+    env:
+      MQTTX_TARGET: ${{ matrix.edition }}
+    services:
+      emqx:
+        image: emqx/emqx:6.3.3
+        ports:
+          - 1883:1883
+          - 8883:8883
+        options: >-
+          --health-cmd "emqx ctl status"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+      - name: Build Node CLI
+        if: matrix.edition == 'node'
+        working-directory: cli
+        run: |
+          yarn install --frozen-lockfile
+          yarn build
+      - name: Build and test Rust CLI
+        if: matrix.edition == 'rust'
+        working-directory: cli-rs
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+          cargo build --locked
+      - name: Install behavior test dependencies
+        working-directory: tests/cli
+        run: yarn install --frozen-lockfile
+      - name: Controlled MQTT scenarios
+        working-directory: tests/cli
+        run: yarn test
+      - name: End-to-end checks with EMQX
+        working-directory: tests/cli
+        run: yarn test:live

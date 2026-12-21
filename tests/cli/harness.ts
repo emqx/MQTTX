@@ -14,8 +14,8 @@ const root = resolve(__dirname, '../../..')
 const binary = process.env.MQTTX_BIN
   ? [resolve(process.env.MQTTX_BIN)]
   : target === 'node'
-    ? [process.execPath, join(root, 'cli/bin/index.js')]
-    : [join(root, 'cli-rs/target/debug/mqttx')]
+  ? [process.execPath, join(root, 'cli/bin/index.js')]
+  : [join(root, 'cli-rs/target/debug/mqttx')]
 
 export function run(t: TestContext, args: string[], config?: string, stdin?: string) {
   const home = mkdtempSync(join(tmpdir(), 'mqttx-test-'))
@@ -120,4 +120,13 @@ export async function broker(t: TestContext, version: 4 | 5, handle: (p: Packet,
   if (!address || typeof address === 'string') throw Error('Expected TCP port')
   const args = ['-h', '127.0.0.1', '-p', String(address.port), '-V', version === 5 ? '5.0' : '3.1.1']
   return { args, packets, connectedWithoutData: () => connections === 1 && bytes === 0 }
+}
+
+// Mark only a verified outcome after running the case. A different error,
+// process crash or timeout must still fail the job.
+export function knownNode(t: TestContext, observed: boolean, reason: string) {
+  if (target !== 'node') return false
+  if (observed) t.todo('Known Node difference: ' + reason)
+  else t.diagnostic('Recheck the Node exception and remove it if fixed: ' + reason)
+  return observed
 }
