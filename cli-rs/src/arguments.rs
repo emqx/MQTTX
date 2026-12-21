@@ -49,7 +49,7 @@ fn alias(flag: &str) -> &str {
     }
 }
 
-fn unsupported(what: &str) -> ! {
+pub fn unsupported(what: &str) -> ! {
     eprintln!(
         "{what} is not supported in the Rust preview. Use the Node edition: npx mqttx-cli ..."
     );
@@ -180,13 +180,6 @@ pub fn parse() -> Cli {
     });
     let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|err| err.exit());
     let options = common(&cli.cmd);
-    let protocol = options
-        .protocol
-        .as_deref()
-        .unwrap_or_else(|| &crate::config::load().protocol);
-    if matches!(protocol, "ws" | "wss") {
-        unsupported(protocol);
-    }
     if options.mqtt_version == "3.1" {
         unsupported("MQTT 3.1");
     }

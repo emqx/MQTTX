@@ -62,6 +62,26 @@ test('inline config comment cannot downgrade mqtts to a plaintext CONNECT', asyn
   assert.equal(firstByte, 0x16, 'expected a TLS handshake')
 })
 
+test('an invalid configured protocol cannot fall back to plaintext', async (t) => {
+  const { args, packets } = await broker(t, 5, (p, peer) => {
+    if (p.cmd === 'connect') peer.accept()
+  })
+  const cli = run(t, ['pub', ...args, '-t', 'shared/config', '-rp', '0'], '[mqtt]\nprotocol = mqtts-typo\n')
+  const { code } = await cli.exit()
+  const sent = packets.map((p) => p.cmd)
+  if (
+    knownNode(
+      t,
+      code === 0 && /Invalid protocol/.test(cli.output()) && sent[0] === 'connect' && sent[1] === 'publish',
+      'invalid protocol uses default plaintext transport',
+    )
+  )
+    return
+  assert.equal(code, 1, cli.output())
+  assert.match(cli.output(), /protocol/i)
+  assert.deepEqual(sent, [])
+})
+
 test('a fresh process cannot resume a session without local state', async (t) => {
   const { args, packets } = await broker(t, 5, (p, peer) => {
     if (p.cmd === 'connect') peer.accept(true)
