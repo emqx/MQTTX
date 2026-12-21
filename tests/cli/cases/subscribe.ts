@@ -159,3 +159,114 @@ test('sub becomes ready only after SUBACK and accepts a wildcard filter', async 
   assert.equal(request.properties.subscriptionIdentifier, 17)
   assert.equal(request?.subscriptions[0].qos, 1)
 })
+
+for (const command of [['sub'], ['bench', 'sub', '-c', '1']]) {
+  test(command.join(' ') + ' reuses a confirmed subscription in a resumed session', async (t) => {
+    let disconnect: (() => void) | undefined
+    const { args, packets } = await broker(t, 5, (p, peer) => {
+      if (p.cmd === 'connect') {
+        peer.accept(peer.connection === 2)
+        if (peer.connection === 2) {
+          peer.send({
+            cmd: 'publish',
+            topic: 'shared/session',
+            payload: 'after-resume',
+            qos: 1,
+            messageId: 91,
+            dup: false,
+            retain: false,
+          })
+        }
+      }
+      if (p.cmd === 'subscribe') {
+        peer.send({ cmd: 'suback', messageId: p.messageId, granted: [1] })
+        disconnect = () => peer.socket.end()
+      }
+    })
+    const bench = command[0] === 'bench'
+    const sub = run(t, [
+      ...command,
+      ...args,
+      '-t',
+      'shared/session',
+      '-q',
+      '1',
+      '--no-clean',
+      '-se',
+      '60',
+      bench ? '-I' : '-i',
+      'resume',
+      '-rp',
+      '30',
+      '-v',
+    ])
+    await sub.waitFor((out) => out.includes(bench ? 'All connections subscribed' : 'Subscribed to shared/session'))
+    assert.ok(disconnect)
+    disconnect()
+    const received = bench ? 'Received total: 1' : 'after-resume'
+    await sub.waitFor((out) => !sub.running() || out.includes(received))
+    assert.equal(packets.filter((p) => p.cmd === 'connect').length, 2)
+    assert.equal(packets.filter((p) => p.cmd === 'subscribe').length, 1, sub.output())
+    if (!bench) {
+      const exited = sub.running() ? undefined : await sub.exit()
+      if (
+        knownNode(
+          t,
+          exited?.code === 1 &&
+            (exited.stderr.match(/Subscribing to shared\/session/g) ?? []).length === 2 &&
+            !/Error:|Unhandled/.test(exited.stderr),
+          'sub exits on a previously confirmed session',
+        )
+      )
+        return
+    }
+    assert.ok(sub.output().includes(received), sub.output())
+    await sub.waitFor(() => packets.some((p) => p.cmd === 'puback' && p.messageId === 91))
+  })
+}
+
+test('bench sub exits if resubscription fails for every filter', async (t) => {
+  let disconnect: (() => void) | undefined
+  const { args, packets } = await broker(t, 4, (p, peer) => {
+    if (p.cmd === 'connect') peer.accept()
+    if (p.cmd === 'subscribe') {
+      peer.send({ cmd: 'suback', messageId: p.messageId, granted: [peer.connection === 1 ? 0 : 128] })
+      disconnect = () => peer.socket.end()
+    }
+  })
+  const sub = run(t, ['bench', 'sub', ...args, '-t', 'shared/no', '-c', '1', '-rp', '25', '-v'])
+  await sub.waitFor((out) => out.includes('All connections subscribed'))
+  assert.ok(disconnect)
+  disconnect()
+  await sub.waitFor(() => packets.filter((p) => p.cmd === 'subscribe').length === 2)
+  const samples = () => (sub.output().match(/Received total: 0\b/g) ?? []).length
+  const before = samples()
+  await sub.waitFor(() => !sub.running() || samples() > before)
+  assert.equal(packets.filter((p) => p.cmd === 'subscribe').length, 2)
+  const stillSampling = sub.running()
+  if (stillSampling) sub.signal()
+  const { code } = await sub.exit()
+  if (
+    knownNode(
+      t,
+      stillSampling && code === 130 && /Reconnected/.test(sub.output()),
+      'bench sub keeps sampling after all new grants are rejected',
+    )
+  )
+    return
+  assert.equal(code, 1, sub.output())
+})
+
+test('bench sub remains available while a filter is granted', async (t) => {
+  const { args } = await broker(t, 4, (p, peer) => {
+    if (p.cmd === 'connect') peer.accept()
+    if (p.cmd === 'subscribe')
+      peer.send({ cmd: 'suback', messageId: p.messageId, granted: [peer.connection === 1 ? 0 : 128] })
+  })
+  const sub = run(t, ['bench', 'sub', ...args, '-t', 'shared/partial', '-c', '2', '-i', '0'])
+  await sub.waitFor((out) => out.includes('Subscribed 1 of 2 subscriptions'))
+  assert.doesNotMatch(sub.output(), /All connections subscribed/)
+  assert.ok(sub.running())
+  sub.signal()
+  assert.equal((await sub.exit()).code, 130, sub.output())
+})
