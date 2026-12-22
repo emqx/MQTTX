@@ -625,8 +625,9 @@
 
       <template v-if="showReasoning">
         <el-row class="settings-item" type="flex" justify="space-between" align="middle">
-          <label for="agent-reasoning">{{ $t('settings.agentReasoning') }}</label>
-          <AgentReasoningSlider
+          <label id="agent-reasoning-label">{{ $t('settings.agentReasoning') }}</label>
+          <AgentReasoningOptions
+            aria-labelledby="agent-reasoning-label"
             :model="aiConfig.model"
             :value="agentReasoning"
             :disabled="!enableAgent"
@@ -710,7 +711,7 @@ import { BATCH_SUMMARY_ITEMS, BATCH_SUMMARY_BYTES } from '@/utils/batchPayload'
 import { formatBytes } from '@/utils/formatter'
 
 import { applyLangChange, applyThemeChange, themeFromOs } from '@/utils/settingsEffects'
-import AgentReasoningSlider from '@/components/agent/AgentReasoningSlider.vue'
+import AgentReasoningOptions from '@/components/agent/AgentReasoningOptions.vue'
 import MCPSettings from '@/components/agent/MCPSettings.vue'
 import PayloadSizeControl from '@/components/PayloadSizeControl.vue'
 import AiProviderIcon from '@/components/AiProviderIcon.vue'
@@ -723,7 +724,7 @@ import AiProviderIcon from '@/components/AiProviderIcon.vue'
     MCPSettings,
     PayloadSizeControl,
     AiProviderIcon,
-    AgentReasoningSlider,
+    AgentReasoningOptions,
   },
   directives: {
     ClickOutside,
