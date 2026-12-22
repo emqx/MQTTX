@@ -8,9 +8,10 @@
     <div class="suggestions">
       <button v-for="s in suggestions" :key="s.skill" class="suggestion" @click="$emit('suggest', message(s))">
         <i class="s-ico" :class="skillIcons[s.skill]"></i>
-        <span
-          >{{ $t(s.titleKey) }}<small>{{ hint(s) }}</small></span
-        >
+        <span>
+          {{ $t(s.titleKey) }}
+          <small>{{ $t(`agent.skills.${s.skill}.name`) }}</small>
+        </span>
       </button>
     </div>
   </div>
@@ -56,10 +57,6 @@ export default class AgentWelcome extends Vue {
       skill: 'client_code',
     },
   ]
-
-  private hint(s: Suggestion): string {
-    return `${this.$t('agent.suggestions.skill')} · ${this.$t(`agent.skills.${s.skill}.name`)}`
-  }
 
   private message(s: Suggestion): OutgoingMessage {
     return { content: s.prompt, attachments: [], skill: { skill: s.skill } }

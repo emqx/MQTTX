@@ -74,8 +74,8 @@
           </el-form-item>
         </el-col>
         <el-col v-if="isClientConnected" :span="24" class="batch-negotiation">
-          {{ $t('connections.batchNegotiationLabel') }}: {{ $t(`connections.${batchNegotiation}`) }} ·
-          {{ $t('connections.brokerMaximumPacketSize') }}: {{ maximumPacketSizeLabel }}
+          <span>{{ $t('connections.batchNegotiationLabel') }}: {{ $t(`connections.${batchNegotiation}`) }}</span>
+          <span>{{ $t('connections.brokerMaximumPacketSize') }}: {{ maximumPacketSizeLabel }}</span>
         </el-col>
         <el-col :span="24">
           <el-button
@@ -312,6 +312,9 @@ export default class ConnectionInfo extends Vue {
     }
   }
   .batch-negotiation {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 12px;
     color: var(--color-text-tips);
     font-size: 12px;
   }

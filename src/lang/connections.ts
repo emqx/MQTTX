@@ -1343,13 +1343,21 @@ export default {
     hu: 'MQTT 3.1 esetén a Batch nem támogatott',
     ko: 'MQTT 3.1에서는 Batch를 지원하지 않습니다',
   },
-  batchStatus: {
-    zh: '每行一条 · {count} 条 · {bytes} B / {max} B',
-    en: 'One item per line · {count} item · {bytes} B / {max} B | One item per line · {count} items · {bytes} B / {max} B',
-    tr: 'Satır başına bir öğe · {count} öğe · {bytes} B / {max} B',
-    ja: '1行1件 · {count} 件 · {bytes} B / {max} B',
-    hu: 'Soronként egy elem · {count} elem · {bytes} B / {max} B',
-    ko: '한 줄에 한 항목 · {count}개 · {bytes} B / {max} B',
+  batchInputHint: {
+    zh: '每行一条',
+    en: 'One item per line',
+    tr: 'Satır başına bir öğe',
+    ja: '1行1件',
+    hu: 'Soronként egy elem',
+    ko: '한 줄에 한 항목',
+  },
+  batchItemCount: {
+    zh: '{count} 条',
+    en: '{count} item | {count} items',
+    tr: '{count} öğe',
+    ja: '{count} 件',
+    hu: '{count} elem',
+    ko: '{count}개',
   },
   batchSettingsConfirm: {
     zh: '开启 Batch 将自动修改以下设置：{changes}',

@@ -9,7 +9,11 @@
       </span>
       <span class="count" :class="{ shimmer: running && !hasAwaiting }">{{ headText }}</span>
       <code v-if="collapsed" class="tool-names">{{ toolNames }}</code>
-      <span class="meta">{{ metaText }}</span>
+      <span class="meta">
+        <span v-if="!running && errorCount">{{ $t('agent.groupFailed', { n: errorCount }) }}</span>
+        <span v-if="!running && deniedCount">{{ $t('agent.groupDenied', { n: deniedCount }) }}</span>
+        <span v-if="elapsed">{{ elapsed }}</span>
+      </span>
       <i class="chev el-icon-arrow-down" aria-hidden="true"></i>
     </button>
     <div class="steps-collapse">
@@ -75,15 +79,6 @@ export default class AgentStepGroup extends Vue {
   get toolNames(): string {
     const names = this.steps.map((step) => parseMCPToolName(step.toolName)?.tool ?? step.toolName)
     return [...new Set(names)].join(', ')
-  }
-
-  get metaText(): string {
-    const parts: string[] = []
-    if (!this.running && this.errorCount) parts.push(this.$t('agent.groupFailed', { n: this.errorCount }) as string)
-    if (!this.running && this.deniedCount) parts.push(this.$t('agent.groupDenied', { n: this.deniedCount }) as string)
-    const elapsed = this.elapsed
-    if (elapsed) parts.push(elapsed)
-    return parts.join(' · ')
   }
 
   get elapsed(): string {

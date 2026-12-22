@@ -229,7 +229,7 @@ export default class AgentStep extends Vue {
     const showsConnectionSuffix = ['subscribe', 'unsubscribe', 'publish'].includes(this.part.toolName)
     const withConnection =
       showsConnectionSuffix && this.connectionName
-        ? `${withTitle} <span class="conn">· ${escapeHtml(this.connectionName)}</span>`
+        ? `${withTitle} <span class="conn">${escapeHtml(this.connectionName)}</span>`
         : withTitle
     return withConnection + suffix
   }

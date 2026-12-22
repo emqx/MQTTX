@@ -118,7 +118,7 @@ export default {
     ja: '必要に応じて拡張・縮小でき、Dedicated の接続数に上限はありません。',
     tr: 'İhtiyaca göre ölçeklendirin; Dedicated sürümünde bağlantı sayısı sınırsızdır.',
     hu: 'Igény szerinti skálázás; a Dedicated csomagban a kapcsolatok száma korlátlan.',
-    ko: '필요에 따라 확장·축소하며, Dedicated는 연결 수 제한이 없습니다.',
+    ko: '필요에 따라 규모를 조절할 수 있으며, Dedicated는 연결 수 제한이 없습니다.',
   },
   login: {
     zh: '在浏览器中登录',

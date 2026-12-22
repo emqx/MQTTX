@@ -30,9 +30,9 @@
     </div>
     <!-- Sub topics section -->
     <div v-if="node.subTopicCount > 0">
-      <div>
-        {{ $t('connections.subTopics') }} ({{ node.subTopicCount }} ·
-        {{ $tc('viewer.levelCount', subTopicLevels, { count: subTopicLevels }) }})
+      <div class="flex justify-between">
+        <span>{{ $t('connections.subTopics') }} ({{ node.subTopicCount }})</span>
+        <span>{{ $tc('viewer.levelCount', subTopicLevels, { count: subTopicLevels }) }}</span>
       </div>
       <div class="mt-2">
         <el-tag

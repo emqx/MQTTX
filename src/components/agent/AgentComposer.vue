@@ -18,9 +18,18 @@
     </div>
 
     <div class="menu model-menu" :class="{ show: showModelMenu }" data-test="model-menu" @click.stop>
-      <div v-if="modelProvider" class="menu-title">
-        <ai-provider-icon :provider="modelProvider.value" />
-        <span>{{ modelProvider.value }}</span>
+      <div class="menu-title">
+        <ai-provider-icon v-if="modelProvider" :provider="modelProvider.value" />
+        <span>{{ modelProvider ? modelProvider.value : $t('settings.model') }}</span>
+        <button
+          type="button"
+          class="icon-btn"
+          :aria-label="$t('agent.modelSettings')"
+          :data-tip="$t('agent.modelSettings')"
+          @click="$emit('open-settings')"
+        >
+          <i class="el-icon-setting"></i>
+        </button>
       </div>
       <div v-if="modelOptions.length > 5" class="model-search">
         <i class="el-icon-search" aria-hidden="true"></i>
@@ -65,9 +74,6 @@
           <i class="el-icon-arrow-down"></i>
         </span>
       </label>
-      <button type="button" class="opt settings" @click="$emit('open-settings')">
-        <span class="t">{{ $t('agent.modelSettings') }}</span>
-      </button>
     </div>
 
     <div class="menu skill-menu" :class="{ show: skillMenuOpen }" data-test="skill-menu" @click.stop>
@@ -305,9 +311,8 @@
           @compact-now="$emit('compact-now')"
         />
         <button type="button" class="model" :title="$t('agent.changeModel')" @click.stop="toggleModelMenu">
-          <ai-provider-icon :provider="modelProvider ? modelProvider.value : ''" :model="model" />
           <span class="model-label">{{ modelLabel }}</span>
-          <span v-if="showModelLevel" class="model-level">· {{ $t(levelLabel(currentReasoning)) }}</span>
+          <span v-if="showModelLevel" class="model-level">{{ $t(levelLabel(currentReasoning)) }}</span>
           <i class="caret el-icon-arrow-down"></i>
         </button>
         <button
@@ -935,7 +940,7 @@ export default class AgentComposer extends Vue {
 
   private attachmentMeta({ kind, size }: ComposerAttachment): string {
     const label = kind === 'image' ? 'agent.attachments.kindImage' : 'agent.attachments.kindText'
-    return `${this.$t(label)} · ${formatBytes(size)}`
+    return `${this.$t(label)} (${formatBytes(size)})`
   }
 
   private warn(key: string) {
@@ -994,7 +999,7 @@ export default class AgentComposer extends Vue {
     }
     if (option.vision !== false) details.push(this.$t('agent.modelSelector.vision'))
     if (option.reasoning !== false) details.push(this.$t('agent.modelSelector.reasoning'))
-    return details.join(' · ')
+    return details.join('\n')
   }
 
   private chooseModel(model: string) {

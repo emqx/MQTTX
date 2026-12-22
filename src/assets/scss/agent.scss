@@ -393,10 +393,6 @@
   &.is-full .agent-header .conv-title {
     display: inline;
   }
-  .agent-header .conv-title::before {
-    content: '·';
-    margin-right: 8px;
-  }
   &.is-empty .agent-header .conv-title {
     display: none;
   }
@@ -1180,6 +1176,8 @@
     color: transparent;
   }
   .steps-head .meta {
+    display: flex;
+    gap: var(--agent-space-2);
     color: var(--color-text-light);
     margin-left: auto;
     font-size: 12px;
@@ -2339,7 +2337,7 @@
     border: 1px solid transparent;
     border-radius: var(--agent-radius-sm);
     font-size: 12px;
-    color: var(--color-text-tips);
+    color: var(--color-text-default);
     background: transparent;
     cursor: pointer;
   }
@@ -2350,7 +2348,7 @@
     white-space: nowrap;
   }
   .model:hover {
-    color: var(--color-text-default);
+    color: var(--color-text-title);
   }
   /* The same 28px as the pills and the model button, so the bar reads as one row */
   .send {
@@ -2431,7 +2429,7 @@
     bottom: var(--menu-bottom);
     left: auto;
     right: var(--agent-space-4);
-    width: 288px;
+    width: min(248px, calc(100% - 2 * var(--agent-space-4)));
     /* Leave room for the panel header and scroll only the model list in short panels. */
     max-height: calc(100cqh - var(--menu-bottom) - 64px);
     &.show {
@@ -2492,14 +2490,12 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .model-menu .opt.settings {
-    margin-top: var(--agent-space-1);
-    border-top: 1px solid var(--color-border-default);
-    border-radius: 0 0 var(--agent-radius-sm) var(--agent-radius-sm);
+  .model-menu .menu-title {
+    padding: 0 var(--agent-space-1) 0 var(--agent-space-3);
   }
-  .model-menu .opt.settings .t {
-    font-weight: 400;
-    color: var(--color-text-default);
+  .model-menu .icon-btn {
+    margin-left: auto;
+    font-size: 15px;
   }
   .model-reasoning {
     display: flex;
@@ -2544,10 +2540,10 @@
     color: var(--color-text-light);
     pointer-events: none;
   }
-  /* Current strength next to the model name, in the muted text colour; the name truncates first */
+  /* Truncate the model name before the selected level. */
   .model .model-level {
     flex: none;
-    color: var(--color-text-light);
+    margin-inline-start: var(--agent-space-1);
     white-space: nowrap;
   }
   // Icon-font glyphs centered on the first text line
