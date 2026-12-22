@@ -59,7 +59,8 @@ subscription identifier and `-Wt` and `-Wm` for the will topic and message.
   new session, the CLI requests the filters again. Both subscription commands
   stop if every filter is denied.
 - A QoS 0 publish completes on a successful local write. QoS 1 and 2 wait for
-  the SDK receipt. If delivery is uncertain, `pub` reports
+  the SDK receipt. With the default clean session, a disconnect before that
+  receipt ends `pub` even with retries enabled. If delivery is uncertain, `pub` reports
   `Publish outcome unknown` and exits unsuccessfully. A timeout does not cancel
   an outstanding operation. Check the application before retrying to avoid duplicates.
 - `bench pub -L` limits submissions across all clients. Each operation counts
