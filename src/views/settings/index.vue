@@ -623,21 +623,15 @@
       </el-row>
       <el-divider></el-divider>
 
-      <template v-if="reasoningLevels.length">
+      <template v-if="showReasoning">
         <el-row class="settings-item" type="flex" justify="space-between" align="middle">
-          <el-col :span="18">
-            <label>{{ $t('settings.agentReasoning') }}</label>
-          </el-col>
-          <el-col :span="6">
-            <el-select size="mini" :value="currentReasoning" :disabled="!enableAgent" @change="handleReasoningChange">
-              <el-option
-                v-for="level in reasoningLevels"
-                :key="level"
-                :value="level"
-                :label="$t(levelLabel(level))"
-              ></el-option>
-            </el-select>
-          </el-col>
+          <label for="agent-reasoning">{{ $t('settings.agentReasoning') }}</label>
+          <AgentReasoningSlider
+            :model="aiConfig.model"
+            :value="agentReasoning"
+            :disabled="!enableAgent"
+            @change="handleReasoningChange"
+          />
         </el-row>
         <el-divider></el-divider>
       </template>
@@ -692,14 +686,8 @@ import ExportData from '@/components/ExportData.vue'
 import ClearUpHistoryData from '@/components/ClearUpHistoryData.vue'
 import ClickOutside from 'vue-click-outside'
 import _ from 'lodash'
-import {
-  AImodelsOptions,
-  AIAPIHostOptions,
-  getModelLabel,
-  getReasoningEfforts,
-  supportsReasoning,
-} from '@/utils/ai/models'
-import { effectiveReasoning, reasoningLabelKey, reasoningLevelsFor, type AgentReasoning } from '@/utils/ai/reasoning'
+import { AImodelsOptions, AIAPIHostOptions, getModelLabel, supportsReasoning } from '@/utils/ai/models'
+import type { AgentReasoning } from '@/utils/ai/reasoning'
 import type { PermissionMode } from '@/utils/ai/agent/approval'
 import { isAutoConfirmedInSession, rememberAutoConfirmed } from '@/utils/ai/agent/permissionMode'
 import {
@@ -722,12 +710,21 @@ import { BATCH_SUMMARY_ITEMS, BATCH_SUMMARY_BYTES } from '@/utils/batchPayload'
 import { formatBytes } from '@/utils/formatter'
 
 import { applyLangChange, applyThemeChange, themeFromOs } from '@/utils/settingsEffects'
+import AgentReasoningSlider from '@/components/agent/AgentReasoningSlider.vue'
 import MCPSettings from '@/components/agent/MCPSettings.vue'
 import PayloadSizeControl from '@/components/PayloadSizeControl.vue'
 import AiProviderIcon from '@/components/AiProviderIcon.vue'
 
 @Component({
-  components: { ImportData, ExportData, ClearUpHistoryData, MCPSettings, PayloadSizeControl, AiProviderIcon },
+  components: {
+    ImportData,
+    ExportData,
+    ClearUpHistoryData,
+    MCPSettings,
+    PayloadSizeControl,
+    AiProviderIcon,
+    AgentReasoningSlider,
+  },
   directives: {
     ClickOutside,
   },
@@ -808,15 +805,8 @@ export default class Settings extends Vue {
     return getModelLabel(this.aiConfig.model)
   }
 
-  /** The levels the selected model offers */
-  get reasoningLevels(): AgentReasoning[] {
-    const { model } = this.aiConfig
-    return supportsReasoning(model) ? reasoningLevelsFor(getReasoningEfforts(model)) : []
-  }
-
-  /** The stored level as it applies to the selected model */
-  get currentReasoning(): AgentReasoning {
-    return effectiveReasoning(this.agentReasoning, getReasoningEfforts(this.aiConfig.model))
+  get showReasoning(): boolean {
+    return supportsReasoning(this.aiConfig.model)
   }
 
   private langOptions: Options[] = [
@@ -1029,10 +1019,6 @@ export default class Settings extends Vue {
     } else {
       this.actionBatchMaxBytes({ batchMaxBytes: value })
     }
-  }
-
-  private levelLabel(level: AgentReasoning): string {
-    return reasoningLabelKey(level, getReasoningEfforts(this.aiConfig.model))
   }
 
   private handleReasoningChange(value: AgentReasoning) {
