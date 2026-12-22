@@ -3,6 +3,7 @@ name: Rust CLI preview
 on:
   pull_request:
     paths:
+      - 'cli/.nvmrc'
       - 'cli-rs/**'
       - 'tests/cli/**'
       - '.github/workflows/cli_rs_preview.yaml'
