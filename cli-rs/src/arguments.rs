@@ -174,7 +174,12 @@ pub fn parse() -> Cli {
     let matches = command.try_get_matches_from(args).unwrap_or_else(|err| {
         // The desktop installer and scripts parse the first line as a version.
         if err.kind() == clap::error::ErrorKind::DisplayVersion {
-            println!("{}", env!("CARGO_PKG_VERSION"));
+            if let Err(err) = crate::log::line(env!("CARGO_PKG_VERSION")) {
+                if err.kind() != std::io::ErrorKind::BrokenPipe {
+                    crate::log::fail(&err.to_string());
+                    std::process::exit(1);
+                }
+            }
             std::process::exit(0);
         }
         if !err.use_stderr() {
