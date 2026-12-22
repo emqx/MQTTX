@@ -1,0 +1,120 @@
+name: Rust CLI preview
+
+on:
+  pull_request:
+    paths:
+      - 'cli-rs/**'
+      - 'tests/cli/**'
+      - '.github/workflows/cli_rs_preview.yaml'
+      - '!**/*.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.crate.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: crate
+        working-directory: cli-rs
+        run: |
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "mqttx-cli-rs").version')
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+-preview-rs\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    name: Package ${{ matrix.platform }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x64, runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { platform: linux-arm64, runner: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          - { platform: macos-x64, runner: macos-15-intel, target: x86_64-apple-darwin }
+          - { platform: macos-arm64, runner: macos-15, target: aarch64-apple-darwin }
+          - { platform: win-x64, runner: windows-2025, target: x86_64-pc-windows-msvc }
+          - { platform: win-arm64, runner: windows-11-arm, target: aarch64-pc-windows-msvc }
+    runs-on: ${{ matrix.runner }}
+    services:
+      emqx:
+        image: ${{ startsWith(matrix.platform, 'linux-') && 'emqx/emqx:6.3.3' || '' }}
+        ports:
+          - 1883:1883
+          - 8883:8883
+        options: >-
+          --health-cmd "emqx ctl status"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      MQTTX_VERSION: ${{ needs.version.outputs.version }}
+      MQTTX_TARGET: rust
+      TARGET: ${{ matrix.target }}
+      EXT: ${{ startsWith(matrix.platform, 'win-') && '.exe' || '' }}
+      ASSET: mqttx-cli-rs-${{ matrix.platform }}${{ startsWith(matrix.platform, 'win-') && '.exe' || '' }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.94.0
+          targets: ${{ matrix.target }}
+      - name: Stage the native binary
+        working-directory: cli-rs
+        run: |
+          cargo build --release --locked --target "$TARGET"
+          mkdir -p ../dist
+          cp "target/$TARGET/release/mqttx$EXT" "../dist/$ASSET"
+          if [[ $RUNNER_OS == macOS ]]; then
+            codesign --sign - --force "../dist/$ASSET"
+            codesign --verify --strict "../dist/$ASSET"
+          fi
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: cli/.nvmrc
+          architecture: ${{ endsWith(matrix.platform, '-arm64') && 'arm64' || 'x64' }}
+      - name: Test the staged executable
+        working-directory: tests/cli
+        run: |
+          command -v yarn >/dev/null 2>&1 || npm install -g yarn@1
+          yarn install --frozen-lockfile
+          export MQTTX_BIN="../../dist/$ASSET"
+          yarn test:package
+          if [[ $RUNNER_OS == Linux ]]; then
+            yarn test:live
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ASSET }}
+          path: dist/${{ env.ASSET }}
+          if-no-files-found: error
+          retention-days: 7
+
+  bundle:
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mqttx-cli-rs-*
+          merge-multiple: true
+          path: dist
+      - name: Check the asset set and generate checksums
+        working-directory: dist
+        run: |
+          assets=(mqttx-cli-rs-{linux,macos}-{x64,arm64} mqttx-cli-rs-win-{x64,arm64}.exe)
+          diff -u <(printf '%s\n' "${assets[@]}" | sort) <(ls -1A | sort)
+          sha256sum "${assets[@]}" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-preview-${{ needs.version.outputs.version }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
