@@ -83,7 +83,7 @@ sh mqttx-install.sh
 
 ### Rust preview
 
-Both editions use `mqttx`. The [Rust preview](cli-rs/README.md) covers `conn`, `pub`, `sub` and all three benchmark commands on Linux with glibc, macOS and Windows. It reads the existing configuration. Check command help before relying on a Node option or output format.
+Both editions use `mqttx`. The [Rust preview](cli-rs/README.md) covers `conn`, `pub`, `sub` and all three benchmark commands on Linux (glibc 2.34 or later), macOS and Windows. It reads the existing configuration. Check command help before relying on a Node option or output format.
 
 Check for a published `cli-rs-v` [pre-release](https://github.com/emqx/MQTTX/releases) and confirmation that the installers support preview selection. Older installers can ignore the selector and install stable. Until the scripts are available, use the [manual download instructions](cli-rs/README.md#try-a-published-preview). Keep npm and Homebrew installations under their original package manager.
 
@@ -94,9 +94,15 @@ curl -fsSL https://emqx.sh/mqttx | sh -s -- --preview-rs
 ```
 
 ```powershell
-$env:MQTTX_CHANNEL = 'preview-rs'
-try { irm https://emqx.sh/mqttx.ps1 | iex }
-finally { Remove-Item Env:MQTTX_CHANNEL }
+& {
+  $previous = $env:MQTTX_CHANNEL
+  try {
+    $env:MQTTX_CHANNEL = 'preview-rs'
+    irm https://emqx.sh/mqttx.ps1 | iex
+  } finally {
+    $env:MQTTX_CHANNEL = $previous
+  }
+}
 ```
 
 Clear an existing `MQTTX_VERSION` override for the latest preview, or set it to the exact preview version, for example `0.1.0-preview-rs.1`. The installer downloads from GitHub, verifies the SHA256 checksum and checks the version before replacing its current binary.

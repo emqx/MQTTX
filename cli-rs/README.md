@@ -10,7 +10,8 @@ Use `mqttx --help` to identify the edition and its commands.
 
 Each preview ships single-file binaries and a `SHA256SUMS` file. The names
 use `mqttx-cli-rs-{linux,macos,win}-{x64,arm64}`, with `.exe` on Windows.
-Linux builds target glibc. The installed command is `mqttx` on every platform.
+The first Linux builds require glibc 2.34 or later and are tested on Ubuntu 22.04.
+The installed command is `mqttx` on every platform.
 
 ## Try a published preview
 
