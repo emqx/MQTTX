@@ -264,7 +264,7 @@ async fn all_connected(stats: &Stats, count: u32, start: Instant) -> bool {
         sleep(Duration::from_millis(5)).await;
     }
     if log::tty() {
-        println!();
+        log::line("");
     }
     log::s_success(&format!(
         "Created {count} connections in {}s",
@@ -340,8 +340,8 @@ async fn interruptible(
             if let Err(e) = interrupt {
                 return exit_err(&e.to_string());
             }
-            if log::tty() { println!(); }
-            println!("{}", summary());
+            if log::tty() { log::line(""); }
+            log::line(summary());
             130
         }
         code = work => code,
@@ -535,19 +535,19 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
         tokio::select! {
             biased;
             _ = stats.finished.notified() => {
-                println!("{}", stats.summary());
+                log::line(stats.summary());
                 if stats.total.load(Relaxed) != limit { return 1; }
                 log::success(&format!("All {limit} messages have been sent, reaching the limit of {limit}."));
                 return 0;
             }
             _ = stats.stopped.notified() => {
-                println!("{}", stats.summary());
+                log::line(stats.summary());
                 return 1;
             }
             _ = tick.tick() => {
                 let total = stats.total.load(Relaxed);
                 let line = format!("Published total: {total}, message rate: {}/s", rate.sample(Instant::now(), total));
-                if c.verbose { println!("{line}") } else { log::interactive(&line) }
+                if c.verbose { log::line(&line) } else { log::interactive(&line) }
             }
         }
     }
@@ -679,7 +679,7 @@ async fn subscribe(c: BenchSubCmd, stats: &Arc<Stats>) -> i32 {
             _ = tick.tick() => {
                 let total = stats.total.load(Relaxed);
                 let line = format!("Received total: {total}, rate: {}/s", rate.sample(Instant::now(), total));
-                if c.verbose { println!("{line}") } else { log::interactive(&line) }
+                if c.verbose { log::line(&line) } else { log::interactive(&line) }
             }
         }
     }

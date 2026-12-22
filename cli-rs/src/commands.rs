@@ -89,7 +89,7 @@ fn response_info(requested: bool, response: Option<String>) {
 fn exit_hint() -> tokio::task::JoinHandle<()> {
     tokio::spawn(async {
         tokio::time::sleep(Duration::from_secs(1)).await;
-        println!("- Press Ctrl+C to disconnect and exit");
+        log::line("- Press Ctrl+C to disconnect and exit");
     })
 }
 
@@ -257,6 +257,20 @@ async fn send_message(
     }
 }
 
+/// Follows the connection while `pub` has nothing to send. Returns whether it is
+/// online, or `None` once the retry settings say to stop.
+fn idle_event(event: Result<Event, PollError>, online: bool, retry: &mut Retry) -> Option<bool> {
+    match event {
+        Ok(Event::ConnAck { .. }) => {
+            retry.times = 0;
+            log::success("Connected");
+            Some(true)
+        }
+        Ok(_) => Some(online),
+        Err(e) => retry.again(&e, false).then_some(false),
+    }
+}
+
 pub async fn publish(mut c: PubCmd) -> i32 {
     let conn = match resolve(&mut c.common, c.client_id.clone()) {
         Ok(v) => v,
@@ -302,6 +316,7 @@ pub async fn publish(mut c: PubCmd) -> i32 {
                     "Connected"
                 });
                 response_info(c.req_response_info, response_information);
+                retry.times = 0;
                 break;
             }
             Ok(_) => {}
@@ -314,10 +329,12 @@ pub async fn publish(mut c: PubCmd) -> i32 {
     }
     if interactive {
         let _hint = exit_hint();
+        let mut online = true;
         let mut lines = tokio::io::BufReader::new(tokio::io::stdin()).lines();
         loop {
             tokio::select! {
-                result = lines.next_line() => match result {
+                // Leave input unread until there is a connection to publish it on.
+                result = lines.next_line(), if online => match result {
                     Ok(Some(line)) => {
                         let body = match payload::encode(line.trim().as_bytes(), c.format.as_deref()) {
                             Ok(body) => body, Err(e) => return exit_err(&e),
@@ -327,18 +344,18 @@ pub async fn publish(mut c: PubCmd) -> i32 {
                     Ok(None) => break,
                     Err(e) => return exit_err(&e.to_string()),
                 },
-                event = el.poll() => if let Err(e) = event { return exit_err(&e.to_string()); },
+                event = el.poll() => match idle_event(event, online, &mut retry) {
+                    Some(now) => online = now,
+                    None => return 1,
+                },
             }
         }
     } else {
         let count = messages.len();
         if multiline && count == 0 {
             // Node remains connected if piped input contained no non-empty lines.
-            loop {
-                if let Err(e) = el.poll().await {
-                    return exit_err(&e.to_string());
-                }
-            }
+            while idle_event(el.poll().await, true, &mut retry).is_some() {}
+            return 1;
         }
         if multiline {
             log::wait(&format!("Publishing {count} messages..."));
@@ -394,7 +411,7 @@ fn print_message(
             None => packet::buffer(&m.payload),
         };
         let out = json!({"topic": topic, "payload": shown, "packet": packet::publish(m, v5, true)});
-        println!("{}", serde_json::to_string_pretty(&out).unwrap());
+        log::line(serde_json::to_string_pretty(&out).unwrap());
         return;
     }
     let label = |l: &str| {
@@ -426,13 +443,9 @@ fn print_message(
     if let Some(users) = packet::user_properties(&m.properties) {
         items.push(format!("{}: {}", label("userProperties"), users));
     }
-    use std::io::Write;
-    let mut out = std::io::stdout().lock();
-    let _ = writeln!(out, "{}", items.join(", "));
+    let head = items.join(", ");
     match decoded {
-        Some(s) => {
-            let _ = writeln!(out, "{s}\n");
-        }
+        Some(s) => log::line(format_args!("{head}\n{s}\n")),
         None => {
             let preview = &m.payload[..m.payload.len().min(50)];
             let suffix = if preview.len() < m.payload.len() {
@@ -440,7 +453,7 @@ fn print_message(
             } else {
                 ""
             };
-            let _ = writeln!(out, "{preview:02x?}{suffix}\n");
+            log::line(format_args!("{head}\n{preview:02x?}{suffix}\n"));
         }
     }
 }
