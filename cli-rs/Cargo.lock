@@ -368,6 +368,7 @@ dependencies = [
  "futures-util",
  "getrandom",
  "rmp-serde",
+ "serde",
  "serde_json",
  "tokio",
 ]

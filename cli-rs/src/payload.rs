@@ -3,6 +3,7 @@ use base64::{
     engine::general_purpose::{GeneralPurpose, NO_PAD, STANDARD},
     Engine,
 };
+use serde::{Serialize, Serializer};
 use serde_json::Value;
 
 pub const FORMATS: [&str; 6] = ["base64", "json", "hex", "binary", "cbor", "msgpack"];
@@ -30,6 +31,34 @@ fn json(bytes: &[u8]) -> Result<Value, String> {
         };
         format!("SyntaxError: Unexpected {token} in JSON at position {position}")
     })
+}
+
+/// JSON text keeps every digit of a number (`arbitrary_precision`). serde_json
+/// represents such numbers as a private map in other formats, so CBOR and
+/// MessagePack need the native number instead.
+struct Native<'a>(&'a Value);
+
+impl Serialize for Native<'_> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self.0 {
+            Value::Number(n) => {
+                if let Some(n) = n.as_u64() {
+                    s.serialize_u64(n)
+                } else if let Some(n) = n.as_i64() {
+                    s.serialize_i64(n)
+                } else if let Some(n) = n.as_f64() {
+                    s.serialize_f64(n)
+                } else {
+                    Err(serde::ser::Error::custom(format!(
+                        "Number out of range: {n}"
+                    )))
+                }
+            }
+            Value::Array(items) => s.collect_seq(items.iter().map(Native)),
+            Value::Object(fields) => s.collect_map(fields.iter().map(|(k, v)| (k, Native(v)))),
+            other => other.serialize(s),
+        }
+    }
 }
 
 /// Encodes user input before publishing.
@@ -69,10 +98,10 @@ pub fn encode(input: &[u8], format: Option<&str>) -> Result<Vec<u8>, String> {
         Some("json") => serde_json::to_vec(&json(input)?).unwrap(),
         Some("cbor") => {
             let mut out = Vec::new();
-            ciborium::into_writer(&json(input)?, &mut out).map_err(|e| e.to_string())?;
+            ciborium::into_writer(&Native(&json(input)?), &mut out).map_err(|e| e.to_string())?;
             out
         }
-        Some("msgpack") => rmp_serde::to_vec(&json(input)?).map_err(|e| e.to_string())?,
+        Some("msgpack") => rmp_serde::to_vec(&Native(&json(input)?)).map_err(|e| e.to_string())?,
         _ => input.to_vec(),
     })
 }
@@ -154,7 +183,7 @@ pub fn generate(size: &str) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{encode, parse_size};
+    use super::{decode, encode, parse_size};
 
     #[test]
     fn accepts_node_buffer_encodings() {
@@ -167,6 +196,20 @@ mod tests {
             encode("AB 01 💬".as_bytes(), Some("hex")).unwrap(),
             [0xab, 1]
         );
+    }
+
+    #[test]
+    fn binary_formats_use_native_numbers() {
+        let input = br#"{"n":[1,-2,1.5]}"#;
+        let cbor = encode(input, Some("cbor")).unwrap();
+        assert_eq!(cbor, b"\xa1\x61n\x83\x01\x21\xf9\x3e\x00");
+        let msgpack = encode(input, Some("msgpack")).unwrap();
+        assert_eq!(msgpack, b"\x81\xa1n\x93\x01\xfe\xcb\x3f\xf8\0\0\0\0\0\0");
+        for (format, bytes) in [("cbor", cbor), ("msgpack", msgpack)] {
+            let shown = decode(&bytes, Some(format)).unwrap().unwrap();
+            assert_eq!(encode(shown.as_bytes(), Some("json")).unwrap(), input);
+        }
+        assert!(encode(b"1e999", Some("cbor")).is_err());
     }
 
     #[test]
