@@ -1,4 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm'
+import { DEFAULT_AI_API_HOST, DEFAULT_AI_MODEL } from '../../utils/data'
 
 @Entity('SettingEntity')
 export default class SettingEntity {
@@ -38,13 +39,13 @@ export default class SettingEntity {
   @Column({ type: 'boolean', default: true })
   enableAgent!: boolean
 
-  @Column({ type: 'varchar', default: 'https://api.deepseek.com/v1' })
+  @Column({ type: 'varchar', default: DEFAULT_AI_API_HOST })
   openAIAPIHost!: string
 
   @Column({ type: 'varchar', default: '' })
   openAIAPIKey!: string
 
-  @Column({ type: 'varchar', default: 'deepseek-flash' })
+  @Column({ type: 'varchar', default: DEFAULT_AI_MODEL })
   model!: string
 
   @Column({ type: 'simple-enum', enum: ['debug', 'info', 'warn', 'error'], default: 'info' })

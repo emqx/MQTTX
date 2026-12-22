@@ -1,4 +1,4 @@
-import type { AIModel, AImodelsOptionsModel, ReasoningEffort } from '@/types/agent'
+import type { AIModel, AIModelOption, AImodelsOptionsModel, ReasoningEffort } from '@/types/agent'
 
 import basePrompt from './prompts/base.txt'
 import { renderSkillList } from './agent/skills'
@@ -89,18 +89,7 @@ export const withPerplexityIntegrationHeader = (
     : options
 }
 
-/**
- * Configuration for available AI models across different providers.
- *
- * This array defines the supported AI models for MQTTX Agent, organized by provider.
- * Each provider entry includes:
- * - value: The provider name identifier
- * - children: Models available in the picker
- * - legacyModels: Presets from earlier releases that users may still have saved
- * - providerCreator: Function to create the appropriate provider instance
- *
- * The structure follows the AImodelsOptionsModel type defined in types/agent.ts
- */
+/** Only children appear in the picker. Legacy entries still resolve saved configurations. */
 export const AImodelsOptions: AImodelsOptionsModel = [
   {
     value: 'DeepSeek' as const,
@@ -742,7 +731,7 @@ export const AImodelsOptions: AImodelsOptionsModel = [
 /** Saved presets keep their provider and capabilities even after leaving the picker. */
 export const findModelEntry = (
   model: string,
-): { provider: AImodelsOptionsModel[number]; option: AImodelsOptionsModel[number]['children'][number] } | undefined => {
+): { provider: AImodelsOptionsModel[number]; option: AIModelOption } | undefined => {
   const matches = (option: { value: string }) => option.value === model
   for (const provider of AImodelsOptions) {
     const option = provider.children.find(matches) ?? provider.legacyModels?.find(matches)
@@ -776,20 +765,7 @@ export const supportsReasoning = (model: string): boolean => findModelEntry(mode
 export const getReasoningEfforts = (model: string): readonly ReasoningEffort[] | undefined =>
   findModelEntry(model)?.option.reasoningEfforts
 
-/**
- * Default API host options for different AI providers.
- *
- * This array contains the base URLs for various AI service providers:
- * - DeepSeek API endpoint
- * - OpenAI API endpoint
- * - Anthropic API endpoint
- * - xAI API endpoint
- * - Google API endpoint
- * - SiliconFlow API endpoint
- * - Azure OpenAI (constructed dynamically from resource name)
- *
- * These URLs are used when configuring the API client for each provider.
- */
+/** Host suggestions for Settings. Azure users supply their resource name. */
 export const AIAPIHostOptions = [
   { value: 'https://api.deepseek.com/v1' },
   { value: 'https://api.openai.com/v1' },

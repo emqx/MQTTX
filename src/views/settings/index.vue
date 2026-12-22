@@ -596,13 +596,13 @@
               v-if="showAIModelsSelect"
               class="ai-models-select"
               :options="AImodelsOptions"
-              :props="{ emitPath: false, label: 'label' }"
+              :props="{ emitPath: false }"
               :value="aiConfig.model"
               @change="handleAIConfigModelSelected"
             >
-              <template slot-scope="{ data }">
-                <ai-provider-icon :provider="optionIconProvider(data)" :model="optionIconModel(data)" />
-                <span>{{ data.label }}</span>
+              <template slot-scope="{ node }">
+                <ai-provider-icon :provider="node.path[0]" :model="node.path[1]" />
+                <span>{{ node.label }}</span>
               </template>
             </el-cascader-panel>
           </transition>
@@ -631,7 +631,7 @@
             :model="aiConfig.model"
             :value="agentReasoning"
             :disabled="!enableAgent"
-            @change="handleReasoningChange"
+            @change="actionSetAgentReasoning({ agentReasoning: $event })"
           />
         </el-row>
         <el-divider></el-divider>
@@ -823,16 +823,7 @@ export default class Settings extends Vue {
     { label: 'Dark', value: 'dark' },
     { label: 'Night', value: 'night' },
   ]
-  // The cascader reads `label` on every level, and providers are named by their value
-  private AImodelsOptions = AImodelsOptions.map((provider) => ({ ...provider, label: provider.value }))
-  // A model node only carries its own id, so remember which provider it came from for the model icon
-  private modelProviders: Record<string, string> = AImodelsOptions.reduce((providers, provider) => {
-    provider.children.forEach((child) => {
-      providers[child.value] = provider.value
-    })
-    return providers
-  }, {} as Record<string, string>)
-  private AIAPIHostOptions = AIAPIHostOptions
+  private AImodelsOptions = AImodelsOptions.map(({ value, children }) => ({ value, label: value, children }))
   private defaultAIAPIHost = DEFAULT_AI_API_HOST
   private defaultAIModel = DEFAULT_AI_MODEL
   private showImportData = false
@@ -1022,10 +1013,6 @@ export default class Settings extends Vue {
     }
   }
 
-  private handleReasoningChange(value: AgentReasoning) {
-    this.actionSetAgentReasoning({ agentReasoning: value })
-  }
-
   private async handleAIConfigChanged(action: 'apiKey' | 'model' | 'host') {
     const hasKey = !!(this.openAIAPIKey || this.aiConfig.openAIAPIKey)
     switch (action) {
@@ -1053,15 +1040,6 @@ export default class Settings extends Vue {
         this.actionSetOpenAIAPIHost({ openAIAPIHost: this.aiConfig.openAIAPIHost || DEFAULT_AI_API_HOST })
         break
     }
-  }
-
-  /** A cascader node with children is a provider, a leaf is a model */
-  private optionIconProvider(data: { value: string; children?: unknown[] }): string {
-    return data.children ? data.value : this.modelProviders[data.value] || ''
-  }
-
-  private optionIconModel(data: { value: string; children?: unknown[] }): string {
-    return data.children ? '' : data.value
   }
 
   private handleAIConfigModelSelected(value: App['model']) {
@@ -1108,7 +1086,7 @@ export default class Settings extends Vue {
   }
 
   private queryAIAPIHost(queryString: string, cb: (r: any[]) => void) {
-    cb(queryString ? this.AIAPIHostOptions.filter((item) => item.value.includes(queryString)) : this.AIAPIHostOptions)
+    cb(queryString ? AIAPIHostOptions.filter((item) => item.value.includes(queryString)) : AIAPIHostOptions)
   }
 
   private handleIgnoreQoS0MessageSwitchChange(value: boolean) {

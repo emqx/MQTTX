@@ -3,6 +3,7 @@ import { getContextWindow } from '@/utils/ai/agent/contextBudget'
 import { buildReasoningCallOptions } from '@/utils/ai/reasoning'
 import {
   AImodelsOptions,
+  findModelEntry,
   loadSystemPrompt,
   getModelProvider,
   getModelLabel,
@@ -100,14 +101,20 @@ describe('agent', () => {
     })
 
     it('should accept vision models', () => {
-      expect(supportsImages('deepseek-flash')).to.equal(true)
-      expect(supportsImages('gpt-6.1-terra')).to.equal(true)
-      expect(supportsImages('gemini-helium')).to.equal(true)
-      expect(supportsImages('claude-sonnet-4-6')).to.equal(true)
-      expect(supportsImages('command-a-plus-05-2026')).to.equal(true)
-      expect(supportsImages('glm-4.6v')).to.equal(true)
-      expect(supportsImages('qwen-3.8-27b')).to.equal(true)
-      expect(supportsImages('kimi-k3')).to.equal(true)
+      const vision = [
+        'deepseek-flash',
+        'gpt-6.1-terra',
+        'gemini-helium',
+        'claude-sonnet-4-6',
+        'command-a-plus-05-2026',
+        'glm-4.6v',
+        'qwen-3.8-27b',
+        'kimi-k3',
+      ]
+      for (const model of vision) {
+        expect(findModelEntry(model), model).to.exist
+        expect(supportsImages(model), model).to.equal(true)
+      }
     })
 
     it('should accept a model id the user typed', () => {
@@ -152,6 +159,7 @@ describe('agent', () => {
         'openai/gpt-6.3-astra',
       ]
       for (const model of adjustable) {
+        expect(findModelEntry(model), model).to.exist
         expect(supportsReasoning(model), model).to.equal(true)
       }
     })
