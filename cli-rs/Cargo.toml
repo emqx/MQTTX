@@ -1,6 +1,6 @@
 [package]
 name = "mqttx-cli-rs"
-version = "0.1.0"
+version = "0.1.0-preview-rs.1"
 edition = "2021"
 description = "MQTTX CLI Rust edition (preview)"
 

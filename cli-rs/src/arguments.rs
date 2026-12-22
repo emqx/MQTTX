@@ -172,6 +172,11 @@ pub fn parse() -> Cli {
     command.build();
     let args = normalize(&command, std::env::args().skip(1));
     let matches = command.try_get_matches_from(args).unwrap_or_else(|err| {
+        // The desktop installer and scripts parse the first line as a version.
+        if err.kind() == clap::error::ErrorKind::DisplayVersion {
+            println!("{}", env!("CARGO_PKG_VERSION"));
+            std::process::exit(0);
+        }
         if !err.use_stderr() {
             err.exit();
         }

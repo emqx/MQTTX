@@ -357,7 +357,7 @@ dependencies = [
 
 [[package]]
 name = "mqttx-cli-rs"
-version = "0.1.0"
+version = "0.1.0-preview-rs.1"
 dependencies = [
  "async-trait",
  "base64",
