@@ -6,43 +6,62 @@ pub fn tty() -> bool {
     std::io::stdout().is_terminal()
 }
 
+/// Writes to stdout. A closed pipe, such as `| head -1`, ends the command normally.
+fn output(write: impl FnOnce(&mut std::io::StdoutLock) -> std::io::Result<()>) {
+    let mut out = std::io::stdout().lock();
+    if let Err(e) = write(&mut out).and_then(|()| out.flush()) {
+        if e.kind() == std::io::ErrorKind::BrokenPipe {
+            std::process::exit(0);
+        }
+        status(format_args!("✖ Cannot write to stdout: {e}"));
+        std::process::exit(1);
+    }
+}
+
+pub fn line(msg: impl std::fmt::Display) {
+    output(|out| writeln!(out, "{msg}"));
+}
+
+// Status text is optional. Losing stderr must not stop the command.
+fn status(msg: std::fmt::Arguments) {
+    let _ = writeln!(std::io::stderr(), "{msg}");
+}
+
 // ora (single-command status lines)
 pub fn wait(msg: &str) {
-    eprintln!("- {msg}");
+    status(format_args!("- {msg}"));
 }
 pub fn success(msg: &str) {
-    eprintln!("✔ {msg}");
+    status(format_args!("✔ {msg}"));
 }
 pub fn fail(msg: &str) {
-    eprintln!("✖ {msg}");
+    status(format_args!("✖ {msg}"));
 }
 pub fn warn(msg: &str) {
-    eprintln!("⚠ {msg}");
+    status(format_args!("⚠ {msg}"));
 }
 pub fn info(msg: &str) {
-    eprintln!("ℹ {msg}");
+    status(format_args!("ℹ {msg}"));
 }
 
 // signale (bench lines)
 pub fn running(msg: &str) {
-    println!("❯  {msg}");
+    line(format_args!("❯  {msg}"));
 }
 pub fn s_success(msg: &str) {
-    println!("✔  {msg}");
+    line(format_args!("✔  {msg}"));
 }
 pub fn s_fail(msg: &str) {
-    println!("✖  {msg}");
+    line(format_args!("✖  {msg}"));
 }
 
 /// A line that is rewritten in place on a terminal (signale "interactive" mode).
 pub fn interactive(msg: &str) {
-    let mut out = std::io::stdout().lock();
     if tty() {
-        let _ = write!(out, "\r\x1b[2K{msg}");
+        output(|out| write!(out, "\r\x1b[2K{msg}"));
     } else {
-        let _ = writeln!(out, "{msg}");
+        line(msg);
     }
-    let _ = out.flush();
 }
 
 /// ISO 8601 UTC with milliseconds, like JavaScript's Date#toISOString.
