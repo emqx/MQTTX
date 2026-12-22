@@ -30,7 +30,7 @@ mqttx pub -h 127.0.0.1 -p 1883 -l mqtt -V 5.0 \
   -t 'mqttx-test/retained' -q 1 --retain -m 'retained probe' --reconnect-period 0
 ```
 
-Then start a fresh subscriber and inspect the received message and RETAIN flag. Only when clearing that exact retained topic is within the task, publish a **zero-byte** retained payload (`-m ''` in a POSIX shell, or an empty file with `--file-read`). The string `null` is not a zero-byte payload. Do not perform broad retained-topic cleanup.
+Then start a fresh subscriber and inspect the received message and RETAIN flag. Only when clearing that exact retained topic is within the task, publish a **zero-byte** retained payload (`-m ''` in a POSIX shell, or an empty file with `--file-read` on the Node CLI). The string `null` is not a zero-byte payload. Do not perform broad retained-topic cleanup.
 
 ## Persistent sessions
 

@@ -75,7 +75,7 @@ Coverage baseline: repository `cli/src/index.ts` and handlers. All registered ex
 | `--content-type` | `pub`, `bench pub`, `simulate` | [Usage](mqtt-features.md) |
 | `--format` | `pub`, `sub` | [Usage](payloads.md) |
 | `--conn-user-properties` | `pub`, `sub`, `bench pub`, `bench sub`, `simulate` | [Usage](mqtt-features.md) |
-| `--file-read` | `pub`, `bench pub` | [Usage](payloads.md) |
+| `--file-read` | `pub`, `bench pub` (Node CLI only) | [Usage](payloads.md) |
 | `--protobuf-path` | `pub`, `sub` | [Usage](payloads.md) |
 | `--protobuf-message-name` | `pub`, `sub` | [Usage](payloads.md) |
 | `--avsc-path` | `pub`, `sub` | [Usage](payloads.md) |

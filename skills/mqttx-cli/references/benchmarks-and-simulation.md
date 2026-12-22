@@ -32,7 +32,9 @@ mqttx bench pub -h 127.0.0.1 -p 1883 -l mqtt -V 5.0 \
 
 `--message-interval` (`-im`) is the publication interval **per client** in milliseconds. Rough offered rate after all clients connect is `count * 1000 / messageInterval` messages/second, subject to acknowledgments and scheduling. `--limit` (`-L`) is an aggregate count across clients, not a per-client quota. Measure actual counts; do not equate configured rate with achieved throughput. The implementation waits for all configured clients to connect before publishing, so a failed client can stall the run.
 
-`--payload-size 1KB` can replace `-m` for random bytes. `--file-read ./messages.txt --split` splits a file on newline and replays its parts for each client. An explicit `--split 'PATTERN'` is interpreted as a JavaScript regular expression; trailing delimiters can create empty messages. Keep an external deadline and inspect totals. Without `--split`, the whole file is the repeated payload. `bench pub` does not accept ordinary `--stdin`, `--format`, Protobuf or Avro flags; prepare encoded bytes in a file if those are required.
+`--payload-size 1KB` can replace `-m` for random bytes. Keep an external deadline and inspect totals. `bench pub` does not accept ordinary `--stdin`, `--format`, Protobuf or Avro flags.
+
+Only the Node CLI accepts `--file-read ./messages.txt --split` to split a file on newline and replay its parts for each client. An explicit `--split 'PATTERN'` is interpreted as a JavaScript regular expression. Trailing delimiters can create empty messages. Without `--split`, the whole file is the repeated payload.
 
 ## Topic and client templates
 

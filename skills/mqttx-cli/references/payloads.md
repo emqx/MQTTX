@@ -10,7 +10,7 @@ Use `pub`/`sub` for transformations. Benchmarks and simulation have different in
 | `pub --stdin` / `-s` | One message from stdin at EOF. Close the input stream; otherwise publication waits. |
 | `pub --stdin --multiline` / `-s -M` | Separate messages per input line. It is not a multiline JSON-document mode. |
 | `pub --line-mode` / `-lm` | Equivalent to stdin + multiline; with a TTY, type a line and Enter to send it. End and clean up the session explicitly. |
-| `pub --file-read` | One payload from file bytes, without requiring shell input redirection. |
+| `pub --file-read` | Node CLI only. On the Rust preview, feed the file bytes to `pub --stdin`. |
 | `pub --payload-size` / `-S` | Generate random bytes; e.g. `512B`, `1KB`, `2MB` (1024-based units). Use within the requested load and broker packet limits. |
 
 Choose one input source. In 1.13.0, file input takes precedence over stdin; random generation is selected only when no file/stdin is used and the message equals the built-in default. Thus explicitly passing that same default text is a corner case; avoid mixing `--payload-size` and `--message`.
