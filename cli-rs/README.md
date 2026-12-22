@@ -41,6 +41,9 @@ subscription identifier and `-Wt` and `-Wm` for the will topic and message.
 
 - A successful one-shot publish exits with status 0. Invalid input, a rejected
   publish or a terminal connection failure exits with status 1.
+- For CBOR and MessagePack, integer literals must fit in a signed or unsigned
+  64-bit integer. Quote larger identifiers as strings to preserve every digit.
+  Decimal and exponent notation use floating point. JSON output keeps large integers.
 - Recognized unsupported features exit with status 2 and a Node CLI hint. These
   include WebSocket, MQTT 3.1, SCRAM, Protobuf, Avro, file and batch modes,
   `simulate`, `init`, `check`, `update` and `ls`.

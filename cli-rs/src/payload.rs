@@ -46,6 +46,11 @@ impl Serialize for Native<'_> {
                     s.serialize_u64(n)
                 } else if let Some(n) = n.as_i64() {
                     s.serialize_i64(n)
+                } else if !n.as_str().contains(['.', 'e', 'E']) {
+                    // as_f64 also accepts integers and can silently round an ID.
+                    Err(serde::ser::Error::custom(
+                        "Integer out of range for CBOR or MessagePack. Use a string for larger IDs.",
+                    ))
                 } else if let Some(n) = n.as_f64() {
                     s.serialize_f64(n)
                 } else {
@@ -210,6 +215,30 @@ mod tests {
             assert_eq!(encode(shown.as_bytes(), Some("json")).unwrap(), input);
         }
         assert!(encode(b"1e999", Some("cbor")).is_err());
+    }
+
+    #[test]
+    fn binary_formats_never_round_integer_tokens_to_floats() {
+        let limits = b"[-9223372036854775808,18446744073709551615]";
+        for format in ["cbor", "msgpack"] {
+            let bytes = encode(limits, Some(format)).unwrap();
+            let shown = decode(&bytes, Some(format)).unwrap().unwrap();
+            assert_eq!(encode(shown.as_bytes(), Some("json")).unwrap(), limits);
+            assert!(encode(b"[1.5,1e20]", Some(format)).is_ok());
+            for n in [
+                "18446744073709551616",
+                "18446744073709551617",
+                "-9223372036854775809",
+            ] {
+                let input = format!(r#"{{"ids":[{n}]}}"#);
+                let err = encode(input.as_bytes(), Some(format)).unwrap_err();
+                assert!(err.contains("Integer out of range"), "{format}: {err}");
+                assert_eq!(
+                    encode(input.as_bytes(), Some("json")).unwrap(),
+                    input.as_bytes()
+                );
+            }
+        }
     }
 
     #[test]
