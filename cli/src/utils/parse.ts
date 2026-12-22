@@ -13,7 +13,14 @@ import {
   MIN_BATCH_BYTES,
   MAX_BATCH_BYTES,
 } from './constants'
-import { buildTopicCarrier, hasMarker, parseTopicCarrier, parseBatchCount, validLogicalTopic } from './batchPublishing'
+import {
+  buildTopicCarrier,
+  classifyBatch,
+  hasMarker,
+  parseTopicCarrier,
+  parseBatchCount,
+  validLogicalTopic,
+} from './batchPublishing'
 
 const parseNumber = (value: string) => {
   const parsedValue = Number(value)
@@ -116,9 +123,10 @@ const validateBatchOptions = (
   }
   if (
     options.willTopic &&
-    (options.willTopic === '$batch' ||
-      options.willTopic.startsWith('$batch/') ||
-      (options.mqttVersion === 5 && hasMarker(options.willUserProperties)))
+    classifyBatch(
+      { topic: options.willTopic, properties: { userProperties: options.willUserProperties } },
+      options.mqttVersion,
+    )
   ) {
     fail('Batch messages cannot be used as Wills.')
   }

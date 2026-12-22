@@ -88,7 +88,10 @@ export const hasMarker = (properties?: UserProperties) =>
     Object.prototype.hasOwnProperty.call(properties, 'batch-size'))
 
 // $batch topics take precedence over user properties.
-const classifyBatch = (packet: BatchPacket, mqttVersion: number): BatchCarrier | undefined => {
+export const classifyBatch = (
+  packet: Pick<BatchPacket, 'topic' | 'properties'>,
+  mqttVersion: number,
+): BatchCarrier | undefined => {
   if (packet.topic === '$batch' || packet.topic.startsWith('$batch/')) return 'topic'
   if (mqttVersion === 5 && hasMarker(packet.properties?.userProperties)) return 'property'
   return undefined
@@ -143,7 +146,7 @@ export const encodeBatchPayload = (items: readonly Buffer[], limits: BatchLimits
   for (const item of items) {
     bytes += batchItemSize(item.length)
   }
-  if (items.length > limits.maxItems || bytes > Math.min(limits.maxBytes, PROTOCOL_BATCH_LIMITS.maxBytes)) {
+  if (items.length > limits.maxItems || bytes > limits.maxBytes) {
     return reject('BATCH_LIMIT_EXCEEDED')
   }
   const payload = Buffer.allocUnsafe(bytes)

@@ -70,7 +70,8 @@ function abortResume(client: MqttClient) {
 export function createBatchSessionGuard(
   client: MqttClient,
   deliveryUnknown: () => string,
-): (packet: IConnackPacket) => boolean {
+  onResumeRejected: () => void,
+): void {
   const pending = new Map<number, PublishResult>()
   const inFlight = new Set<number>()
   const session: BatchSession = { pending, inFlight }
@@ -112,7 +113,7 @@ export function createBatchSessionGuard(
     else abortResume(client)
     return false
   }
-  return (packet: IConnackPacket): boolean => {
+  const resume = (packet: IConnackPacket): boolean => {
     if ((mqtt5 ? packet.reasonCode : packet.returnCode) !== 0) {
       if (!pending.size) return true
       // A refusal says nothing about the lifetime of the previous session.
@@ -149,4 +150,7 @@ export function createBatchSessionGuard(
     }
     return true
   }
+  client.on('packetreceive', (packet) => {
+    if (packet.cmd === 'connack' && !resume(packet)) onResumeRejected()
+  })
 }
