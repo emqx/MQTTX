@@ -21,6 +21,7 @@ export const loadSystemPrompt = (lang: Language): string =>
 // because its provider package maps each one itself.
 /** Supports Off through xhigh (Max maps to xhigh) */
 const NONE_TO_XHIGH_EFFORTS: ReasoningEffort[] = ['none', 'low', 'medium', 'high', 'xhigh']
+const MINIMAL_TO_HIGH_EFFORTS: ReasoningEffort[] = ['minimal', 'low', 'medium', 'high']
 /** Cannot turn reasoning off; supports Low through Max */
 const LOW_TO_MAX_EFFORTS: ReasoningEffort[] = ['low', 'medium', 'high', 'max']
 /** Cannot turn reasoning off; supports Low through xhigh (Max maps to xhigh) */
@@ -36,24 +37,24 @@ const ON_OFF_EFFORTS: ReasoningEffort[] = ['none', 'high']
 
 /** The OpenAI models; Azure OpenAI serves the same ones under a `deployment-` id (see below) */
 const OPENAI_MODELS = [
-  // The Agent sends function tools on every request, so presets must support them on Chat Completions.
-  { value: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', contextWindow: 1050000 },
-  { value: 'gpt-6-luna', label: 'GPT-6 Luna', contextWindow: 1050000 },
-  { value: 'gpt-5.6', label: 'GPT-5.6', contextWindow: 1050000 },
-  { value: 'gpt-5.4', label: 'GPT-5.4', reasoningEfforts: NONE_TO_XHIGH_EFFORTS, contextWindow: 1050000 },
-  { value: 'gpt-5.4-mini', label: 'GPT-5.4 mini', reasoningEfforts: NONE_TO_XHIGH_EFFORTS, contextWindow: 400000 },
+  // Chat Completions forces reasoning off for these five models when the Agent sends function tools.
+  { value: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', reasoning: false, contextWindow: 1050000 },
+  { value: 'gpt-6-luna', label: 'GPT-6 Luna', reasoning: false, contextWindow: 1050000 },
+  { value: 'gpt-5.6', label: 'GPT-5.6', reasoning: false, contextWindow: 1050000 },
+  { value: 'gpt-5.4', label: 'GPT-5.4', reasoning: false, contextWindow: 1050000 },
+  { value: 'gpt-5.4-mini', label: 'GPT-5.4 mini', reasoning: false, contextWindow: 400000 },
   { value: 'gpt-5.2', label: 'GPT-5.2', reasoningEfforts: NONE_TO_XHIGH_EFFORTS, contextWindow: 400000 },
 ]
-const LEGACY_OPENAI_MODEL_IDS = [
-  'gpt-5.1',
-  'gpt-5',
-  'gpt-5-mini',
-  'gpt-5-nano',
-  'gpt-4o',
-  'gpt-4o-mini',
-  'gpt-4.1',
-  'gpt-4.1-mini',
-]
+const LEGACY_OPENAI_MODELS = [
+  { value: 'gpt-5.1', label: 'GPT-5.1', reasoningEfforts: ['none', 'low', 'medium', 'high'], contextWindow: 400000 },
+  { value: 'gpt-5', label: 'GPT-5', reasoningEfforts: MINIMAL_TO_HIGH_EFFORTS, contextWindow: 400000 },
+  { value: 'gpt-5-mini', label: 'GPT-5 mini', reasoningEfforts: MINIMAL_TO_HIGH_EFFORTS, contextWindow: 400000 },
+  { value: 'gpt-5-nano', label: 'GPT-5 nano', reasoningEfforts: MINIMAL_TO_HIGH_EFFORTS, contextWindow: 400000 },
+  { value: 'gpt-4o', label: 'GPT-4o', reasoning: false, contextWindow: 128000 },
+  { value: 'gpt-4o-mini', label: 'GPT-4o mini', reasoning: false, contextWindow: 128000 },
+  { value: 'gpt-4.1', label: 'GPT-4.1', reasoning: false, contextWindow: 1047576 },
+  { value: 'gpt-4.1-mini', label: 'GPT-4.1 mini', reasoning: false, contextWindow: 1047576 },
+] as const
 
 // Resolve SDK factories on first use so importing the model list does not evaluate every provider.
 const lazy =
@@ -94,7 +95,8 @@ export const withPerplexityIntegrationHeader = (
  * This array defines the supported AI models for MQTTX Agent, organized by provider.
  * Each provider entry includes:
  * - value: The provider name identifier
- * - children: Array of available models for that provider
+ * - children: Models available in the picker
+ * - legacyModels: Presets from earlier releases that users may still have saved
  * - providerCreator: Function to create the appropriate provider instance
  *
  * The structure follows the AImodelsOptionsModel type defined in types/agent.ts
@@ -121,17 +123,17 @@ export const AImodelsOptions: AImodelsOptionsModel = [
   },
   {
     value: 'OpenAI' as const,
-    legacyModelIds: LEGACY_OPENAI_MODEL_IDS,
+    legacyModels: LEGACY_OPENAI_MODELS,
     children: OPENAI_MODELS,
     providerCreator: createOpenAI,
   },
   {
     value: 'Anthropic',
-    legacyModelIds: [
-      'claude-opus-4-6',
-      'claude-opus-4-5-20251101',
-      'claude-sonnet-4-5-20250929',
-      'claude-haiku-4-5-20251001',
+    legacyModels: [
+      { value: 'claude-opus-4-6', label: 'Claude Opus 4.6', contextWindow: 1000000 },
+      { value: 'claude-opus-4-5-20251101', label: 'Claude Opus 4.5', contextWindow: 200000 },
+      { value: 'claude-sonnet-4-5-20250929', label: 'Claude Sonnet 4.5', contextWindow: 200000 },
+      { value: 'claude-haiku-4-5-20251001', label: 'Claude Haiku 4.5', contextWindow: 200000 },
     ],
     children: [
       {
@@ -173,7 +175,21 @@ export const AImodelsOptions: AImodelsOptionsModel = [
   },
   {
     value: 'Google' as const,
-    legacyModelIds: ['gemini-3.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash'],
+    legacyModels: [
+      {
+        value: 'gemini-3.5-flash',
+        label: 'Gemini 3.5 Flash',
+        reasoningEfforts: MINIMAL_TO_HIGH_EFFORTS,
+        contextWindow: 1048576,
+      },
+      {
+        value: 'gemini-2.5-pro',
+        label: 'Gemini 2.5 Pro',
+        reasoningEfforts: LOW_TO_MAX_EFFORTS,
+        contextWindow: 1048576,
+      },
+      { value: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', contextWindow: 1048576 },
+    ],
     children: [
       {
         value: 'gemini-helium',
@@ -224,13 +240,22 @@ export const AImodelsOptions: AImodelsOptionsModel = [
   {
     value: 'Azure OpenAI' as const,
     // The same models as OpenAI; Azure addresses them by their deployment name
-    legacyModelIds: LEGACY_OPENAI_MODEL_IDS.map((id) => `deployment-${id}`),
+    legacyModels: LEGACY_OPENAI_MODELS.map((model) => ({ ...model, value: `deployment-${model.value}` })),
     children: OPENAI_MODELS.map((model) => ({ ...model, value: `deployment-${model.value}` })),
     providerCreator: lazy(() => require('@ai-sdk/azure').createAzure),
   },
   {
     value: 'SiliconFlow' as const,
-    legacyModelIds: ['Qwen/Qwen2-VL-72B-Instruct', 'Qwen/Qwen2.5-72B-Instruct'],
+    legacyModels: [
+      { value: 'Qwen/Qwen2-VL-72B-Instruct', label: 'Qwen2 VL 72B Instruct', reasoning: false },
+      {
+        value: 'Qwen/Qwen2.5-72B-Instruct',
+        label: 'Qwen2.5 72B Instruct',
+        vision: false,
+        reasoning: false,
+        contextWindow: 33000,
+      },
+    ],
     children: [
       {
         value: 'deepseek-ai/DeepSeek-V4-Flash-Vision-Exp',
@@ -271,7 +296,13 @@ export const AImodelsOptions: AImodelsOptionsModel = [
   },
   {
     value: 'Alibaba',
-    legacyModelIds: ['qwen3-max', 'qwen-plus', 'qwen-flash', 'qwen3-coder-plus', 'qwen3-235b-a22b'],
+    legacyModels: [
+      { value: 'qwen3-max', label: 'Qwen3 Max', vision: false, contextWindow: 262144 },
+      { value: 'qwen-plus', label: 'Qwen Plus', vision: false, contextWindow: 1000000 },
+      { value: 'qwen-flash', label: 'Qwen Flash', vision: false, contextWindow: 1000000 },
+      { value: 'qwen3-coder-plus', label: 'Qwen3 Coder Plus', vision: false, contextWindow: 1048576 },
+      { value: 'qwen3-235b-a22b', label: 'Qwen3 235B A22B', vision: false, contextWindow: 131072 },
+    ],
     children: [
       { value: 'qwen4-max', label: 'Qwen4 Max', contextWindow: 1000000 },
       { value: 'qwen4-35b-a3b', label: 'Qwen4 35B-A3B', contextWindow: 1000000 },
@@ -289,7 +320,23 @@ export const AImodelsOptions: AImodelsOptionsModel = [
   },
   {
     value: 'Mistral',
-    legacyModelIds: ['mistral-medium-latest', 'magistral-medium-latest', 'codestral-latest'],
+    legacyModels: [
+      {
+        value: 'mistral-medium-latest',
+        label: 'Mistral Medium',
+        vision: false,
+        reasoningEfforts: ON_OFF_EFFORTS,
+        contextWindow: 262144,
+      },
+      {
+        value: 'magistral-medium-latest',
+        label: 'Magistral Medium',
+        vision: false,
+        reasoningEfforts: ON_OFF_EFFORTS,
+        contextWindow: 262144,
+      },
+      { value: 'codestral-latest', label: 'Codestral', vision: false, reasoning: false, contextWindow: 256000 },
+    ],
     children: [
       {
         value: 'mistral-5-flash',
@@ -357,7 +404,10 @@ export const AImodelsOptions: AImodelsOptionsModel = [
   },
   {
     value: 'Cohere',
-    legacyModelIds: ['command-a-vision-07-2025', 'command-r-plus'],
+    legacyModels: [
+      { value: 'command-a-vision-07-2025', label: 'Command A Vision', reasoning: false, contextWindow: 128000 },
+      { value: 'command-r-plus', label: 'Command R+', vision: false, reasoning: false },
+    ],
     children: [
       { value: 'command-a-plus-05-2026', label: 'Command A Plus', contextWindow: 128000 },
       { value: 'north-mini-code-1.0', label: 'North Mini Code', vision: false, contextWindow: 256000 },
@@ -369,7 +419,17 @@ export const AImodelsOptions: AImodelsOptionsModel = [
   },
   {
     value: 'Together AI',
-    legacyModelIds: ['MiniMaxAI/MiniMax-M3', 'Qwen/Qwen3.7-Max', 'meta-llama/Llama-3.3-70B-Instruct-Turbo'],
+    legacyModels: [
+      { value: 'MiniMaxAI/MiniMax-M3', label: 'MiniMax M3', reasoning: false, contextWindow: 524288 },
+      { value: 'Qwen/Qwen3.7-Max', label: 'Qwen3.7 Max', vision: false, reasoning: false, contextWindow: 1000000 },
+      {
+        value: 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
+        label: 'Llama 3.3 70B Instruct Turbo',
+        vision: false,
+        reasoning: false,
+        contextWindow: 131072,
+      },
+    ],
     children: [
       {
         value: 'deepseek-ai/DeepSeek-V4.1-Flash',
@@ -413,10 +473,26 @@ export const AImodelsOptions: AImodelsOptionsModel = [
   },
   {
     value: 'Fireworks',
-    legacyModelIds: [
-      'accounts/fireworks/models/deepseek-v4p1-flash',
-      'accounts/fireworks/models/qwen3p8-max',
-      'accounts/fireworks/models/minimax-m3',
+    legacyModels: [
+      {
+        value: 'accounts/fireworks/models/deepseek-v4p1-flash',
+        label: 'DeepSeek V4.1 Flash',
+        reasoningEfforts: LOW_HIGH_MAX_EFFORTS,
+        contextWindow: 1000000,
+      },
+      {
+        value: 'accounts/fireworks/models/qwen3p8-max',
+        label: 'Qwen3.8 Max',
+        reasoningEfforts: ON_OFF_EFFORTS,
+        contextWindow: 262144,
+      },
+      {
+        value: 'accounts/fireworks/models/minimax-m3',
+        label: 'MiniMax M3',
+        vision: false,
+        reasoningEfforts: LOW_TO_HIGH_EFFORTS,
+        contextWindow: 512000,
+      },
     ],
     children: [
       {
@@ -461,7 +537,26 @@ export const AImodelsOptions: AImodelsOptionsModel = [
   },
   {
     value: 'DeepInfra',
-    legacyModelIds: ['deepseek-ai/DeepSeek-V4.1-Flash-1017', 'XiaomiMiMo/MiMo-V2.6-Pro', 'Qwen/Qwen3.8-27B'],
+    legacyModels: [
+      {
+        value: 'deepseek-ai/DeepSeek-V4.1-Flash-1017',
+        label: 'DeepSeek V4.1 Flash 1017',
+        reasoningEfforts: DEEPSEEK_EFFORTS,
+        contextWindow: 1048576,
+      },
+      {
+        value: 'XiaomiMiMo/MiMo-V2.6-Pro',
+        label: 'MiMo V2.6 Pro',
+        reasoningEfforts: ON_OFF_EFFORTS,
+        contextWindow: 1048576,
+      },
+      {
+        value: 'Qwen/Qwen3.8-27B',
+        label: 'Qwen3.8 27B',
+        reasoningEfforts: ['none', 'low', 'medium', 'xhigh'],
+        contextWindow: 262144,
+      },
+    ],
     children: [
       {
         value: 'deepseek-ai/DeepSeek-V4.1-Flash-1214',
@@ -532,7 +627,18 @@ export const AImodelsOptions: AImodelsOptionsModel = [
   },
   {
     value: 'Moonshot AI',
-    legacyModelIds: ['kimi-k2.6', 'kimi-k2.7-code', 'moonshot-v1-128k', 'moonshot-v1-8k-vision-preview'],
+    legacyModels: [
+      {
+        value: 'kimi-k2.6',
+        label: 'Kimi K2.6',
+        vision: false,
+        reasoningEfforts: ON_OFF_EFFORTS,
+        contextWindow: 262144,
+      },
+      { value: 'kimi-k2.7-code', label: 'Kimi K2.7 Code', vision: false, reasoning: false, contextWindow: 262144 },
+      { value: 'moonshot-v1-128k', label: 'Moonshot v1 128K', vision: false, reasoning: false },
+      { value: 'moonshot-v1-8k-vision-preview', label: 'Moonshot v1 8K Vision', reasoning: false },
+    ],
     children: [
       {
         value: 'kimi-k3.1-pro',
@@ -557,7 +663,12 @@ export const AImodelsOptions: AImodelsOptionsModel = [
   },
   {
     value: 'MiniMax',
-    legacyModelIds: ['minimax-m2.7', 'minimax-m2.5', 'minimax-m2.1', 'minimax-m2'],
+    legacyModels: [
+      { value: 'minimax-m2.7', label: 'MiniMax M2.7', vision: false, contextWindow: 204800 },
+      { value: 'minimax-m2.5', label: 'MiniMax M2.5', vision: false, contextWindow: 204800 },
+      { value: 'minimax-m2.1', label: 'MiniMax M2.1', vision: false, contextWindow: 204800 },
+      { value: 'minimax-m2', label: 'MiniMax M2', vision: false, contextWindow: 204800 },
+    ],
     children: [
       {
         value: 'minimax-m3.1-flash',
@@ -571,7 +682,10 @@ export const AImodelsOptions: AImodelsOptionsModel = [
   },
   {
     value: 'Z.AI',
-    legacyModelIds: ['glm-4.7', 'glm-4.6'],
+    legacyModels: [
+      { value: 'glm-4.7', label: 'GLM-4.7', vision: false, reasoningEfforts: ON_OFF_EFFORTS, contextWindow: 204800 },
+      { value: 'glm-4.6', label: 'GLM-4.6', vision: false, reasoningEfforts: ON_OFF_EFFORTS, contextWindow: 204800 },
+    ],
     children: [
       { value: 'glm-5.4', label: 'GLM-5.4', contextWindow: 1000000 },
       { value: 'glm-5.3-flash', label: 'GLM-5.3 Flash', contextWindow: 1000000 },
@@ -605,13 +719,13 @@ export const AImodelsOptions: AImodelsOptionsModel = [
   },
   {
     value: 'Vercel AI Gateway',
-    legacyModelIds: [
-      'openai/gpt-5.2',
-      'anthropic/claude-sonnet-4.5',
-      'google/gemini-3.5-flash',
-      'spacexai/grok-4.3',
-      'deepseek/deepseek-v4.1-flash',
-      'meta/llama-4-maverick',
+    legacyModels: [
+      { value: 'openai/gpt-5.2', label: 'GPT-5.2', contextWindow: 400000 },
+      { value: 'anthropic/claude-sonnet-4.5', label: 'Claude Sonnet 4.5', contextWindow: 200000 },
+      { value: 'google/gemini-3.5-flash', label: 'Gemini 3.5 Flash', contextWindow: 1000000 },
+      { value: 'spacexai/grok-4.3', label: 'Grok 4.3', contextWindow: 1000000 },
+      { value: 'deepseek/deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', contextWindow: 1048576 },
+      { value: 'meta/llama-4-maverick', label: 'Llama 4 Maverick', reasoning: false, contextWindow: 128000 },
     ],
     children: [
       { value: 'deepseek/deepseek-v4.1-flash-1214', label: 'DeepSeek V4.1 Flash', contextWindow: 1048576 },
@@ -625,20 +739,17 @@ export const AImodelsOptions: AImodelsOptionsModel = [
   },
 ]
 
-/** The provider and model entries for a current preset. */
+/** Saved presets keep their provider and capabilities even after leaving the picker. */
 export const findModelEntry = (
   model: string,
 ): { provider: AImodelsOptionsModel[number]; option: AImodelsOptionsModel[number]['children'][number] } | undefined => {
+  const matches = (option: { value: string }) => option.value === model
   for (const provider of AImodelsOptions) {
-    const option = provider.children.find((child) => child.value === model)
+    const option = provider.children.find(matches) ?? provider.legacyModels?.find(matches)
     if (option) return { provider, option }
   }
   return undefined
 }
-
-/** Custom proxies have no recognizable host, so keep routing saved ids by their original provider. */
-export const findModelProvider = (model: string): AImodelsOptionsModel[number] | undefined =>
-  findModelEntry(model)?.provider ?? AImodelsOptions.find((provider) => provider.legacyModelIds?.includes(model))
 
 /**
  * Returns the display name of a model, falling back to the raw id for custom models.

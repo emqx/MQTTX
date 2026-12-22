@@ -1,9 +1,12 @@
 import { expect } from 'chai'
+import { getContextWindow } from '@/utils/ai/agent/contextBudget'
+import { buildReasoningCallOptions } from '@/utils/ai/reasoning'
 import {
   AImodelsOptions,
   loadSystemPrompt,
   getModelProvider,
   getModelLabel,
+  getReasoningEfforts,
   supportsImages,
   supportsReasoning,
   withPerplexityIntegrationHeader,
@@ -53,12 +56,20 @@ describe('agent', () => {
       const seen = new Map<string, string>()
 
       AImodelsOptions.forEach((provider) => {
-        const ids = provider.children.map((child) => child.value)
-        for (const id of [...ids, ...(provider.legacyModelIds ?? [])]) {
+        for (const { value: id } of [...provider.children, ...(provider.legacyModels ?? [])]) {
           expect(seen.has(id), `${id} is in ${seen.get(id)} and ${provider.value}`).to.equal(false)
           seen.set(id, provider.value)
         }
       })
+    })
+
+    it('keeps the original capabilities of saved models removed from the picker', () => {
+      expect(getContextWindow('claude-opus-4-6')).to.equal(1000000)
+      expect(getModelLabel('claude-opus-4-6')).to.equal('Claude Opus 4.6')
+      expect(supportsImages('qwen3-coder-plus')).to.equal(false)
+      expect(supportsReasoning('gpt-4o')).to.equal(false)
+      expect(supportsReasoning('deployment-gpt-4o')).to.equal(false)
+      expect(getReasoningEfforts('deployment-gpt-5')).to.deep.equal(['minimal', 'low', 'medium', 'high'])
     })
 
     it('should not list the retired -thinking model ids any more', () => {
@@ -168,39 +179,48 @@ describe('agent', () => {
         globalThis.fetch = originalFetch
       })
 
-      const getRequestURL = async (opts: Parameters<typeof getModelProvider>[0]) => {
-        let requestURL = ''
+      const captureToolRequest = async (opts: Parameters<typeof getModelProvider>[0]) => {
+        let url = ''
+        let reasoningEffort: string | undefined
         globalThis.fetch = async (input, init) => {
-          requestURL = input.toString()
+          url = input.toString()
           const body = JSON.parse(String(init?.body))
+          reasoningEffort = body.reasoning_effort
           expect(body.stream).to.equal(true)
           expect(body.tools[0].function.name).to.equal('list_connections')
           return new Response('data: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
         }
         await getModelProvider(opts).doStream({
+          ...buildReasoningCallOptions({
+            provider: opts.providerType,
+            reasoning: 'high',
+            modelSupportsReasoning: supportsReasoning(opts.model),
+            efforts: getReasoningEfforts(opts.model),
+          }),
           prompt: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
           tools: [{ type: 'function', name: 'list_connections', inputSchema: { type: 'object', properties: {} } }],
         })
-        return requestURL
+        return { url, reasoningEffort }
       }
 
       for (const { value: providerType, children } of AImodelsOptions) {
         if (providerType !== 'OpenAI' && providerType !== 'Azure OpenAI') continue
         for (const { value } of children) {
-          it(`should support function tools with ${providerType} preset ${value}`, async () => {
-            const url = await getRequestURL({
+          it(`matches the reasoning control to the tool request for ${providerType} preset ${value}`, async () => {
+            const { url, reasoningEffort } = await captureToolRequest({
               model: value.replace(/^deployment-/, ''),
               baseURL: providerType === 'Azure OpenAI' ? 'my-azure-resource' : 'https://api.openai.com/v1',
               apiKey: 'test-key',
               providerType,
             })
             expect(url).to.include('/chat/completions')
+            expect(reasoningEffort).to.equal(supportsReasoning(value) ? 'high' : 'none')
           })
         }
       }
 
       it('should use Chat Completions for OpenAI-compatible hosts', async () => {
-        const url = await getRequestURL({
+        const { url } = await captureToolRequest({
           model: 'deepseek-ai/DeepSeek-V3',
           baseURL: 'https://api.siliconflow.cn/v1',
           apiKey: 'test-key-siliconflow',
@@ -214,7 +234,7 @@ describe('agent', () => {
         'my-azure-resource?api-version=2025-01-01-preview',
       ]) {
         it(`should use a deployment-based Azure URL for ${baseURL}`, async () => {
-          const url = await getRequestURL({
+          const { url } = await captureToolRequest({
             model: 'gpt-6.1-terra',
             baseURL,
             apiKey: 'test-key-azure',

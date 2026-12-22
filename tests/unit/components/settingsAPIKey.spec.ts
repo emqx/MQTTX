@@ -87,6 +87,7 @@ describe('Settings AI API key', () => {
   it('falls back to the default DeepSeek model and host when cleared without a key', async () => {
     const { ctx, savedModels, savedHosts } = context('')
     ctx.openAIAPIHost = 'https://api.openai.com/v1'
+    ctx.model = 'gpt-4o'
     ctx.aiConfig.model = ''
     ctx.aiConfig.openAIAPIHost = ''
     await methods.handleAIConfigChanged.call(ctx, 'model')
@@ -95,11 +96,19 @@ describe('Settings AI API key', () => {
     expect(savedHosts).to.deep.equal([{ openAIAPIHost: DEFAULT_AI_API_HOST }])
   })
 
-  for (const host of ['https://api.openai.com/v1', 'http://localhost:11434/v1']) {
-    it(`restores ${host} when the host is cleared with a saved key`, async () => {
-      const { ctx, saved, savedHosts } = context('stored-key')
+  for (const [host, model] of [
+    ['https://api.openai.com/v1', 'gpt-4o'],
+    ['http://localhost:11434/v1', 'custom-model'],
+  ]) {
+    it(`restores the model and host on ${host} when cleared with a saved key`, async () => {
+      const { ctx, saved, savedHosts, savedModels } = context('stored-key')
       ctx.openAIAPIHost = host
+      ctx.model = model
       await methods.getAIConfigs.call(ctx)
+      methods.handleModelInput.call(ctx, '')
+      await methods.handleAIConfigChanged.call(ctx, 'model')
+      expect(savedModels).to.deep.equal([])
+      expect(ctx.aiConfig.model).to.equal(model)
       ctx.aiConfig.openAIAPIHost = ''
       await methods.handleAIConfigChanged.call(ctx, 'host')
       expect(ctx.aiConfig.openAIAPIHost).to.equal(host)
@@ -108,10 +117,13 @@ describe('Settings AI API key', () => {
     })
   }
 
-  it('still saves an explicitly entered host with a configured key', async () => {
-    const { ctx, savedHosts } = context('stored-key')
+  it('still saves an explicitly entered host and model with a configured key', async () => {
+    const { ctx, savedHosts, savedModels } = context('stored-key')
     ctx.aiConfig.openAIAPIHost = 'https://api.openai.com/v1'
     await methods.handleAIConfigChanged.call(ctx, 'host')
+    methods.handleModelInput.call(ctx, 'gpt-5.2')
+    await methods.handleAIConfigChanged.call(ctx, 'model')
     expect(savedHosts).to.deep.equal([{ openAIAPIHost: 'https://api.openai.com/v1' }])
+    expect(savedModels).to.deep.equal([{ model: 'gpt-5.2' }])
   })
 })

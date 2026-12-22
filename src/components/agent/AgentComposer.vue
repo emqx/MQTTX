@@ -353,7 +353,7 @@
 import { Component, Vue, Prop, Watch, Emit } from 'vue-property-decorator'
 import type { PermissionMode } from '@/utils/ai/agent/approval'
 import {
-  findModelProvider,
+  findModelEntry,
   getModelLabel,
   getReasoningEfforts,
   supportsImages,
@@ -977,7 +977,7 @@ export default class AgentComposer extends Vue {
 
   /** All models share one API host and key, so the menu only offers the current provider's models */
   get modelProvider() {
-    return findModelProvider(this.model)
+    return findModelEntry(this.model)?.provider
   }
 
   get modelOptions(): ModelOption[] {

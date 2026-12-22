@@ -623,22 +623,24 @@
       </el-row>
       <el-divider></el-divider>
 
-      <el-row class="settings-item" type="flex" justify="space-between" align="middle">
-        <el-col :span="18">
-          <label>{{ $t('settings.agentReasoning') }}</label>
-        </el-col>
-        <el-col :span="6">
-          <el-select size="mini" :value="currentReasoning" :disabled="!enableAgent" @change="handleReasoningChange">
-            <el-option
-              v-for="level in reasoningLevels"
-              :key="level"
-              :value="level"
-              :label="$t(levelLabel(level))"
-            ></el-option>
-          </el-select>
-        </el-col>
-      </el-row>
-      <el-divider></el-divider>
+      <template v-if="reasoningLevels.length">
+        <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+          <el-col :span="18">
+            <label>{{ $t('settings.agentReasoning') }}</label>
+          </el-col>
+          <el-col :span="6">
+            <el-select size="mini" :value="currentReasoning" :disabled="!enableAgent" @change="handleReasoningChange">
+              <el-option
+                v-for="level in reasoningLevels"
+                :key="level"
+                :value="level"
+                :label="$t(levelLabel(level))"
+              ></el-option>
+            </el-select>
+          </el-col>
+        </el-row>
+        <el-divider></el-divider>
+      </template>
 
       <el-row class="settings-item" type="flex" justify="space-between" align="middle">
         <el-col :span="18">
@@ -690,7 +692,13 @@ import ExportData from '@/components/ExportData.vue'
 import ClearUpHistoryData from '@/components/ClearUpHistoryData.vue'
 import ClickOutside from 'vue-click-outside'
 import _ from 'lodash'
-import { AImodelsOptions, AIAPIHostOptions, getModelLabel, getReasoningEfforts } from '@/utils/ai/models'
+import {
+  AImodelsOptions,
+  AIAPIHostOptions,
+  getModelLabel,
+  getReasoningEfforts,
+  supportsReasoning,
+} from '@/utils/ai/models'
 import { effectiveReasoning, reasoningLabelKey, reasoningLevelsFor, type AgentReasoning } from '@/utils/ai/reasoning'
 import type { PermissionMode } from '@/utils/ai/agent/approval'
 import { isAutoConfirmedInSession, rememberAutoConfirmed } from '@/utils/ai/agent/permissionMode'
@@ -802,7 +810,8 @@ export default class Settings extends Vue {
 
   /** The levels the selected model offers */
   get reasoningLevels(): AgentReasoning[] {
-    return reasoningLevelsFor(getReasoningEfforts(this.aiConfig.model))
+    const { model } = this.aiConfig
+    return supportsReasoning(model) ? reasoningLevelsFor(getReasoningEfforts(model)) : []
   }
 
   /** The stored level as it applies to the selected model */
@@ -1031,6 +1040,7 @@ export default class Settings extends Vue {
   }
 
   private async handleAIConfigChanged(action: 'apiKey' | 'model' | 'host') {
+    const hasKey = !!(this.openAIAPIKey || this.aiConfig.openAIAPIKey)
     switch (action) {
       case 'apiKey': {
         const plainKey = this.aiConfig.openAIAPIKey.trim()
@@ -1041,11 +1051,15 @@ export default class Settings extends Vue {
         break
       }
       case 'model':
+        if (!this.aiConfig.model && hasKey) {
+          this.aiConfig.model = this.model
+          break
+        }
         this.actionSetModel({ model: this.aiConfig.model || DEFAULT_AI_MODEL })
         break
       case 'host':
         // Clearing the field must not send an existing key to a different provider.
-        if (!this.aiConfig.openAIAPIHost && (this.openAIAPIKey || this.aiConfig.openAIAPIKey)) {
+        if (!this.aiConfig.openAIAPIHost && hasKey) {
           this.aiConfig.openAIAPIHost = this.openAIAPIHost
           break
         }
