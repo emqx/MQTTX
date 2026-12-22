@@ -12,6 +12,30 @@ Each preview ships single-file binaries and a `SHA256SUMS` file. The names
 use `mqttx-cli-rs-{linux,macos,win}-{x64,arm64}`, with `.exe` on Windows.
 Linux builds target glibc. The installed command is `mqttx` on every platform.
 
+## Try a published preview
+
+Node remains the default. Look for a `cli-rs-v` pre-release in
+[GitHub Releases](https://github.com/emqx/MQTTX/releases). If none is available,
+build from source below. To try a download without changing PATH, save the
+file for your platform and `SHA256SUMS` from the same release in a new directory.
+For example, on Apple silicon, run these commands in that directory.
+
+```sh
+asset=mqttx-cli-rs-macos-arm64
+grep "  $asset$" SHA256SUMS | shasum -a 256 -c - &&
+  chmod +x "$asset" && "./$asset" --version && "./$asset" --help
+```
+
+On Linux use `sha256sum -c -` with the Linux filename. On Windows compare
+`Get-FileHash .\mqttx-cli-rs-win-x64.exe -Algorithm SHA256` with the matching
+entry before running the file, using `arm64` for Windows on Arm.
+Check for the release version and `MQTTX CLI (Rust preview)` in help.
+
+For the regular `mqttx` command, see [installation and switching](../INSTALL.md#rust-preview).
+The installer replaces its own edition in place. Both editions read
+`~/.mqttx-cli/config`. The preview leaves that file unchanged. Check your
+broker settings before trying the examples or starting a benchmark.
+
 ## Build and try it
 
 From `cli-rs/`, use a current stable Rust toolchain and a local MQTT broker.
@@ -89,6 +113,8 @@ subscription identifier and `-Wt` and `-Wm` for the will topic and message.
   benchmark is ready.
 
 ## Client and SDK responsibilities
+
+For the build matrix and release checks, see [Releasing a preview](RELEASING.md).
 
 The preview pins FlowSDK 0.8.4. The SDK's Tokio client owns TCP, Rustls, the
 reconnect timer, session state, protocol replay, topic aliases and operation

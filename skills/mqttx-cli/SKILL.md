@@ -12,6 +12,8 @@ description: Use MQTTX CLI for MQTT connections, publishing and subscriptions, M
 3. Account for `~/.mqttx-cli/config`, which can supply default host, port, protocol and credentials. Do not print its secrets or overwrite it for a one-off task. Explicit CLI arguments override defaults; `--load-options` loads command-specific JSON/YAML options, with explicitly supplied CLI arguments taking precedence. See [configuration and utility commands](references/configuration.md) for initialization, saving and loading.
 4. Set a finite observation deadline for connection/subscription tasks and retain a handle to each process started. Use the agent's process controller or an available OS timeout tool; a tool returning a session handle is not necessarily a deadline. Terminate and wait for owned processes at completion or timeout.
 
+If the version contains `-preview-rs.`, the active `mqttx` is the Rust preview. It reads the same config and supports `conn`, `pub`, `sub` and the three `bench` commands over TCP and TLS. Check installed help before using examples below. WebSockets, option files, simulation, `check` and `update` are unavailable. Exit code 2 indicates a recognized unsupported feature. Explain the limitation and keep the selected edition unless the user requests a switch. Never retry a publication automatically after an unknown outcome.
+
 The CLI command registration in this repository does not offer general `--timeout`, `--max-messages`, `--json` or `--output jsonl` flags. Do not invent them. Recheck help for other versions. `--reconnect-period 0` disables reconnection; it is not an overall deadline. `conn` stays connected after success and `sub` keeps listening until stopped.
 
 ## Choose a workflow
@@ -43,7 +45,7 @@ For binary payloads, select a reversible representation such as base64 with `--f
 
 `sub --output-mode clean` emits consecutive, pretty-printed JSON objects containing `topic`, `payload` and `packet`. This is a JSON value stream, not JSONL or a single JSON array. Use a streaming JSON parser such as `jq`, not one `JSON.parse` call over the whole session or one parse per line. The payload can itself be a string containing JSON.
 
-In the repository's current implementation, clean mode suppresses connection/subscription readiness and some errors, and its payload output bypasses the Protobuf/Avro-decoded result. Use the default output for readiness checks, schema decoding and diagnosis. Some connection-error paths end without explicitly setting a nonzero exit code, so neither exit code 0 nor empty clean output alone proves success. Collect stdout and stderr; parsing failures and missing success evidence are inconclusive or failed checks, not success.
+On the Node CLI, clean mode suppresses connection/subscription readiness and some errors, and its payload output bypasses the Protobuf/Avro-decoded result. Use the default output for readiness checks, schema decoding and diagnosis. Some connection-error paths end without explicitly setting a nonzero exit code, so neither exit code 0 nor empty clean output alone proves success. Collect stdout and stderr and check for the expected MQTT result.
 
 ## MQTT-specific boundaries
 
