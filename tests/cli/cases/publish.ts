@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict'
-import type { Socket } from 'node:net'
 import test from 'node:test'
-import { setTimeout as delay } from 'node:timers/promises'
-import { broker, knownNode, run, target } from '../harness'
+import { broker, knownNode, run } from '../harness'
 
 for (const version of [4, 5] as const) {
   test('QoS 1 publishes stdin and waits for PUBACK, protocol ' + version, async (t) => {
@@ -111,12 +109,8 @@ const terminalOptions = { skip: process.platform === 'win32' && 'Python pty requ
 for (const term of ['dumb', 'xterm-256color']) {
   test('interactive pub reconnects while waiting for input, TERM=' + term, terminalOptions, async (t) => {
     const sent: [number, string][] = []
-    let second: Socket | undefined
-    const { args, packets } = await broker(t, 5, (p, peer) => {
-      if (p.cmd === 'connect') {
-        if (peer.connection === 2) second = peer.socket
-        peer.accept()
-      }
+    const { args } = await broker(t, 5, (p, peer) => {
+      if (p.cmd === 'connect') peer.accept()
       if (p.cmd === 'publish') {
         sent.push([peer.connection, p.payload.toString()])
         if (peer.connection === 1) peer.socket.end()
@@ -129,12 +123,6 @@ for (const term of ['dumb', 'xterm-256color']) {
     await cli.waitFor((out) => out.split('Connected').length === 3)
     assert.deepEqual(sent, [[1, 'before reconnect']])
     cli.type('after reconnect\n')
-    if (target === 'node' && term === 'xterm-256color') {
-      await delay(1500)
-      assert.equal(packets.filter((p) => p.cmd === 'connect').length, 2)
-      assert.ok(second && !second.destroyed && cli.running(), cli.output())
-      if (knownNode(t, sent.length === 1, 'input after reconnect is not published with the spinner enabled')) return
-    }
     await cli.waitFor(() => sent.length > 1)
     assert.deepEqual(sent, [
       [1, 'before reconnect'],
