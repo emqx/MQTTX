@@ -1044,6 +1044,11 @@ export default class Settings extends Vue {
         this.actionSetModel({ model: this.aiConfig.model || DEFAULT_AI_MODEL })
         break
       case 'host':
+        // Clearing the field must not send an existing key to a different provider.
+        if (!this.aiConfig.openAIAPIHost && (this.openAIAPIKey || this.aiConfig.openAIAPIKey)) {
+          this.aiConfig.openAIAPIHost = this.openAIAPIHost
+          break
+        }
         this.actionSetOpenAIAPIHost({ openAIAPIHost: this.aiConfig.openAIAPIHost || DEFAULT_AI_API_HOST })
         break
     }

@@ -117,5 +117,23 @@ describe('shared settings across renderer lifetimes', () => {
     expect(reads).to.equal(2)
     expect(remoteReads).to.equal(0)
     expect(later.state).to.include(sharedData)
+
+    // A missing host used to mean OpenAI for an existing key.
+    Object.assign(sharedData, { openAIAPIHost: '', openAIAPIKey: 'stored-key' })
+    expect(loadStore().state.openAIAPIHost).to.equal('https://api.openai.com/v1')
+
+    // A new key must stay on the same host in the next renderer and after restart.
+    Object.assign(sharedData, { openAIAPIKey: '' })
+    const fresh = loadStore()
+    expect(fresh.state.openAIAPIHost).to.equal(data.DEFAULT_AI_API_HOST)
+    await fresh.actions.SET_OPEN_AI_API_KEY(
+      { state: fresh.state, commit: (name: string, value: unknown) => fresh.mutations[name](fresh.state, value) },
+      { openAIAPIKey: 'new-key' },
+    )
+    expect(persisted[persisted.length - 1]).to.deep.equal({
+      openAIAPIHost: data.DEFAULT_AI_API_HOST,
+      openAIAPIKey: 'new-key',
+    })
+    expect(loadStore().state.openAIAPIHost).to.equal(data.DEFAULT_AI_API_HOST)
   })
 })

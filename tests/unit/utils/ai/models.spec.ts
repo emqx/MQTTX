@@ -53,12 +53,11 @@ describe('agent', () => {
       const seen = new Map<string, string>()
 
       AImodelsOptions.forEach((provider) => {
-        provider.children.forEach((child) => {
-          expect(seen.has(child.value), `${child.value} is in ${seen.get(child.value)} and ${provider.value}`).to.equal(
-            false,
-          )
-          seen.set(child.value, provider.value)
-        })
+        const ids = provider.children.map((child) => child.value)
+        for (const id of [...ids, ...(provider.legacyModelIds ?? [])]) {
+          expect(seen.has(id), `${id} is in ${seen.get(id)} and ${provider.value}`).to.equal(false)
+          seen.set(id, provider.value)
+        }
       })
     })
 
@@ -91,7 +90,7 @@ describe('agent', () => {
 
     it('should accept vision models', () => {
       expect(supportsImages('deepseek-flash')).to.equal(true)
-      expect(supportsImages('gpt-6.3-astra')).to.equal(true)
+      expect(supportsImages('gpt-6.1-terra')).to.equal(true)
       expect(supportsImages('gemini-helium')).to.equal(true)
       expect(supportsImages('claude-sonnet-4-6')).to.equal(true)
       expect(supportsImages('command-a-plus-05-2026')).to.equal(true)
@@ -154,7 +153,7 @@ describe('agent', () => {
   describe('getModelProvider', () => {
     const providers: Array<[string, string, string, string]> = [
       ['deepseek-flash', 'https://api.deepseek.com/v1', 'test-key-deepseek', 'DeepSeek'],
-      ['gpt-6.3-astra', 'https://api.openai.com/v1', 'test-key-openai', 'OpenAI'],
+      ['gpt-6.1-terra', 'https://api.openai.com/v1', 'test-key-openai', 'OpenAI'],
       ['claude-sonnet-4-6', 'https://api.anthropic.com/v1', 'test-key-anthropic', 'Anthropic'],
       ['grok-4.7', 'https://api.x.ai/v1', 'test-key-xai', 'xAI'],
       ['gemini-helium', 'https://generativelanguage.googleapis.com/v1beta', 'test-key-google', 'Google'],
@@ -198,7 +197,7 @@ describe('agent', () => {
     it('should return a provider instance for Azure OpenAI using baseURL with api-version', () => {
       expect(() => {
         getModelProvider({
-          model: 'deployment-gpt-6.3-astra',
+          model: 'gpt-6.1-terra',
           baseURL: 'https://my-azure-resource.openai.azure.com/?api-version=2025-01-01-preview',
           apiKey: 'test-key-azure',
           providerType: 'Azure OpenAI',
@@ -209,7 +208,7 @@ describe('agent', () => {
     it('should return a provider instance for Azure OpenAI using resource name with api-version', () => {
       expect(() => {
         getModelProvider({
-          model: 'deployment-gpt-6.3-astra',
+          model: 'gpt-6.1-terra',
           baseURL: 'my-azure-resource?api-version=2025-01-01-preview',
           apiKey: 'test-key-azure',
           providerType: 'Azure OpenAI',
@@ -220,7 +219,7 @@ describe('agent', () => {
     it('should fallback to OpenAI if provider is misconfigured', () => {
       expect(() => {
         getModelProvider({
-          model: 'deployment-gpt-6.3-astra',
+          model: 'gpt-6.1-terra',
           baseURL: '',
           apiKey: 'test-key-azure',
           providerType: 'Azure OpenAI',
@@ -228,7 +227,7 @@ describe('agent', () => {
       }).not.to.throw()
     })
 
-    describe('request URL', () => {
+    describe('streaming requests with Agent tools', () => {
       const originalFetch = globalThis.fetch
 
       afterEach(() => {
@@ -237,16 +236,33 @@ describe('agent', () => {
 
       const getRequestURL = async (opts: Parameters<typeof getModelProvider>[0]) => {
         let requestURL = ''
-        globalThis.fetch = (async (input: RequestInfo | URL) => {
+        globalThis.fetch = async (input, init) => {
           requestURL = input.toString()
-          throw new Error('stop')
-        }) as typeof fetch
-        try {
-          await getModelProvider(opts).doGenerate({
-            prompt: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
-          })
-        } catch {}
+          const body = JSON.parse(String(init?.body))
+          expect(body.stream).to.equal(true)
+          expect(body.tools[0].function.name).to.equal('list_connections')
+          return new Response('data: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
+        }
+        await getModelProvider(opts).doStream({
+          prompt: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+          tools: [{ type: 'function', name: 'list_connections', inputSchema: { type: 'object', properties: {} } }],
+        })
         return requestURL
+      }
+
+      for (const { value: providerType, children } of AImodelsOptions) {
+        if (providerType !== 'OpenAI' && providerType !== 'Azure OpenAI') continue
+        for (const { value } of children) {
+          it(`should support function tools with ${providerType} preset ${value}`, async () => {
+            const url = await getRequestURL({
+              model: value.replace(/^deployment-/, ''),
+              baseURL: providerType === 'Azure OpenAI' ? 'my-azure-resource' : 'https://api.openai.com/v1',
+              apiKey: 'test-key',
+              providerType,
+            })
+            expect(url).to.include('/chat/completions')
+          })
+        }
       }
 
       it('should use Chat Completions for OpenAI-compatible hosts', async () => {
@@ -261,25 +277,25 @@ describe('agent', () => {
 
       it('should use deployment-based Azure URLs for an endpoint baseURL', async () => {
         const url = await getRequestURL({
-          model: 'deployment-gpt-6.3-astra',
+          model: 'gpt-6.1-terra',
           baseURL: 'https://my-azure-resource.openai.azure.com/?api-version=2025-01-01-preview',
           apiKey: 'test-key-azure',
           providerType: 'Azure OpenAI',
         })
         expect(url).to.equal(
-          'https://my-azure-resource.openai.azure.com/openai/deployments/deployment-gpt-6.3-astra/chat/completions?api-version=2025-01-01-preview',
+          'https://my-azure-resource.openai.azure.com/openai/deployments/gpt-6.1-terra/chat/completions?api-version=2025-01-01-preview',
         )
       })
 
       it('should use deployment-based Azure URLs for a resource name', async () => {
         const url = await getRequestURL({
-          model: 'deployment-gpt-6.3-astra',
+          model: 'gpt-6.1-terra',
           baseURL: 'my-azure-resource?api-version=2025-01-01-preview',
           apiKey: 'test-key-azure',
           providerType: 'Azure OpenAI',
         })
         expect(url).to.equal(
-          'https://my-azure-resource.openai.azure.com/openai/deployments/deployment-gpt-6.3-astra/chat/completions?api-version=2025-01-01-preview',
+          'https://my-azure-resource.openai.azure.com/openai/deployments/gpt-6.1-terra/chat/completions?api-version=2025-01-01-preview',
         )
       })
     })

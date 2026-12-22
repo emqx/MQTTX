@@ -84,13 +84,34 @@ describe('Settings AI API key', () => {
     ])
   })
 
-  it('falls back to the default DeepSeek model and host when cleared', async () => {
-    const { ctx, savedModels, savedHosts } = context('stored-key')
+  it('falls back to the default DeepSeek model and host when cleared without a key', async () => {
+    const { ctx, savedModels, savedHosts } = context('')
+    ctx.openAIAPIHost = 'https://api.openai.com/v1'
     ctx.aiConfig.model = ''
     ctx.aiConfig.openAIAPIHost = ''
     await methods.handleAIConfigChanged.call(ctx, 'model')
     await methods.handleAIConfigChanged.call(ctx, 'host')
     expect(savedModels).to.deep.equal([{ model: DEFAULT_AI_MODEL }])
     expect(savedHosts).to.deep.equal([{ openAIAPIHost: DEFAULT_AI_API_HOST }])
+  })
+
+  for (const host of ['https://api.openai.com/v1', 'http://localhost:11434/v1']) {
+    it(`restores ${host} when the host is cleared with a saved key`, async () => {
+      const { ctx, saved, savedHosts } = context('stored-key')
+      ctx.openAIAPIHost = host
+      await methods.getAIConfigs.call(ctx)
+      ctx.aiConfig.openAIAPIHost = ''
+      await methods.handleAIConfigChanged.call(ctx, 'host')
+      expect(ctx.aiConfig.openAIAPIHost).to.equal(host)
+      expect(savedHosts).to.deep.equal([])
+      expect(saved).to.deep.equal([])
+    })
+  }
+
+  it('still saves an explicitly entered host with a configured key', async () => {
+    const { ctx, savedHosts } = context('stored-key')
+    ctx.aiConfig.openAIAPIHost = 'https://api.openai.com/v1'
+    await methods.handleAIConfigChanged.call(ctx, 'host')
+    expect(savedHosts).to.deep.equal([{ openAIAPIHost: 'https://api.openai.com/v1' }])
   })
 })

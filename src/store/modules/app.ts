@@ -74,6 +74,9 @@ const getEnableHardwareAcceleration = (): boolean => {
 // Read values in one IPC; keep the remote handle for live writes back to main.
 const initialSettings = ipcRenderer.sendSync('get-shared-data')
 const settingData = getGlobal('sharedData')
+const initialAIHost = initialSettings.openAIAPIHost?.trim()
+// A saved key with no host used the OpenAI endpoint before the default changed.
+const fallbackAIHost = initialSettings.openAIAPIKey?.trim() ? 'https://api.openai.com/v1' : DEFAULT_AI_API_HOST
 
 const app = {
   state: {
@@ -94,7 +97,7 @@ const app = {
     currentScript: null,
     currentConnectionId: null,
     enableAgent: initialSettings.enableAgent,
-    openAIAPIHost: initialSettings.openAIAPIHost || DEFAULT_AI_API_HOST,
+    openAIAPIHost: initialAIHost || fallbackAIHost,
     openAIAPIKey: initialSettings.openAIAPIKey || '',
     model: initialSettings.model || DEFAULT_AI_MODEL,
     logLevel: initialSettings.logLevel || 'info',
@@ -356,10 +359,15 @@ const app = {
       settingData.openAIAPIHost = payload.openAIAPIHost
       await settingService.update(payload)
     },
-    async SET_OPEN_AI_API_KEY({ commit }: any, payload: App) {
+    async SET_OPEN_AI_API_KEY({ commit, state }: any, payload: App) {
       const { settingService } = useServices()
       commit(SET_OPEN_AI_API_KEY, payload.openAIAPIKey)
       settingData.openAIAPIKey = payload.openAIAPIKey
+      // Persist the effective host so changing the key cannot change the fallback on restart.
+      if (!initialAIHost) {
+        settingData.openAIAPIHost = state.openAIAPIHost
+        payload = { ...payload, openAIAPIHost: state.openAIAPIHost }
+      }
       await settingService.update(payload)
     },
     async SET_MODEL({ commit }: any, payload: App) {
