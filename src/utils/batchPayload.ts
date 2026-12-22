@@ -2,6 +2,7 @@ import {
   BatchLimits,
   BatchPacket,
   BatchCarrier,
+  batchItemSize,
   calculateBatchPayloadSize,
   calculatePublishSize,
   buildTopicCarrier,
@@ -77,7 +78,7 @@ export interface BatchInput {
 export const inspectBatchLines = (text: string, type: PayloadType): BatchInput => {
   const lines = splitBatchLines(text)
   const items: Buffer[] = []
-  let bytes = lines.length * 2
+  let bytes = 0
   for (let index = 0; index < lines.length; index++) {
     try {
       if (type === 'Hex' || type === 'Base64') {
@@ -87,7 +88,7 @@ export const inspectBatchLines = (text: string, type: PayloadType): BatchInput =
       const encoded = lines[index] === '' ? Buffer.alloc(0) : encodePayloadByType(lines[index], type)
       const item = Buffer.isBuffer(encoded) ? encoded : Buffer.from(encoded)
       items.push(item)
-      bytes += item.length
+      bytes += batchItemSize(item.length)
     } catch (error) {
       return { count: lines.length, bytes, line: index + 1, error: (error as Error).message }
     }
@@ -112,12 +113,14 @@ export const prepareBatchPublish = (
   limits: BatchLimits,
   maximumPacketSize?: number,
   input: BatchInput = inspectBatchLines(message.payload, type),
+  negotiationRejected = false,
 ): BatchInput & { packet?: Omit<BatchPacket, 'payload'>; carrier?: BatchCarrier } => {
   const fail = (error: string) => ({ ...input, error, packet: undefined })
   if (version === 3) return fail('BATCH_MQTT_VERSION')
   if (message.qos === 2) return fail('UNSUPPORTED_BATCH_QOS')
+  if (version === 5 && negotiationRejected) return fail('BATCH_NEGOTIATION_REJECTED')
   if (message.topic === '$batch' || message.topic.startsWith('$batch/')) return fail('BATCH_LOGICAL_TOPIC')
-  if (!validLogicalTopic(message.topic)) return fail('INVALID_BATCH_TOPIC')
+  if (!validLogicalTopic(message.topic, version === 5 ? 'property' : 'topic')) return fail('INVALID_BATCH_TOPIC')
   if (hasMarker(properties?.userProperties)) return fail('INVALID_BATCH_MARKERS')
   if (properties?.payloadFormatIndicator || (version === 4 && message.retain)) return fail('INVALID_BATCH_METADATA')
   if (!batchPayloadTypeOptions.includes(type)) return fail('BATCH_PAYLOAD_TYPE')
@@ -169,21 +172,17 @@ export const formatBatchPublishError = (
     })
   }
   if (input.error === 'BATCH_LIMIT_EXCEEDED') {
-    if (input.count > (limits.maxItems ?? 65535)) {
-      return translate('connections.batchItemsLimit', { count: input.count, max: limits.maxItems ?? 65535 })
+    if (input.count > limits.maxItems) {
+      return translate('connections.batchItemsLimit', { count: input.count, max: limits.maxItems })
     }
-    if (input.bytes > (limits.maxBytes ?? 268435455)) {
-      return translate('connections.batchBytesLimit', { bytes: input.bytes, max: limits.maxBytes ?? 268435455 })
-    }
-    const max = Math.min(limits.maxItemBytes ?? 65535, 65535)
-    const index = input.items!.findIndex((item) => item.length > max)
-    return translate('connections.batchItemBytesLimit', { line: index + 1, bytes: input.items![index].length, max })
+    return translate('connections.batchBytesLimit', { bytes: input.bytes, max: limits.maxBytes })
   }
   const keys: Record<string, string> = {
     BATCH_PAYLOAD_TYPE: 'batchPayloadType',
     BATCH_MQTT_VERSION: 'batchMqttVersion',
     BATCH_LOGICAL_TOPIC: 'batchLogicalTopic',
     BATCH_PACKET_TOO_LARGE: 'batchPacketTooLarge',
+    BATCH_NEGOTIATION_REJECTED: 'batchNegotiationRejected',
     INVALID_BATCH_TOPIC: 'batchInvalidTopic',
     INVALID_BATCH_MARKERS: 'batchMarkerConflict',
     INVALID_BATCH_METADATA: 'batchInvalidMetadata',

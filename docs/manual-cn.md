@@ -226,7 +226,7 @@ sudo snap install mqttx
 
 ### Batch 消息
 
-从 v1.14.0 起，MQTTX 可以把同一主题的多条消息合并成一个 MQTT 报文发送，需要 MQTT Broker 支持。在**设置 > 高级**中开启**启用 Batch 发布**，然后勾选发布栏中的 **Batch**，每行输入一条消息。详细用法见 [Batch 消息](./desktop/zh/use-desktop/pub-sub.md#batch-消息)。
+从 v1.14.0 起，MQTTX 可以把同一主题的多条消息合并成一个 MQTT 报文发送。请确认 Broker 和订阅端都支持使用变长整数（VBI）作为长度前缀的 Batch 消息。在**设置 > 高级**中开启**启用 Batch 发布**，然后勾选发布栏中的 **Batch**，每行输入一条消息。上限与迁移说明见 [Batch 消息](./desktop/zh/use-desktop/pub-sub.md#batch-消息)。
 
 ### MQTT 5
 

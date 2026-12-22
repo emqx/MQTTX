@@ -1,0 +1,33 @@
+[package]
+name = "mqttx-cli-rs"
+version = "0.1.0"
+edition = "2021"
+description = "MQTTX CLI Rust edition (preview)"
+
+[[bin]]
+name = "mqttx"
+path = "src/main.rs"
+
+[dependencies]
+flowsdk = { version = "=0.8.4", default-features = false, features = ["std", "strict-protocol-compliance", "rustls-tls"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "signal", "net", "io-util", "io-std", "sync"] }
+async-trait = "0.1"
+getrandom = "0.2"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+clap = { version = "4", features = ["derive"] }
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
+base64 = "0.22"
+ciborium = "0.2"
+rmp-serde = "1"
+bytes = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

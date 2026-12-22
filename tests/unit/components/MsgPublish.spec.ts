@@ -282,9 +282,21 @@ describe('MsgPublish per-connection input', () => {
     expect(wrapper.emitted('handleSend')).to.equal(undefined)
     vm.msgRecord.payload = '41\n42'
     await Vue.nextTick()
-    expect(wrapper.find('.batch-status').text()).to.include('6 B / 65536 B')
+    expect(wrapper.find('.batch-status').text()).to.include('4 B / 65536 B')
     await vm.send()
     expect(wrapper.emitted('handleSend')![0][0]).to.include({ batch: true, payload: '41\n42' })
+  })
+
+  it('blocks batch sends after a rejected offer until the broker accepts it', async () => {
+    Object.assign(vm.msgRecord, { batch: true, topic: 'demo', payload: 'one\ntwo', payloadType: 'Plaintext' })
+    await wrapper.setProps({ batchNegotiationRejected: true })
+    expect(wrapper.find('.batch-status').text()).to.include('connections.batchNegotiationRejected')
+    expect(wrapper.find('.send-btn').attributes('aria-disabled')).to.equal('true')
+    await vm.send()
+    expect(wrapper.emitted('handleSend')).to.equal(undefined)
+    await wrapper.setProps({ batchNegotiationRejected: false })
+    await vm.send()
+    expect(wrapper.emitted('handleSend')![0][0]).to.include({ batch: true })
   })
 
   it('clears retained Batch with an empty message without Batch markers', async () => {

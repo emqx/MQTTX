@@ -1,0 +1,103 @@
+# MQTTX CLI for Rust
+
+This preview builds a standalone `mqttx` binary. It uses the crate version in
+`Cargo.toml` and requires no Node installation or generated command metadata.
+
+## Build and try it
+
+From `cli-rs/`, use a current stable Rust toolchain and a local MQTT broker.
+
+```sh
+cargo build --locked --release
+cargo test --locked
+./target/release/mqttx --version
+./target/release/mqttx sub -h 127.0.0.1 -t demo -q 1
+# In another terminal
+./target/release/mqttx pub -h 127.0.0.1 -t demo -q 1 -m hello
+./target/release/mqttx bench pub -h 127.0.0.1 -c 2 -t 'demo/%i' -im 0.5 -L 100
+```
+
+Use `mqttx <command> --help` for options. The preview supports MQTT 3.1.1 and
+5.0 over TCP and TLS, including custom CAs, mutual TLS and ALPN. Explicit flags
+override `[mqtt]` defaults in `~/.mqttx-cli/config`. An unreadable file, a
+malformed section header or an invalid effective protocol stops the command
+before it connects. Use both `--cert` and `--key` for mutual TLS. Use
+`--insecure` only for a local test broker.
+
+| Command | Examples of supported behavior |
+| --- | --- |
+| `conn` | Credentials, will properties, keepalive and reconnection |
+| `pub` | QoS 0–2, retain, MQTT 5 properties, stdin, multiline input and payload formats |
+| `sub` | Multiple filters, subscription options, verbose output and JSON messages |
+| `bench conn` | Connection count, start interval, client ID templates |
+| `bench pub` | Per-client in-flight limit, global message limit, fractional publish intervals |
+| `bench sub` | Subscription acknowledgments, incoming message counts and rates |
+
+Common aliases include `-rp` for reconnect period, `-se` for session expiry,
+`-im` for message interval, `-up` and `-Cup` for user properties, `-si` for a
+subscription identifier and `-Wt` and `-Wm` for the will topic and message.
+
+## Scripts and failure handling
+
+- A successful one-shot publish exits with status 0. Invalid input, a rejected
+  publish or a terminal connection failure exits with status 1.
+- For CBOR and MessagePack, integer literals must fit in a signed or unsigned
+  64-bit integer. Quote larger identifiers as strings to preserve every digit.
+  Decimal and exponent notation use floating point. JSON output keeps large integers.
+- Recognized unsupported features exit with status 2 and a Node CLI hint. These
+  include WebSocket, MQTT 3.1, SCRAM, Protobuf, Avro, file and batch modes,
+  `simulate`, `init`, `check`, `update` and `ls`.
+- In default mode, wait for `Subscribed to <topic>` before publishing. With
+  `sub --output-mode clean`, stdout contains only JSON messages, including
+  `topic`, `payload`, `packet.qos`, `packet.retain` and MQTT 5 properties.
+  Topic aliases resolve to the actual topic. For aliased messages the SDK does
+  not expose the original wire topic length, so the CLI omits `packet.length`.
+  Human-readable help, colors and verbose output can change independently.
+- If a downstream reader closes its pipe, `sub` sends DISCONNECT on the next
+  failed write so the broker suppresses the Will. Unlimited benchmarks stop
+  and disconnect. With a positive `-L`, `bench pub` finishes without progress
+  output and returns the actual result of the run.
+- `-rp 0` disables retries. With retries enabled, use `--no-clean` and a stable
+  client ID for same-process session recovery. For MQTT 5, also set a nonzero
+  `--session-expiry-interval`. No local session state is saved across processes.
+  If a new process encounters a session it cannot resume, use a fresh client
+  ID or explicitly start a clean session if the old state can be discarded.
+  A resumed session reuses confirmed subscriptions. If the broker starts a
+  new session, the CLI requests the filters again. Both subscription commands
+  stop if every filter is denied.
+- A QoS 0 publish completes on a successful local write. QoS 1 and 2 wait for
+  the SDK receipt. With the default clean session, a disconnect before that
+  receipt ends `pub` even with retries enabled. If delivery is uncertain, `pub` reports
+  `Publish outcome unknown` and exits unsuccessfully. A timeout does not cancel
+  an outstanding operation. Check the application before retrying to avoid duplicates.
+- `bench pub -L` limits submissions across all clients. Each operation counts
+  once as successful, failed or unknown. Failed or uncertain operations cause
+  a nonzero exit at the limit. The target interval is in milliseconds. When
+  a client reconnects or frees an in-flight slot, it skips missed sends.
+  Actual rates depend on the broker, timer resolution and in-flight capacity.
+- Ctrl+C during a benchmark prints the current totals and exits with status
+  130, including while clients are connecting. Elapsed time starts when the
+  benchmark is ready.
+
+## Client and SDK responsibilities
+
+The preview pins FlowSDK 0.8.4. The SDK's Tokio client owns TCP, Rustls, the
+reconnect timer, session state, protocol replay, topic aliases and operation
+receipts. MQTTX maps configuration and SDK events, controls when a command
+stops, and owns scheduling, statistics, exit status and presentation. The
+subscription retry budget resets only after acknowledgment. The SDK's
+connection budget resets earlier at CONNACK.
+
+When upgrading FlowSDK, run the [shared CLI behavior tests](../tests/cli/)
+against the same broker scenarios. The following points are useful for SDK review.
+
+| Scenario | Current behavior and follow-up |
+| --- | --- |
+| Existing broker session without local state | Use the SDK protocol error. A specific error type would allow a more actionable CLI diagnostic. |
+| TCP and TLS failures | FlowSDK may report both as connection loss. Preserve the reported cause. Distinct error categories would let the CLI stop on permanent TLS errors without parsing text. |
+| QoS 0 throughput | Use tracked writes and wait for the drain receipt. Measure throughput and verify counts with the same workload before considering a batched SDK path. |
+| WebSocket | Follow [FlowSDK transport support](https://github.com/emqx/flowsdk/issues/63). Keep the Node hint until both transport and CLI tests pass. |
+
+The optional macOS script `scripts/bench-pub-compare.sh` requires the Node CLI
+build, GNU `timeout` and an isolated broker. Its throughput measurements are
+for investigation only. Do not run it against a shared or production broker.

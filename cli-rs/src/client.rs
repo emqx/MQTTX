@@ -1,0 +1,257 @@
+//! Map CLI commands to FlowSDK. The SDK owns the transport, MQTT session,
+//! reconnect timer and the identity of each outstanding publication.
+mod flow_config;
+
+use crate::cli::{Common, Session};
+use crate::connection_error::PollError;
+use bytes::Bytes;
+use flowsdk::mqtt_client::{
+    tokio_async_client::PublishOperation, MqttClientError, MqttMessage, PublishCommand,
+    SubscribeCommand, TokioAsyncClientConfig, TokioAsyncMqttClient, TokioMqttEvent,
+    TokioMqttEventHandler,
+};
+use flowsdk::mqtt_serde::mqttv5::{subscribe::TopicSubscription, Property};
+use std::time::Duration;
+use tokio::{sync::mpsc, time::Instant};
+
+const MAX_PACKET: u32 = 268_435_455;
+
+pub struct Conn {
+    pub host: String,
+    pub port: u16,
+    pub protocol: String,
+    pub v5: bool,
+    pub client_id: String,
+}
+
+#[derive(Debug)]
+pub enum Event {
+    ConnAck {
+        session_present: bool,
+        response_information: Option<String>,
+    },
+    Publish(MqttMessage),
+    PubRel(u16),
+    SubAck(Vec<Result<u8, u8>>),
+    Disconnect {
+        code: u8,
+        reason: &'static str,
+    },
+}
+
+#[derive(Clone)]
+pub struct PublishOptions {
+    pub qos: u8,
+    pub retain: bool,
+    pub properties: Vec<Property>,
+}
+
+/// Parses "key: value" user properties like the Node edition.
+pub fn key_value(s: &str) -> Result<(&str, &str), String> {
+    let mut fields = s.split(": ");
+    match (fields.next(), fields.next()) {
+        (Some(key), Some(value)) if !key.is_empty() && !value.is_empty() => Ok((key, value)),
+        _ => Err(format!(
+            "Invalid key-value pair: \"{s}\". Expected format is \"key: value\"."
+        )),
+    }
+}
+
+pub fn user_properties(items: &[String]) -> Result<Vec<Property>, String> {
+    items
+        .iter()
+        .map(|item| {
+            let (key, value) = key_value(item)?;
+            Ok(Property::UserProperty(key.into(), value.into()))
+        })
+        .collect()
+}
+
+pub struct Client(TokioAsyncMqttClient);
+
+type Notification = Result<Event, PollError>;
+pub struct EventLoop(mpsc::Receiver<Notification>);
+
+impl EventLoop {
+    pub async fn poll(&mut self) -> Notification {
+        self.0
+            .recv()
+            .await
+            .unwrap_or_else(|| Err(PollError::Error("MQTT worker stopped".into())))
+    }
+}
+
+struct Events {
+    tx: mpsc::Sender<Notification>,
+    v5: bool,
+}
+
+#[async_trait::async_trait]
+impl TokioMqttEventHandler for Events {
+    async fn on_event_batch(&mut self, events: Vec<TokioMqttEvent>) {
+        use TokioMqttEvent as E;
+        // A transport failure includes Error, Disconnected and ConnectionLost.
+        // Report one failed attempt, preserving a refusal or protocol error.
+        let mut failure = None;
+        for event in events {
+            let message = match event {
+                E::Connected(c) if !c.is_success() => {
+                    failure = Some(PollError::flow_refused(c.reason_code, self.v5));
+                    continue;
+                }
+                E::Connected(c) => Event::ConnAck {
+                    session_present: c.session_present,
+                    response_information: c.properties.into_iter().flatten().find_map(
+                        |p| match p {
+                            Property::ResponseInformation(value) => Some(value),
+                            _ => None,
+                        },
+                    ),
+                },
+                E::Disconnected(_) => {
+                    failure.get_or_insert_with(|| PollError::Closed("Connection closed".into()));
+                    continue;
+                }
+                E::DisconnectReceived { reason_code, .. } => Event::Disconnect {
+                    code: reason_code,
+                    reason: crate::connection_error::disconnect_reason(reason_code),
+                },
+                // Session loss terminates an operation, not the new connection.
+                // Tracked publications carry the error on their own receipt.
+                E::Error(MqttClientError::SessionExpired) => continue,
+                E::Error(error) => {
+                    failure.get_or_insert_with(|| PollError::flow(error, self.v5));
+                    continue;
+                }
+                E::Subscribed(s) => Event::SubAck(
+                    s.reason_codes
+                        .into_iter()
+                        .map(|code| if code <= 2 { Ok(code) } else { Err(code) })
+                        .collect(),
+                ),
+                E::MessageReceived(m) => Event::Publish(m),
+                E::PubRelReceived { packet_id } => Event::PubRel(packet_id),
+                _ => continue,
+            };
+            if self.tx.send(Ok(message)).await.is_err() {
+                return;
+            }
+        }
+        if let Some(error) = failure {
+            let _ = self.tx.send(Err(error)).await;
+        }
+    }
+}
+
+pub async fn create(
+    common: &Common,
+    session: &Session,
+    conn: &Conn,
+) -> Result<(Client, EventLoop), String> {
+    let options = flow_config::options(common, session, conn)?;
+    let attempts = common.maximum_reconnect_times.unwrap_or(10.0);
+    let config = TokioAsyncClientConfig::builder()
+        .auto_reconnect(common.reconnect_period > 0 && attempts >= 1.0)
+        .max_reconnect_attempts(if attempts.is_infinite() {
+            0
+        } else {
+            attempts as u32
+        })
+        .max_reconnect_delay_ms(common.reconnect_period)
+        .buffer_messages(false)
+        .command_queue_size(usize::from(session.inflight).max(16))
+        .build();
+    let (tx, rx) = mpsc::channel(64);
+    let handler = Events { tx, v5: conn.v5 };
+    let sdk = TokioAsyncMqttClient::new(options, Box::new(handler), config)
+        .await
+        .map_err(|e| e.to_string())?;
+    sdk.connect().await.map_err(|e| e.to_string())?;
+    Ok((Client(sdk), EventLoop(rx)))
+}
+
+pub struct Publication {
+    operation: PublishOperation,
+    deadline: Instant,
+}
+
+#[derive(Debug)]
+pub enum PublishFailure {
+    Failed(String),
+    Unknown(String),
+}
+
+impl std::fmt::Display for PublishFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Failed(message) => f.write_str(message),
+            Self::Unknown(reason) => write!(f, "Publish outcome unknown: {reason}"),
+        }
+    }
+}
+
+impl Publication {
+    pub async fn finish(mut self) -> Result<(), PublishFailure> {
+        let result = self.operation.wait().await.map_err(|e| {
+            // A timeout may race with admission, even if admission hasn't been observed.
+            if e.admitted || matches!(e.error, MqttClientError::OperationTimeout { .. }) {
+                PublishFailure::Unknown(e.error.to_string())
+            } else {
+                PublishFailure::Failed(e.error.to_string())
+            }
+        })?;
+        if !result.is_success() {
+            return Err(PublishFailure::Failed(format!(
+                "Publish error: {}",
+                result.reason_description()
+            )));
+        }
+        if result.qos == 0 {
+            // QoS 0 admission alone does not guarantee a local write.
+            self.operation
+                .drain_receipt()
+                .drain_through(self.deadline)
+                .await
+                .map_err(|e| PublishFailure::Unknown(e.to_string()))?;
+        }
+        Ok(())
+    }
+}
+
+impl Client {
+    pub fn publish(
+        &self,
+        topic: &str,
+        payload: Bytes,
+        options: &PublishOptions,
+    ) -> Result<Publication, String> {
+        let mut cmd =
+            PublishCommand::simple(topic, Vec::from(payload), options.qos, options.retain);
+        cmd.properties = options.properties.clone();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let operation = self
+            .0
+            .try_publish_tracked(cmd, deadline)
+            .map_err(|e| e.to_string())?;
+        Ok(Publication {
+            operation,
+            deadline,
+        })
+    }
+
+    pub async fn subscribe(
+        &self,
+        topics: &[TopicSubscription],
+        properties: Vec<Property>,
+    ) -> Result<(), String> {
+        let cmd = SubscribeCommand::new(None, topics.to_vec(), properties);
+        self.0
+            .subscribe_with_command(cmd)
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    pub async fn disconnect(&self) {
+        let _ = self.0.disconnect_sync().await;
+    }
+}

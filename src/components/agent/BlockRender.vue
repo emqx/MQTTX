@@ -18,7 +18,8 @@
     v-else-if="block.kind === 'approval'"
     :part="block.part"
     :connection-names="connectionNames"
-    :pending-count="block.pendingCount || 1"
+    :pending-count="block.pendingCount"
+    @view="$emit('view', $event)"
     @decide="$emit('approve', { toolCallId: block.part.toolCallId, decision: $event })"
   />
   <div v-else-if="block.kind === 'stepLimit'" class="notice">

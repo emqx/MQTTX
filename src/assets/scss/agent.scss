@@ -440,6 +440,7 @@
   .steps-head:focus-visible,
   .suggestion:focus-visible,
   .btn:focus-visible,
+  .approval-connection:focus-visible,
   .conv:focus-visible,
   .conv .conv-actions:focus-visible,
   .history-new:focus-visible {
@@ -1474,22 +1475,15 @@
     color: var(--color-minor-red);
   }
 
-  /* Approval card (inspired by AI Elements Confirmation) */
+  /* Pending actions sit in the message flow. Credentials use the composer below. */
   .approval {
     display: flex;
     flex-direction: column;
-    gap: var(--agent-space-2);
-    padding: var(--agent-space-3);
-    border: 1px solid color-mix(in srgb, var(--agent-amber) 45%, var(--color-border-default));
-    border-left: 3px solid var(--agent-amber);
-    border-radius: var(--agent-radius-md);
-    background: var(--color-bg-normal);
-    box-shadow: 0 2px 10px var(--color-shadow-card);
-    animation: agent-rise 0.24s var(--agent-ease);
-    outline: none;
+    gap: var(--agent-space-3);
   }
   .approval:focus-visible {
-    border-color: var(--agent-amber);
+    outline: 1px solid var(--color-main-green);
+    outline-offset: 4px;
   }
   @keyframes agent-rise {
     from {
@@ -1506,23 +1500,6 @@
     gap: var(--agent-space-2);
     align-items: center;
   }
-  .approval-status-dot {
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 14px;
-    height: 14px;
-  }
-  /* A pulsing amber dot marks the card as waiting for the user */
-  .approval-head .dot {
-    flex: none;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--agent-amber);
-    box-shadow: 0 0 0 3px #e6a23c26;
-    animation: agent-pulse 1.6s ease-in-out infinite;
-  }
   .approval-head .text {
     flex: 1;
     min-width: 0;
@@ -1530,31 +1507,33 @@
     line-height: 1.5;
     overflow-wrap: anywhere;
   }
+  .approval-connection {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: bold;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    &:hover,
+    &:focus-visible {
+      text-decoration: underline;
+    }
+  }
   .approval-queue-badge {
     flex: none;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: #e6a23c1f;
-    color: var(--agent-amber);
-    font-size: 11px;
-    font-weight: 500;
+    color: var(--color-text-default);
+    font-size: 12px;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
   .approval-meta {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 6px 14px;
     font-size: 12px;
-    color: var(--color-text-light);
-  }
-  .approval-meta-pill {
-    padding: 1px 7px;
-    border-radius: var(--agent-radius-xs);
-    background: var(--color-bg-primary);
-    border: 1px solid var(--color-border-default);
     color: var(--color-text-default);
-    font-size: 11.5px;
   }
   .approval .code {
     max-height: 180px;
@@ -1567,12 +1546,13 @@
   .approval-actions {
     display: flex;
     flex-wrap: wrap;
-    justify-content: flex-end;
     gap: var(--agent-space-2);
   }
   .approval-actions .btn {
     height: 28px;
     padding: 0 var(--agent-space-3);
+    border-radius: 4px;
+    font-size: 12px;
   }
   .btn {
     height: 30px;

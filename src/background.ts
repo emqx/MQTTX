@@ -22,7 +22,6 @@ import { initialize } from '@electron/remote/main'
 import { initMCPHandlers, cleanupMCPConnections } from './main/ai/mcp/MCPManager'
 import { getEnableHardwareAccelerationSetting } from '@/utils/settings'
 import { decryptAPIKey, encryptAPIKey, migrateAPIKey } from '@/utils/apiKey'
-import { initializeCloud } from './main/cloud'
 import './main/pathReady'
 
 console.log('[ENV] Node.js version:', process.versions.node)
@@ -352,7 +351,6 @@ async function createWindow() {
 app.on('ready', async () => {
   dbReady = initializeDatabase()
   handleIpcMessages()
-  initializeCloud()
   // Install Vue Devtools on development mode
   if (isDevelopment && !process.env.IS_TEST) {
     try {

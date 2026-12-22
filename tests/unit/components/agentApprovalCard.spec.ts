@@ -1,28 +1,61 @@
 import { expect } from 'chai'
-import { createLocalVue, shallowMount } from '@vue/test-utils'
+import { createLocalVue, mount } from '@vue/test-utils'
+import VueI18n from 'vue-i18n'
 import AgentApprovalCard from '@/components/agent/AgentApprovalCard.vue'
+import messages from '@/lang'
 
-type Translate = (key: string, params?: Record<string, string>) => string
-
-const mountCard = (toolName: string, input: Record<string, unknown>, $t: Translate = (key) => key) =>
-  shallowMount(AgentApprovalCard, {
-    localVue: createLocalVue(),
+const localVue = createLocalVue()
+localVue.use(VueI18n)
+const mountCard = (toolName: string, input: Record<string, unknown>) =>
+  mount(AgentApprovalCard, {
+    localVue,
+    i18n: new VueI18n({ locale: 'en', messages }),
     sync: false,
-    propsData: { part: { type: 'tool', toolName, input } },
-    mocks: { $t },
+    propsData: {
+      part: { type: 'tool', toolName, input },
+      connectionNames: { c1: 'Factory <Demo>' },
+    },
   })
 
 describe('Agent approval card', () => {
+  it('lets the user inspect the connection without approving it', () => {
+    const wrapper = mountCard('connect', { connectionId: 'c1' })
+    const view = wrapper.find('.approval-head button')
+    expect(view.text()).to.equal('Factory <Demo>')
+    expect(view.attributes('title')).to.equal('c1')
+    view.trigger('keydown.enter')
+    view.trigger('click')
+    expect(wrapper.emitted().view).to.deep.equal([['c1']])
+    expect(wrapper.emitted().decide).to.equal(undefined)
+    wrapper.destroy()
+  })
+
+  it('leaves Enter on a focused action to that button and keeps the prompt shortcuts', () => {
+    const wrapper = mountCard('connect', { connectionId: 'c1' })
+    const [deny, chat, once] = wrapper.findAll('.approval-actions button').wrappers
+    expect([deny.text(), chat.text(), once.text()]).to.deep.equal(['Deny', 'Allow for this chat', 'Allow once'])
+    deny.trigger('keydown.enter')
+    expect(wrapper.emitted().decide).to.equal(undefined)
+    deny.trigger('click')
+    chat.trigger('click')
+    once.trigger('click')
+    wrapper.trigger('keydown.enter')
+    wrapper.trigger('keydown.esc')
+    expect(wrapper.emitted().decide).to.deep.equal([['deny'], ['always'], ['once'], ['once'], ['deny']])
+    wrapper.destroy()
+  })
+
+  it('does not offer permission for the chat for actions that always require approval', () => {
+    const wrapper = mountCard('delete_connection', { connectionId: 'c1' })
+    const buttons = wrapper.findAll('.approval-actions button').wrappers
+    expect(buttons.map((button) => button.text())).to.deep.equal(['Deny', 'Allow once'])
+    wrapper.destroy()
+  })
+
   it('should show the complete code when approving a script save', () => {
     const script = '/* review */\n'.repeat(100)
-    const wrapper = shallowMount(AgentApprovalCard, {
-      localVue: createLocalVue(),
-      sync: false,
-      propsData: { part: { type: 'tool', toolName: 'save_script', input: { name: 'payload.js', script } } },
-      mocks: { $t: (key: string) => key },
-    })
+    const wrapper = mountCard('save_script', { name: 'payload.js', script })
 
-    expect(script.length).to.be.greaterThan(600)
     expect(wrapper.find('pre').text()).to.contain(script.trim())
     wrapper.destroy()
   })
@@ -32,8 +65,8 @@ describe('Agent approval card', () => {
     const once = mountCard('publish', input)
     const timed = mountCard('publish', { ...input, intervalSeconds: 5 })
 
-    expect(once.find('.approval-meta').text()).not.to.contain('agent.approvalInterval')
-    expect(timed.find('.approval-meta').text()).to.contain('agent.approvalInterval 5s')
+    expect(once.find('.approval-meta').text()).not.to.contain('Interval')
+    expect(timed.find('.approval-meta').text()).to.contain('Interval 5s')
     once.destroy()
     timed.destroy()
   })
@@ -45,10 +78,9 @@ describe('Agent approval card', () => {
     wrapper.destroy()
   })
 
-  it('should mask a nested password but keep the other changes visible', () => {
-    const wrapper = mountCard('update_connection', {
-      connectionId: 'c1',
-      changes: { password: 'hunter2', host: 'broker.local' },
+  it('masks nested secrets in MCP arguments without hiding the target', () => {
+    const wrapper = mountCard('srv__configure', {
+      servers: [{ name: 'broker.local', password: 'hunter2' }],
     })
     const preview = wrapper.find('pre').text()
 
@@ -59,8 +91,7 @@ describe('Agent approval card', () => {
   })
 
   it('should keep the whole tool name of an MCP tool in the headline', () => {
-    const $t: Translate = (_key, params) => Object.values(params ?? {}).join(' ')
-    const wrapper = mountCard('srv__read_file__delete_everything', {}, $t)
+    const wrapper = mountCard('srv__read_file__delete_everything', {})
 
     expect(wrapper.find('.approval-head').text()).to.contain('read_file__delete_everything')
     wrapper.destroy()

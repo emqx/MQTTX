@@ -296,6 +296,9 @@ describe('parse utilities', () => {
     it.each([
       [{ mqttVersion: 3 }, 'Batch publishing requires MQTT 5.0 or 3.1.1.'],
       [{ qos: 2 }, 'Batch publishing requires QoS 0 or 1.'],
+      [{ mqttVersion: 4, willTopic: '$batch/1/demo' }, 'Batch messages cannot be used as Wills.'],
+      [{ willTopic: '$batch' }, 'Batch messages cannot be used as Wills.'],
+      [{ willTopic: 'demo', willUserProperties: { 'batch-size': '1' } }, 'Batch messages cannot be used as Wills.'],
       [{ mqttVersion: 4, retain: true }, 'MQTT 3.1.1 batches cannot be retained.'],
       [{ payloadFormatIndicator: true }, 'Batch publishing requires Payload Format Indicator to be off.'],
       [{ userProperties: { 'batch-format': 'v1' } }, '-b sets batch-format and batch-size. Remove them from -up.'],
@@ -327,7 +330,7 @@ describe('parse utilities', () => {
       [{ split: true, batch: false }, '--split requires -b.'],
       [{ split: true }, '--split requires --file-read.'],
       [{ protobufPath: 'schema.proto' }, 'Batch publishing does not support schema encoding.'],
-      [{ topic: '$SYS/demo' }, 'Invalid topic for -b: $SYS/demo (INVALID_BATCH_TOPIC).'],
+      [{ mqttVersion: 4, topic: '$SYS/demo' }, 'Invalid topic for -b: $SYS/demo (INVALID_BATCH_TOPIC).'],
       [{ topic: '$batch' }, 'Invalid topic for -b: $batch (INVALID_BATCH_TOPIC).'],
     ])('rejects batch options %j', (override, message) => {
       expect(() => validateBatchOptions({ ...options(), ...override } as PublishOptions, 'pub')).toThrow(
@@ -345,6 +348,10 @@ describe('parse utilities', () => {
       expect(() => validateBatchOptions({ ...options(), topic }, 'pub')).toThrow('Process exited with code 1')
       expect(logWrapper.fail).toHaveBeenCalledWith(`With -b, use -t without the $batch/{N}/ prefix.${suggestion}`)
       expect(() => validateBatchOptions({ ...options(), topic, batch: false }, 'pub')).not.toThrow()
+    })
+
+    it('reserves only the exact $batch level on MQTT 5 property routes', () => {
+      expect(() => validateBatchOptions({ ...options(), topic: '$batchx/demo' }, 'pub')).not.toThrow()
     })
 
     it('rejects --split with bench pub -b', () => {

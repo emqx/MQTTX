@@ -50,13 +50,15 @@ So far, the testing of an `MQTT` message is completed.
 
 From v1.14.0, MQTTX can send several messages on one topic as a single MQTT packet, called a batch. Batches work with MQTT 5.0 and MQTT 3.1.1 at QoS 0 or 1.
 
-> **Note:** Batch messages require MQTT broker support. Before using them, make sure your broker and subscribers support batch messages.
+MQTTX prefixes each message with its byte length using the shortest MQTT Variable Byte Integer (VBI). Check that your broker and subscribers support this format before publishing.
+
+> **Upgrading from an earlier build?** The earlier format used a fixed two-byte length prefix and the same `v1` label. Negotiation cannot tell the formats apart, and the same bytes can decode into different messages. Before switching to VBI, end sessions that used the earlier format and isolate their queued and retained batches.
 
 ### Send a batch
 
 1. Open **Settings > Advanced** and turn on **Enable Batch publishing**.
 2. Connect, enter a topic such as `demo/batch`, select `Plaintext` and **QoS 1**, then check **Batch**.
-3. Enter one message per line and click Send:
+3. Enter one message per line and click Send.
 
    ```text
    hello
@@ -64,9 +66,11 @@ From v1.14.0, MQTTX can send several messages on one topic as a single MQTT pack
    world
    ```
 
-The line below the editor shows the message count and size. A batch over the limits cannot be sent; MQTTX does not split it.
+The line below the editor shows the message count and payload size. The three lines above take 33 bytes, including three one-byte length prefixes. If the batch exceeds the limits, MQTTX Desktop blocks the entire batch.
 
 ![Batch publishing and received message](./assets/batch-publish.png)
+
+The screenshots show an earlier build. The seven sensor readings shown as 243 bytes take 236 bytes with VBI.
 
 `Plaintext`, `JSON`, `Hex` and `Base64` are supported, and each line is encoded in the selected format: one complete JSON value per line, Hex as bytes such as `01 FF`, Base64 as encoded text such as `QQ==`. An empty line is an empty message; the final newline does not add one. If a line is invalid, MQTTX shows which line and does not send.
 
@@ -81,7 +85,9 @@ The line below the editor shows the message count and size. A batch over the lim
 
 On MQTT 5.0, MQTTX adds the `batch-format=v1` and `batch-size=N` User Properties. On MQTT 3.1.1, it publishes to `$batch/{N}/demo/topic`, so enter only `demo/topic` in the topic field. A `#` subscription does not match topics that start with `$`.
 
-If your MQTT 5.0 broker requires clients to declare batch support when connecting, add `batch-publish` with value `v1` to the connection's User Properties before connecting, then check **Batch negotiation** in the connection information. If the broker does not accept, MQTTX shows a notice but still lets you publish.
+If your MQTT 5.0 broker requires negotiation, add a single `batch-publish` entry with value `v1` to the connection's User Properties before connecting. Check **Batch negotiation** in the connection information. When you request negotiation, MQTTX blocks batch publishing unless the broker returns exactly one `batch-publish=v1` in CONNACK.
+
+On MQTT 5.0, **Retain** stores the whole batch as one snapshot for the topic. Each new retained batch replaces the previous snapshot. MQTTX never splits a retained batch across packets.
 
 ### Receive and view
 
@@ -99,13 +105,13 @@ Configure these options in **Settings > Advanced**:
 
 | Setting                 | Default  | Description                                                                |
 | ----------------------- | -------- | -------------------------------------------------------------------------- |
-| Enable Batch publishing | Off      | Show the Batch option in the publish bar; turning it off exits Batch mode. |
-| Batch max items         | `256`    | Shared by publishing and receiving; range `1–65535`.                       |
-| Batch max bytes         | `65536`  | Each message adds 2 bytes for its length; range `1024–1048576`.            |
+| Enable Batch publishing | Off      | Show the Batch option in the publish bar. Turning it off exits Batch mode. |
+| Batch max items         | `100`    | Applies to publishing and receiving. Range `1–65535`.                      |
+| Batch max bytes         | `65536`  | Payload size including all VBI length prefixes. Range `1024–1048576`.      |
 | Batch storage mode      | Save all | Store every received message.                                              |
 
 Publish history can restore Batch mode only while **Enable Batch publishing** is on.
 
-A single message can be up to 65,535 bytes. On MQTT 5.0, **Broker Maximum Packet Size** also limits the whole packet.
+Each length prefix takes 1–4 bytes. At the default limit, a batch with one message can hold up to 65,533 bytes of data plus a three-byte prefix. The broker may set lower limits. On MQTT 5.0, **Broker Maximum Packet Size** also limits the whole packet.
 
 With **Summary only**, later batches keep only the first 20 messages, up to 32 bytes each, and are marked as summaries. The rest cannot be recovered or exported.

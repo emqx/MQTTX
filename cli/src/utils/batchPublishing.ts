@@ -1,11 +1,5 @@
 import type { IClientPublishOptions } from 'mqtt'
-import {
-  DEFAULT_BATCH_LIMITS,
-  PROTOCOL_BATCH_LIMITS,
-  MAX_BATCH_ITEMS,
-  MAX_BATCH_ITEM_BYTES,
-  MAX_MQTT_TOPIC_BYTES,
-} from './constants'
+import { DEFAULT_BATCH_LIMITS, PROTOCOL_BATCH_LIMITS, MAX_BATCH_ITEMS, MAX_MQTT_TOPIC_BYTES } from './constants'
 
 // Incoming PFI values can be numeric, and subscription IDs can repeat.
 export type PublishProperties = Omit<
@@ -53,9 +47,9 @@ export const parseBatchCount = (text: string): number => {
   return Number(text)
 }
 
-export const validLogicalTopic = (topic: string) =>
+export const validLogicalTopic = (topic: string, carrier: BatchCarrier = 'topic') =>
   topic.length > 0 &&
-  !topic.startsWith('$') &&
+  (carrier === 'topic' ? !topic.startsWith('$') : topic !== '$batch' && !topic.startsWith('$batch/')) &&
   !/[\u0000#+]/.test(topic) &&
   Buffer.byteLength(topic) <= MAX_MQTT_TOPIC_BYTES &&
   Buffer.from(topic).toString() === topic
@@ -94,7 +88,10 @@ export const hasMarker = (properties?: UserProperties) =>
     Object.prototype.hasOwnProperty.call(properties, 'batch-size'))
 
 // $batch topics take precedence over user properties.
-const classifyBatch = (packet: BatchPacket, mqttVersion: number): BatchCarrier | undefined => {
+export const classifyBatch = (
+  packet: Pick<BatchPacket, 'topic' | 'properties'>,
+  mqttVersion: number,
+): BatchCarrier | undefined => {
   if (packet.topic === '$batch' || packet.topic.startsWith('$batch/')) return 'topic'
   if (mqttVersion === 5 && hasMarker(packet.properties?.userProperties)) return 'property'
   return undefined
@@ -130,12 +127,24 @@ const validateBatchMetadata = (packet: BatchPacket, carrier: BatchCarrier): Batc
   return { carrier, logicalTopic, count: parseBatchCount(countText) }
 }
 
+const vbiBytes = (value: number): number => {
+  if (!Number.isInteger(value) || value < 0 || value > PROTOCOL_BATCH_LIMITS.maxBytes) {
+    return reject('PUBLISH exceeds MQTT packet size limit.')
+  }
+  if (value < 128) return 1
+  if (value < 16384) return 2
+  if (value < 2097152) return 3
+  return 4
+}
+
+// Both carriers use the shortest MQTT VBI for each item's byte length.
+export const batchItemSize = (length: number): number => vbiBytes(length) + length
+
 export const encodeBatchPayload = (items: readonly Buffer[], limits: BatchLimits = DEFAULT_BATCH_LIMITS): Buffer => {
   parseBatchCount(String(items.length))
   let bytes = 0
   for (const item of items) {
-    if (item.length > MAX_BATCH_ITEM_BYTES) return reject('BATCH_LIMIT_EXCEEDED')
-    bytes += 2 + item.length
+    bytes += batchItemSize(item.length)
   }
   if (items.length > limits.maxItems || bytes > limits.maxBytes) {
     return reject('BATCH_LIMIT_EXCEEDED')
@@ -143,9 +152,14 @@ export const encodeBatchPayload = (items: readonly Buffer[], limits: BatchLimits
   const payload = Buffer.allocUnsafe(bytes)
   let offset = 0
   items.forEach((item) => {
-    payload.writeUInt16BE(item.length, offset)
-    item.copy(payload, offset + 2)
-    offset += 2 + item.length
+    let length = item.length
+    while (length >= 128) {
+      payload[offset++] = (length & 0x7f) | 0x80
+      length >>>= 7
+    }
+    payload[offset++] = length
+    item.copy(payload, offset)
+    offset += item.length
   })
   return payload
 }
@@ -154,15 +168,22 @@ const decodeBatchPayload = (payload: Buffer, count: number, limits: BatchLimits,
   if (count > limits.maxItems || payload.length > limits.maxBytes) {
     return reject('BATCH_LIMIT_EXCEEDED')
   }
-  if (count > Math.floor(payload.length / 2)) return reject('BATCH_COUNT_MISMATCH')
+  if (count > payload.length) return reject('BATCH_COUNT_MISMATCH')
   const items: Buffer[] = []
   let offset = 0
   for (let index = 0; index < count; index++) {
-    const remaining = payload.length - offset
-    if (remaining === 0) return reject('BATCH_COUNT_MISMATCH')
-    if (remaining === 1) return reject('INVALID_ITEM_LENGTH')
-    const length = payload.readUInt16BE(offset)
-    offset += 2
+    if (offset === payload.length) return reject('BATCH_COUNT_MISMATCH')
+    let length = 0
+    for (let shift = 0; ; shift += 7) {
+      if (offset === payload.length || shift === 28) return reject('INVALID_ITEM_LENGTH')
+      const byte = payload[offset++]
+      length |= (byte & 0x7f) << shift
+      if (byte < 128) {
+        // A redundant final zero would admit a nonminimal VBI.
+        if (shift > 0 && byte === 0) return reject('INVALID_ITEM_LENGTH')
+        break
+      }
+    }
     if (length > payload.length - offset) return reject('TRUNCATED_ITEM')
     if (collectItems) items.push(payload.subarray(offset, offset + length))
     offset += length
@@ -192,16 +213,6 @@ export const decodeBatch = (
       error: (error as Error).message,
     }
   }
-}
-
-const vbiBytes = (value: number): number => {
-  if (!Number.isInteger(value) || value < 0 || value > PROTOCOL_BATCH_LIMITS.maxBytes) {
-    return reject('PUBLISH exceeds MQTT packet size limit.')
-  }
-  if (value < 128) return 1
-  if (value < 16384) return 2
-  if (value < 2097152) return 3
-  return 4
 }
 
 const stringBytes = (value: string | Buffer) => 2 + Buffer.byteLength(value)
@@ -251,7 +262,7 @@ export const createBatchSelectionCheck = (offer?: UserProperties, required = fal
     if (required && !selected) {
       throw new Error('Broker did not return batch-publish=v1 exactly once.')
     }
-    if (selected) pinned = true
+    pinned = selected
     return selected
   }
 }

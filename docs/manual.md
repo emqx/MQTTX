@@ -226,7 +226,7 @@ Click **Connect** in the upper right corner to create the connection and connect
 
 ### Batch messages
 
-From v1.14.0, MQTTX can send several messages on one topic as a single MQTT packet; this requires MQTT broker support. Turn on **Enable Batch publishing** in **Settings > Advanced**, then check **Batch** in the publish bar and enter one message per line. See [Batch messages](./desktop/en/use-desktop/pub-sub.md#batch-messages) for details.
+From v1.14.0, MQTTX can send several messages on one topic in a single MQTT packet. Check that your broker and subscribers support batches with Variable Byte Integer (VBI) length prefixes. Turn on **Enable Batch publishing** in **Settings > Advanced**, then check **Batch** in the publish bar and enter one message per line. See [Batch messages](./desktop/en/use-desktop/pub-sub.md#batch-messages) for limits and migration guidance.
 
 ### MQTT 5
 

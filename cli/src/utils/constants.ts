@@ -12,12 +12,9 @@ export const MAX_INFLIGHT_LIMIT = 65535
 // Exit code after Ctrl+C: 128 + SIGINT (2), as shells report it
 export const SIGINT_EXIT_CODE = 130
 
-export const DEFAULT_BATCH_ITEMS = 256
+export const DEFAULT_BATCH_ITEMS = 100
 
 export const MAX_BATCH_ITEMS = 65535
-
-// Each item length uses two bytes.
-export const MAX_BATCH_ITEM_BYTES = 65535
 
 export const MIN_BATCH_BYTES = 1024
 

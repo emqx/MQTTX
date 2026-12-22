@@ -366,6 +366,7 @@ export default class MsgPublish extends Vue {
   @Prop({ default: false }) public mqtt5PropsEnable!: boolean
   @Prop({ default: '5.0' }) public mqttVersion!: string
   @Prop({ default: false }) public batchProcessingActive!: boolean
+  @Prop({ default: false }) public batchNegotiationRejected!: boolean
   @Prop() public maximumPacketSize?: number
   @Prop({ default: false }) public clientConnected!: boolean
   @Prop({ default: null }) public sendTimeId!: number | null
@@ -398,6 +399,7 @@ export default class MsgPublish extends Vue {
       this.batchLimits,
       this.maximumPacketSize,
       this.batchInput,
+      this.batchNegotiationRejected,
     )
   }
 

@@ -4,7 +4,6 @@
       <div class="credential-body" @input="error = ''">
         <div class="credential-header">
           <div class="approval-head">
-            <i class="dot" aria-hidden="true"></i>
             <strong class="text">{{ prompt.name || title }}</strong>
             <code dir="ltr">{{ prompt.endpoint }}</code>
           </div>
@@ -43,21 +42,30 @@
         <div v-else-if="!form.rejectUnauthorized" role="alert">{{ $t('agent.credentials.unverified') }}</div>
 
         <div v-if="section === 'certificates'" key="certificates" class="credential-files">
-          <div v-for="field in files" :key="field">
-            <button :id="'agent-' + field" type="button" class="btn" @click="chooseFile(field)">
-              <i class="el-icon-folder-opened"></i>
-              {{ $t('agent.credentials.' + field) }}
-              <span v-if="form[field]">{{ fileName(form[field]) }}</span>
-            </button>
-            <button
-              v-if="form[field]"
-              type="button"
-              class="icon-btn"
-              :aria-label="$t('agent.attachments.remove') + ' ' + $t('agent.credentials.' + field)"
-              @click="setFile(field, '')"
-            >
-              <i class="el-icon-close"></i>
-            </button>
+          <div v-for="file in fileRows" :key="file.field" class="credential-file">
+            <label :for="file.id">{{ file.label }}</label>
+            <div class="file-control">
+              <button
+                :id="file.id"
+                type="button"
+                class="pick-file"
+                :title="file.base || undefined"
+                :aria-describedby="file.id + '-filename'"
+                @click="chooseFile(file.field)"
+              >
+                <i class="el-icon-folder-opened" aria-hidden="true"></i>
+                <span :id="file.id + '-filename'" class="filename"> <span v-text="file.name" />{{ file.ext }} </span>
+              </button>
+              <button
+                v-if="form[file.field]"
+                type="button"
+                class="remove-file"
+                :aria-label="$t('agent.credentials.removeFile', { field: file.label })"
+                @click="setFile(file.field, '')"
+              >
+                <i class="el-icon-close" aria-hidden="true"></i>
+              </button>
+            </div>
           </div>
         </div>
         <div v-else-if="section === 'advanced'" key="advanced" class="credential-fields tls-options">
@@ -118,13 +126,13 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { CredentialPrompt } from '@/utils/ai/agent/credentialPrompt'
 import { pickCertificateFile, readCertificateFile, readCertificates } from '@/utils/ai/agent/certificateFile'
 
-type FileField = 'ca' | 'cert' | 'key'
+const FILE_FIELDS = ['ca', 'cert', 'key'] as const
+type FileField = (typeof FILE_FIELDS)[number]
 
 @Component
 export default class AgentCredentialCard extends Vue {
   @Prop({ required: true }) readonly prompt!: CredentialPrompt
 
-  private readonly files: FileField[] = ['ca', 'cert', 'key']
   private readonly sections = {
     login: 'agent.credentials.login',
     certificates: 'connections.certificates',
@@ -155,7 +163,7 @@ export default class AgentCredentialCard extends Vue {
   }
 
   get filesChanged(): boolean {
-    return this.files.some((key) => this.form[key] !== this.prompt.initial[key])
+    return FILE_FIELDS.some((key) => this.form[key] !== this.prompt.initial[key])
   }
 
   get needsConsent(): boolean {
@@ -184,13 +192,24 @@ export default class AgentCredentialCard extends Vue {
     this.error = ''
   }
 
-  private fileName(file: string) {
-    return path.basename(file)
+  get fileRows() {
+    return FILE_FIELDS.map((field) => {
+      const { base, name, ext } = path.parse(this.form[field] || '')
+      return {
+        field,
+        id: 'agent-' + field,
+        label: this.$t('agent.credentials.' + field),
+        base,
+        name: base ? name : this.$t('agent.credentials.chooseFile'),
+        ext,
+      }
+    })
   }
 
   private setFile(field: FileField, value: string) {
     this.form[field] = value
     this.error = ''
+    if (!value) this.$el.querySelector<HTMLElement>('#agent-' + field)?.focus()
   }
 
   private async chooseFile(field: FileField) {
@@ -252,8 +271,11 @@ export default class AgentCredentialCard extends Vue {
   .approval {
     width: 100%;
     min-height: 0;
-    gap: var(--agent-space-3);
     padding: var(--agent-space-3);
+    box-shadow: none;
+    &:focus-within {
+      border-color: var(--color-border-default);
+    }
   }
   .credential-body {
     display: grid;
@@ -265,19 +287,24 @@ export default class AgentCredentialCard extends Vue {
     overflow-wrap: anywhere;
     font-size: 13px;
   }
-  .credential-header,
-  .approval-head {
+  .credential-header {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--agent-space-2);
-  }
-  .credential-header {
     align-items: center;
     justify-content: space-between;
+    gap: var(--agent-space-2);
   }
-  .approval-head code {
-    color: var(--color-text-light);
-    font-size: 12px;
+  .approval-head {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    .text {
+      flex: none;
+      max-width: 100%;
+    }
+    code {
+      color: var(--color-text-default);
+      font-size: 12px;
+    }
   }
   .credential-sections {
     display: flex;
@@ -304,13 +331,16 @@ export default class AgentCredentialCard extends Vue {
       }
     }
   }
-  .credential-fields,
-  .credential-files {
+  .credential-fields {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
     gap: var(--agent-space-3);
     align-items: center;
+  }
+  // Keep the tabs in place when switching between login, files and TLS options.
+  .credential-body:has(.credential-sections) .credential-fields {
+    min-height: 112px;
   }
   .credential-fields > label,
   .password-field {
@@ -327,11 +357,6 @@ export default class AgentCredentialCard extends Vue {
     align-items: center;
     justify-content: space-between;
     gap: var(--agent-space-1);
-  }
-  .credential-files,
-  .tls-options {
-    // Match the login fields so the section buttons stay under the pointer.
-    min-height: 60px;
   }
   .tls-options {
     grid-auto-columns: minmax(0, 1fr) auto;
@@ -373,28 +398,81 @@ export default class AgentCredentialCard extends Vue {
       border: 0;
     }
   }
-  .credential-files > div {
+  .credential-files {
+    display: grid;
+    grid-template-columns: fit-content(38%) minmax(0, 1fr);
+    gap: var(--agent-space-2) var(--agent-space-3);
+  }
+  .credential-file {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+    color: var(--color-text-default);
+    label {
+      cursor: pointer;
+    }
+  }
+  .file-control {
     display: flex;
     align-items: center;
     min-width: 0;
-    .btn {
-      flex: 1;
-      min-height: 36px;
-      height: auto;
-      padding: 6px;
-      white-space: normal;
-      min-width: 0;
-      justify-content: center;
+    border: 1px solid var(--color-border-default);
+    border-radius: var(--agent-radius-xs);
+    button {
+      background: transparent;
+      border: 0;
+      padding: 0 10px;
+      height: 30px;
+      font: inherit;
+      cursor: pointer;
+      &:focus-visible {
+        outline: 1px solid var(--color-main-green);
+        outline-offset: -1px;
+        border-radius: var(--agent-radius-xs);
+      }
     }
+  }
+  .pick-file {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: var(--agent-space-2);
+    min-width: 0;
+    color: var(--color-text-title);
+    i,
+    &:hover {
+      color: var(--color-main-green);
+    }
+  }
+  .filename {
+    display: flex;
+    overflow: hidden;
+    white-space: nowrap;
     span {
-      white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      color: var(--color-text-light);
     }
+  }
+  .file-control .remove-file {
+    width: 30px;
+    padding: 0;
+    opacity: 0;
+    pointer-events: none;
+    color: var(--color-text-default);
+    font-size: 14px;
+    &:hover {
+      color: var(--color-minor-red);
+    }
+  }
+  .credential-file:hover .remove-file,
+  .remove-file:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
   }
   .approval-actions {
     align-items: center;
+    justify-content: flex-end;
     gap: var(--agent-space-1);
   }
   .approval-meta {
@@ -412,8 +490,15 @@ export default class AgentCredentialCard extends Vue {
 }
 
 .agent-panel.is-narrow .credential-prompt {
-  .credential-fields,
-  .credential-files {
+  .credential-header {
+    gap: var(--agent-space-1);
+  }
+  .file-control .pick-file {
+    padding: 0 6px;
+    font-size: 12px;
+    gap: var(--agent-space-1);
+  }
+  .credential-fields {
     grid-auto-flow: row;
     grid-auto-columns: minmax(0, 1fr);
   }

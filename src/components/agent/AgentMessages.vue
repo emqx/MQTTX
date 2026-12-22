@@ -205,6 +205,7 @@ import {
   AgentCompactionPart,
   AgentConnectionPart,
   AgentMessage,
+  AgentMessagePart,
   AgentSkillPart,
 } from '@/types/agent'
 import { formatBytes } from '@/utils/formatter'
@@ -287,20 +288,20 @@ export default class AgentMessages extends Vue {
     if (message.reasoning && !parts.some((part) => part.type === 'reasoning')) {
       blocks.push({ kind: 'reasoning', part: { text: message.reasoning }, streaming: false })
     }
-    let steps: any[] = []
-    let pendingApprovals: any[] = []
+    let steps: Extract<AgentMessagePart, { type: 'tool' }>[] = []
     const flush = () => {
-      if (steps.length) {
-        // A finished save_files shows a file card right after its step group
-        const saved = steps.filter((part: any) => part.toolName === 'save_files' && part.state === 'done')
+      if (!steps.length) return
+      const pending = steps.filter((part) => part.state === 'awaiting-approval')
+      const [first] = pending
+      // The prompt already identifies a single pending connection. Keep parallel targets visible.
+      if (steps.length > 1 || first?.toolName !== 'connect') {
         blocks.push({ kind: 'steps', steps })
-        for (const part of saved) blocks.push({ kind: 'file', part })
-        steps = []
+        for (const part of steps) {
+          if (part.toolName === 'save_files' && part.state === 'done') blocks.push({ kind: 'file', part })
+        }
       }
-      if (pendingApprovals.length) {
-        blocks.push({ kind: 'approval', part: pendingApprovals[0], pendingCount: pendingApprovals.length })
-        pendingApprovals = []
-      }
+      if (first) blocks.push({ kind: 'approval', part: first, pendingCount: pending.length })
+      steps = []
     }
     for (let i = 0; i < parts.length; i += 1) {
       const part = parts[i]
@@ -322,7 +323,6 @@ export default class AgentMessages extends Vue {
         blocks.push({ kind: 'credentials', state: stale ? 'error' : part.state })
       } else if (part.type === 'tool') {
         steps.push(part)
-        if (part.state === 'awaiting-approval') pendingApprovals.push(part)
       }
     }
     flush()

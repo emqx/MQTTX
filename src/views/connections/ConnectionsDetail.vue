@@ -342,6 +342,7 @@
           :mqtt5PropsEnable="record.mqttVersion === '5.0'"
           :mqtt-version="record.mqttVersion"
           :batch-processing-active="batchProcessingActive"
+          :batch-negotiation-rejected="batchNegotiationRejected"
           :maximum-packet-size="brokerMaximumPacketSize"
           @batchChange="batchPublishing = $event"
           ref="msgPublish"
@@ -388,6 +389,7 @@ import { bindMessagePipeline, tearDownMessagePipeline } from '@/utils/connection
 import { decodePayloadByType, encodePayloadByType } from '@/utils/payloadEncoder'
 import { createMessageScroll } from '@/utils/messageScroll'
 import { decodeBatch, encodeBatchPayload, validateBatchSelection } from '@/utils/batchPublishing'
+import { batchPublishLimit, createBatchSessionGuard, publishQos1Batch } from '@/utils/batchSession'
 import {
   batchHexPreview,
   storeBatchItems,
@@ -627,6 +629,10 @@ export default class ConnectionsDetail extends Vue {
     return getBatchNegotiationStatus(this.record.mqttVersion, connection?.batchRequested, connection?.batchSelected)
   }
 
+  get batchNegotiationRejected(): boolean {
+    return this.batchNegotiation === 'batchNotSelected'
+  }
+
   get bodyTopValue(): string {
     if (this.connectionTopbarHeight) return `${this.connectionTopbarHeight}px`
     return this.showClientInfo ? BodyTopValues.Open : BodyTopValues.Close
@@ -764,9 +770,18 @@ export default class ConnectionsDetail extends Vue {
       const { curConnectClient } = await createClient(this.record)
       this.client = curConnectClient
       if (id) {
+        createBatchSessionGuard(
+          curConnectClient,
+          () => this.$tc('connections.batchDeliveryUnknown'),
+          () => {
+            this.connectLoading = false
+            this.$message.error(this.$tc('connections.batchResumeRejected'))
+          },
+        )
         for (const event of ['connect', 'close', 'offline', 'reconnect'] as const) {
           curConnectClient.on(event, () => {
             if (this.activeConnection[id]?.client !== curConnectClient) return
+            if (event === 'connect' && curConnectClient.disconnecting) return
             this.changeActiveConnection({ id, client: curConnectClient, connected: event === 'connect' })
           })
         }
@@ -774,16 +789,20 @@ export default class ConnectionsDetail extends Vue {
         curConnectClient.on('connect', (conBack) =>
           this.onConnect(conBack, { id, client: curConnectClient, mqttVersion }),
         )
-        curConnectClient.on('error', this.onError)
+        curConnectClient.on('error', (error) => {
+          // A rejected batch resume is already closing this transport. A second
+          // end(true) would reset the reconnect counter in forceCloseTheConnection.
+          if (!curConnectClient.disconnecting) this.onError(error)
+        })
         curConnectClient.on('reconnect', this.onReConnect)
         curConnectClient.on('disconnect', this.onDisconnect)
         curConnectClient.on('offline', this.onOffline)
         this.onMessageArrived(curConnectClient as MqttClient, id)
         // Debug MQTT Packet Log
         curConnectClient.on('packetsend', (packet) => this.onPacketSent(packet, name))
-        curConnectClient.on('packetreceive', (packet) =>
-          this.onPacketReceived(packet, { host, name, clientId, id, protocol, port, path }),
-        )
+        curConnectClient.on('packetreceive', (packet) => {
+          this.onPacketReceived(packet, { host, name, clientId, id, protocol, port, path })
+        })
       }
 
       const protocolLogMap: ProtocolMap = {
@@ -1297,6 +1316,7 @@ export default class ConnectionsDetail extends Vue {
     conBack: IConnackPacket,
     { id, client, mqttVersion }: { id: string; client: MqttClient; mqttVersion: string },
   ) {
+    if (client.disconnecting) return
     this.connectLoading = false
 
     const batchRequested = client.options?.properties?.userProperties?.['batch-publish'] !== undefined
@@ -1973,29 +1993,35 @@ export default class ConnectionsDetail extends Vue {
     let finalPayload: string | Buffer | undefined = payload
 
     if (message.batch) {
-      const limits = { maxItems: this.batchMaxItems, maxBytes: this.batchMaxBytes }
-      const prepared = this.batchPublishEnabled
-        ? prepareBatchPublish(
-            message,
-            type,
-            mqttVersionDict[this.record.mqttVersion] ?? 4,
-            props,
-            limits,
-            this.brokerMaximumPacketSize,
-            input,
-          )
-        : undefined
-      if (!prepared?.packet) {
-        const reason = prepared
-          ? formatBatchPublishError(prepared, limits, this.brokerMaximumPacketSize, (key, values) =>
-              String(this.$t(key, values)),
-            )
-          : String(this.$t('connections.batchPublishingDisabled'))
+      const reject = (reason: string) => {
         const error = new Error(reason)
         this.handleErrorOnPublish(error, true)
         onResult?.(error)
         return false
       }
+      // A timed send or a pending history write may outlive the negotiated connection.
+      if (!this.batchPublishEnabled) return reject(String(this.$t('connections.batchPublishingDisabled')))
+      if (!this.clientConnected) return reject(String(this.$t('connections.notConnect')))
+      const limits = { maxItems: this.batchMaxItems, maxBytes: this.batchMaxBytes }
+      const prepared = prepareBatchPublish(
+        message,
+        type,
+        mqttVersionDict[this.record.mqttVersion] ?? 4,
+        props,
+        limits,
+        this.brokerMaximumPacketSize,
+        input,
+        this.batchNegotiationRejected,
+      )
+      if (!prepared.packet) {
+        return reject(
+          formatBatchPublishError(prepared, limits, this.brokerMaximumPacketSize, (key, values) =>
+            String(this.$t(key, values)),
+          ),
+        )
+      }
+      const limit = batchPublishLimit(this.client, prepared.packet)
+      if (limit) return reject(String(this.$t('connections.batchBrokerLimit', { limit })))
       wireTopic = prepared.packet.topic
       finalPayload = encodeBatchPayload(prepared.items!, limits)
       props = prepared.packet.properties
@@ -2026,28 +2052,26 @@ export default class ConnectionsDetail extends Vue {
       }
     }
 
-    this.client.publish!(
-      wireTopic,
-      finalPayload,
-      { qos, retain, properties: props as IClientPublishOptions['properties'] },
-      async (error: Error) => {
-        if (error) {
-          this.handleErrorOnPublish(error, Boolean(message.batch))
-          onResult?.(error)
-          return
-        }
-        /*
-         * Store the message in the database and update the UI. We store the convertedPayload instead of the finalPayload for these reasons:
-         * 1. The finalPayload might be a Buffer, which isn't suitable for storage.
-         * 2. To retain a human-readable payload that reflects the original or the user-script processed data.
-         */
-        await this.handleSuccessfulPublish(
-          message.batch ? { ...message, properties: props } : message,
-          convertedPayload,
-        )
-        onResult?.()
-      },
-    )
+    const options = { qos, retain, properties: props as IClientPublishOptions['properties'] }
+    const onPublish = async (error?: Error) => {
+      if (error) {
+        this.handleErrorOnPublish(error, Boolean(message.batch))
+        onResult?.(error)
+        return
+      }
+      /*
+       * Store the message in the database and update the UI. We store the convertedPayload instead of the finalPayload for these reasons:
+       * 1. The finalPayload might be a Buffer, which isn't suitable for storage.
+       * 2. To retain a human-readable payload that reflects the original or the user-script processed data.
+       */
+      await this.handleSuccessfulPublish(message.batch ? { ...message, properties: props } : message, convertedPayload)
+      onResult?.()
+    }
+    if (message.batch && qos === 1) {
+      publishQos1Batch(this.client, wireTopic, finalPayload as Buffer, options, onPublish)
+    } else {
+      this.client.publish!(wireTopic, finalPayload, options, onPublish)
+    }
 
     afterSendCallback?.()
     return true
