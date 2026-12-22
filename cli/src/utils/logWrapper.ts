@@ -35,7 +35,9 @@ const backends = {
     }))
   },
   get spinner() {
-    return (progress ??= (require('ora') as typeof ora)())
+    // By default ora takes over stdin while spinning and leaves it paused, so interactive
+    // pub would ignore everything typed after a reconnect.
+    return (progress ??= (require('ora') as typeof ora)({ discardStdin: false }))
   },
 }
 
