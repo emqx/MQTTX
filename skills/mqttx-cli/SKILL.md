@@ -34,7 +34,7 @@ This skill covers every command registered in the repository's CLI, including co
 Read [workflows](references/workflows.md) for executable examples of a bounded connection check, one-message publish, bounded subscription, and end-to-end verification.
 
 - **Connection check:** use `conn`, capture diagnostics, and stop after observing `Connected` or reaching the deadline. Report MQTT connection success separately from publish/subscribe permissions.
-- **Publish:** use `pub` for a single message. Prefer `--file-read` or `--stdin` for complex payloads. Honor the requested QoS; use QoS 1 for a diagnostic round trip when unspecified. A publish success is not evidence that a subscriber or application processed the message.
+- **Publish:** use `pub` for a single message. Both editions accept `--stdin` for complex payloads, including `--stdin < payload.json` in a POSIX shell. Only the Node edition supports `--file-read`. Honor the requested QoS. Use QoS 1 for a diagnostic round trip when unspecified. A publish success is not evidence that a subscriber or application processed the message.
 - **Observe messages:** use `sub` with the requested topic filters and a bounded observation window. Preserve topic, QoS and relevant payload evidence. Quote wildcard filters in the shell. Never infer that a topic does not exist from an empty observation window.
 - **Verify delivery:** start the subscriber first, wait for the expected topic's `Subscribed to ...` confirmation, then publish a unique marker and match the exact topic and marker. Do not use a fixed sleep as proof of subscription readiness. Use distinct client IDs and stop both processes on every completion path.
 - **Troubleshoot:** consult [troubleshooting](references/troubleshooting.md) for configuration, authentication, TLS, subscription and output issues. Keep retries bounded and report the evidence for the diagnosis.
@@ -45,7 +45,7 @@ For binary payloads, select a reversible representation such as base64 with `--f
 
 `sub --output-mode clean` emits consecutive, pretty-printed JSON objects containing `topic`, `payload` and `packet`. This is a JSON value stream, not JSONL or a single JSON array. Use a streaming JSON parser such as `jq`, not one `JSON.parse` call over the whole session or one parse per line. The payload can itself be a string containing JSON.
 
-On the Node CLI, clean mode suppresses connection/subscription readiness and some errors, and its payload output bypasses the Protobuf/Avro-decoded result. Use the default output for readiness checks, schema decoding and diagnosis. Some connection-error paths end without explicitly setting a nonzero exit code, so neither exit code 0 nor empty clean output alone proves success. Collect stdout and stderr and check for the expected MQTT result.
+In both editions, clean mode hides connection and subscription readiness and some errors. Use the default output to confirm readiness and diagnose failures. On the Node CLI, clean output also bypasses the Protobuf/Avro-decoded result, and some connection failures can exit with status 0. Collect stdout and stderr and check for the expected MQTT result.
 
 ## MQTT-specific boundaries
 
