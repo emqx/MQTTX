@@ -38,10 +38,11 @@ jobs:
               echo "::error::Expected cli-rs-v$version for this commit"
               exit 1
             fi
-            git merge-base --is-ancestor HEAD origin/main || {
-              echo "::error::Tag a commit that is already on main"
+            # A merged branch tip can still lack main's release guards.
+            if ! git rev-list --first-parent origin/main | grep -Fx "$GITHUB_SHA" > /dev/null; then
+              echo "::error::Tag a commit on the first-parent history of main"
               exit 1
-            }
+            fi
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
