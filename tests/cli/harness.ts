@@ -27,7 +27,16 @@ export function run(t: TestContext, args: string[], config?: string, stdin?: str
     mkdirSync(join(home, '.mqttx-cli'))
     writeFileSync(join(home, '.mqttx-cli/config'), config)
   }
-  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' }
+  const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: '1' }
+  if (process.platform === 'win32') {
+    // Exercise profile lookup without HOME. Windows environment names ignore case.
+    for (const key of Object.keys(env)) {
+      if (/^(HOME|USERPROFILE)$/i.test(key)) delete env[key]
+    }
+  } else {
+    env.HOME = home
+  }
+  env.USERPROFILE = home
   if (term) {
     // ora disables its spinner whenever CI is present, even in a pseudo-terminal.
     delete env.CI

@@ -52,6 +52,21 @@ checks `conn`, `pub` and `sub` with a QoS 2 delivery. It then checks
 `bench conn`, `bench pub` and `bench sub` with two clients and a global
 limit of 12 QoS 1 messages. Timing and peak throughput are machine dependent.
 
+### Windows package check
+
+From `tests/cli` on Windows, run the existing config test against the packaged
+Rust executable. The harness removes `HOME` from the child environment and
+points `USERPROFILE` at a temporary directory. Only the config file sets
+`protocol=mqtts`. The local TCP server must receive a TLS handshake as the
+first record. This check runs without a broker or Python.
+
+```powershell
+$env:MQTTX_TARGET = 'rust'
+$env:MQTTX_BIN = 'C:\path\to\mqttx.exe'
+yarn tsc
+node --test --test-name-pattern="inline config comment" dist/behavior.test.js
+```
+
 ## Adding a scenario
 
 Add a test in [cases/](cases/) and import any new file from
