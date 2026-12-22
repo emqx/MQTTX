@@ -42,10 +42,11 @@ fn value(raw: &str) -> String {
 }
 
 fn read() -> Result<Defaults, String> {
-    let Some(home) = std::env::var_os("HOME") else {
+    // HOME is normally unset on Windows. home_dir uses the user profile there.
+    let Some(home) = std::env::home_dir() else {
         return parse("");
     };
-    let path = std::path::Path::new(&home).join(".mqttx-cli/config");
+    let path = home.join(".mqttx-cli/config");
     match std::fs::read_to_string(path) {
         Ok(text) => parse(&text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => parse(""),
