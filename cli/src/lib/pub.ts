@@ -360,7 +360,7 @@ const send = (
       if (batch) {
         try {
           const limit = maximum
-          if (index === 0 && limit !== undefined && !options.retain && source.batches.some((p) => p.size > limit)) {
+          if (index === 0 && limit !== undefined && !options.retain) {
             source.batches = source.batches.flatMap((p) => (p.size > limit ? splitBatch(p, options, limit) : p))
           }
           prepareBatch(source.batches[index], connections > 1, limit, source.acceptedAt)

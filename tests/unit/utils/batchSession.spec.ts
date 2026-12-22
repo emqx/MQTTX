@@ -36,10 +36,12 @@ async function session(
   )
   const sent: IPublishPacket[] = []
   const results: (string | undefined)[] = []
-  const resume = createBatchSessionGuard(client, () => 'unknown')
-  client.on('packetreceive', (packet) => {
-    if (packet.cmd === 'connack') resume(packet)
-  })
+  let rejectedResumes = 0
+  createBatchSessionGuard(
+    client,
+    () => 'unknown',
+    () => rejectedResumes++,
+  )
   client.on('packetsend', (packet) => {
     if (packet.cmd === 'publish') sent.push(packet)
   })
@@ -62,6 +64,7 @@ async function session(
     close,
     sent,
     results,
+    rejectedResumes: () => rejectedResumes,
     publish(retain = false) {
       publishQos1Batch(
         client,
@@ -102,10 +105,12 @@ describe('Desktop batch session recovery', () => {
   })
 
   it('rejects a first CONNACK resuming an unknown batch session even when negotiation succeeds', async () => {
-    const { client } = await session(5, { present: true })
+    const { client, rejectedResumes } = await session(5, { present: true })
     expect(client.disconnecting).to.equal(true)
+    expect(rejectedResumes()).to.equal(1)
     const ordinary = await session(5, { present: true, negotiate: false })
     expect(ordinary.client.connected).to.equal(true)
+    expect(ordinary.rejectedResumes()).to.equal(0)
     ordinary.client.end(true)
   })
 

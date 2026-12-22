@@ -8,7 +8,7 @@ import { setupScramAuth, setupAuthHandler } from '@/utils/scramUtils'
 import { setMQTT5Properties, setWillMQTT5Properties } from '@/utils/mqtt5Properties'
 import { encodePayloadByType } from '@/utils/payloadEncoder'
 import { mqttVersionDict } from '@/utils/constant'
-import { hasMarker } from '@/utils/batchPublishing'
+import { classifyBatch } from '@/utils/batchPublishing'
 
 export { setMQTT5Properties, setWillMQTT5Properties }
 
@@ -96,11 +96,10 @@ export const getClientOptions = (record: ConnectionModel): IClientOptions => {
     } = will
     if (topic) {
       const batchRequested = options.properties?.userProperties?.['batch-publish'] !== undefined
-      const willMarkers = protocolVersion === 5 && hasMarker(will.properties?.userProperties)
       if (
         (protocolVersion === 4 || protocolVersion === 5) &&
         (Store.getters.batchPublishEnabled || batchRequested) &&
-        (topic === '$batch' || topic.startsWith('$batch/') || willMarkers)
+        classifyBatch({ topic, properties: { userProperties: will.properties?.userProperties } }, protocolVersion)
       ) {
         throw new Error('Batch messages cannot be used as Wills.')
       }

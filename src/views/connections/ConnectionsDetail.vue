@@ -761,8 +761,13 @@ export default class ConnectionsDetail extends Vue {
       const { curConnectClient, connectUrl } = await createClient(this.record)
       this.client = curConnectClient
       if (id) {
-        const resumeBatchSession = createBatchSessionGuard(curConnectClient, () =>
-          this.$tc('connections.batchDeliveryUnknown'),
+        createBatchSessionGuard(
+          curConnectClient,
+          () => this.$tc('connections.batchDeliveryUnknown'),
+          () => {
+            this.connectLoading = false
+            this.$message.error(this.$tc('connections.batchResumeRejected'))
+          },
         )
         for (const event of ['connect', 'close', 'offline', 'reconnect'] as const) {
           curConnectClient.on(event, () => {
@@ -787,10 +792,6 @@ export default class ConnectionsDetail extends Vue {
         // Debug MQTT Packet Log
         curConnectClient.on('packetsend', (packet) => this.onPacketSent(packet, name))
         curConnectClient.on('packetreceive', (packet) => {
-          if (packet.cmd === 'connack' && !resumeBatchSession(packet)) {
-            this.connectLoading = false
-            this.$message.error(this.$tc('connections.batchResumeRejected'))
-          }
           this.onPacketReceived(packet, { host, name, clientId, id, protocol, port, path })
         })
       }

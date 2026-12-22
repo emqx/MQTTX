@@ -57,3 +57,36 @@ export const vectors: {
   { name: 'repeated size', count: ['1', '1'], payload: '00', error: 'INVALID_BATCH_MARKERS' },
   { name: 'unknown format', count: '1', payload: '00', format: 'unknown', error: 'UNSUPPORTED_BATCH_FORMAT' },
 ]
+
+// Item length and its minimal VBI prefix.
+export const vbiLengths: [number, string][] = [
+  [0, '00'],
+  [127, '7f'],
+  [128, '8001'],
+  [16383, 'ff7f'],
+  [16384, '808001'],
+  [65536, '808004'],
+  [2097151, 'ffff7f'],
+  [2097152, '80808001'],
+]
+
+// Topic, payload, error, logical topic, count.
+export const topicCases: [string, string, string | undefined, string | undefined, number | undefined][] = [
+  ['$batch/2/batch/demo', '0000', undefined, 'batch/demo', 2],
+  ['$batch/1//demo', '00', undefined, '/demo', 1],
+  ['$batch/01/batch/demo', '00', 'INVALID_BATCH_COUNT', undefined, undefined],
+  ['$batch/0/batch/demo', '00', 'INVALID_BATCH_COUNT', undefined, undefined],
+  ['$batch/2', '00', 'INVALID_BATCH_TOPIC', undefined, undefined],
+  ['$batch/2/', '00', 'INVALID_BATCH_TOPIC', undefined, undefined],
+  ['$batch', '00', 'INVALID_BATCH_TOPIC', undefined, undefined],
+  ['$batch/2/$SYS/demo', '00', 'INVALID_BATCH_TOPIC', undefined, undefined],
+  ['$batch/1/a+b', '00', 'INVALID_BATCH_TOPIC', undefined, undefined],
+  ['$batch/1/a#b', '00', 'INVALID_BATCH_TOPIC', undefined, undefined],
+  ['$batch/1/a\0b', '00', 'INVALID_BATCH_TOPIC', undefined, undefined],
+]
+
+// Complete PUBLISH packets for MQTT 5.0 and 3.1.1.
+export const hex5 =
+  '32 42 00 0A 62 61 74 63 68 2F 64 65 6D 6F 00 01 23 26 00 0C 62 61 74 63 68 2D 66 6F 72 6D 61 74 00 02 76 31 26 00 0A 62 61 74 63 68 2D 73 69 7A 65 00 01 32 04 4D 73 67 31 0A 4C 6F 6E 67 65 72 4D 73 67 32'
+export const hex4 =
+  '32 27 00 13 24 62 61 74 63 68 2F 32 2F 62 61 74 63 68 2F 64 65 6D 6F 00 01 04 4D 73 67 31 0A 4C 6F 6E 67 65 72 4D 73 67 32'

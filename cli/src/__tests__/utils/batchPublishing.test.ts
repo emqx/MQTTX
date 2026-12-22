@@ -12,7 +12,7 @@ import {
   calculatePublishSize,
   createBatchSelectionCheck,
 } from '../../utils/batchPublishing'
-import { large, largeItem, emptyItems, vectors } from '../helpers/batchVectors'
+import { emptyItems, hex4, hex5, large, largeItem, topicCases, vbiLengths, vectors } from '../helpers/batchVectors'
 
 const property = (count: string | string[], hex: string | Buffer, format: string | string[] = 'v1'): BatchPacket => ({
   topic: 'batch/demo',
@@ -62,16 +62,7 @@ describe('Appendix B.1 decoder vectors', () => {
 })
 
 describe('minimal VBI encoding', () => {
-  it.each([
-    [0, '00'],
-    [127, '7f'],
-    [128, '8001'],
-    [16383, 'ff7f'],
-    [16384, '808001'],
-    [65536, '808004'],
-    [2097151, 'ffff7f'],
-    [2097152, '80808001'],
-  ] as [number, string][])('encodes and decodes %i bytes', (size, prefix) => {
+  it.each(vbiLengths)('encodes and decodes %i bytes', (size, prefix) => {
     const item = Buffer.alloc(size, 0x41)
     const payload = encodeBatchPayload([item], large)
     const prefixBytes = prefix.length / 2
@@ -83,20 +74,8 @@ describe('minimal VBI encoding', () => {
 })
 
 describe('batch topics and validation order', () => {
-  it.each([
-    ['$batch/2/batch/demo', '0000', undefined, 'batch/demo', 2],
-    ['$batch/1//demo', '00', undefined, '/demo', 1],
-    ['$batch/01/batch/demo', '00', 'INVALID_BATCH_COUNT', undefined, undefined],
-    ['$batch/0/batch/demo', '00', 'INVALID_BATCH_COUNT', undefined, undefined],
-    ['$batch/2', '00', 'INVALID_BATCH_TOPIC', undefined, undefined],
-    ['$batch/2/', '00', 'INVALID_BATCH_TOPIC', undefined, undefined],
-    ['$batch', '00', 'INVALID_BATCH_TOPIC', undefined, undefined],
-    ['$batch/2/$SYS/demo', '00', 'INVALID_BATCH_TOPIC', undefined, undefined],
-    ['$batch/1/a+b', '00', 'INVALID_BATCH_TOPIC', undefined, undefined],
-    ['$batch/1/a#b', '00', 'INVALID_BATCH_TOPIC', undefined, undefined],
-    ['$batch/1/a\0b', '00', 'INVALID_BATCH_TOPIC', undefined, undefined],
-  ])('decodes %s', (topic, hex, error, logicalTopic?, count?) => {
-    const result = decodeBatch({ topic: topic as string, payload: Buffer.from(hex as string, 'hex'), qos: 1 }, 4)
+  it.each(topicCases)('decodes %s', (topic, hex, error, logicalTopic, count) => {
+    const result = decodeBatch({ topic, payload: Buffer.from(hex, 'hex'), qos: 1 }, 4)
     expect(result?.error).toBe(error)
     if (error) expect(result?.items).toBeUndefined()
     else expect(result).toMatchObject({ logicalTopic, count })
@@ -187,12 +166,6 @@ describe('batch topics and validation order', () => {
     expect(() => encodeBatchPayload([], large)).toThrow('INVALID_BATCH_COUNT')
   })
 })
-
-const hex5 =
-  '32 42 00 0A 62 61 74 63 68 2F 64 65 6D 6F 00 01 23 26 00 0C 62 61 74 63 68 2D 66 6F 72 6D 61 74 00 02 76 31 26 00 0A 62 61 74 63 68 2D 73 69 7A 65 00 01 32 04 4D 73 67 31 0A 4C 6F 6E 67 65 72 4D 73 67 32'
-
-const hex4 =
-  '32 27 00 13 24 62 61 74 63 68 2F 32 2F 62 61 74 63 68 2F 64 65 6D 6F 00 01 04 4D 73 67 31 0A 4C 6F 6E 67 65 72 4D 73 67 32'
 
 const fromHex = (hex: string) => Buffer.from(hex.replace(/\s/g, ''), 'hex')
 
