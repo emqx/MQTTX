@@ -291,19 +291,17 @@ export default class AgentMessages extends Vue {
     let steps: Extract<AgentMessagePart, { type: 'tool' }>[] = []
     const flush = () => {
       if (!steps.length) return
-      const pendingApprovals = steps.filter((part) => part.state === 'awaiting-approval')
-      // A lone pending connection is already described by its prompt. Keep parallel targets visible.
-      const waitingToConnect = steps.length === 1 && pendingApprovals[0]?.toolName === 'connect'
-      if (!waitingToConnect) {
-        // A finished save_files shows a file card right after its step group
-        const saved = steps.filter((part) => part.toolName === 'save_files' && part.state === 'done')
+      const pending = steps.filter((part) => part.state === 'awaiting-approval')
+      const [first] = pending
+      // The prompt already identifies a single pending connection. Keep parallel targets visible.
+      if (steps.length > 1 || first?.toolName !== 'connect') {
         blocks.push({ kind: 'steps', steps })
-        for (const part of saved) blocks.push({ kind: 'file', part })
+        for (const part of steps) {
+          if (part.toolName === 'save_files' && part.state === 'done') blocks.push({ kind: 'file', part })
+        }
       }
+      if (first) blocks.push({ kind: 'approval', part: first, pendingCount: pending.length })
       steps = []
-      if (pendingApprovals.length) {
-        blocks.push({ kind: 'approval', part: pendingApprovals[0], pendingCount: pendingApprovals.length })
-      }
     }
     for (let i = 0; i < parts.length; i += 1) {
       const part = parts[i]
