@@ -21,21 +21,25 @@ const binary = process.env.MQTTX_BIN
 // Runs the CLI in a pseudo-terminal, since interactive input requires a TTY.
 const terminal = ['python3', '-c', 'import os,pty,sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))']
 
-export function run(t: TestContext, args: string[], config?: string, stdin?: string, tty = false) {
+export function run(t: TestContext, args: string[], config?: string, stdin?: string, term?: string) {
   const home = mkdtempSync(join(tmpdir(), 'mqttx-test-'))
   if (config !== undefined) {
     mkdirSync(join(home, '.mqttx-cli'))
     writeFileSync(join(home, '.mqttx-cli/config'), config)
   }
-  const argv = [...(tty ? terminal : []), ...binary, ...args]
-  const child = spawn(argv[0], argv.slice(1), {
-    env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
-  })
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' }
+  if (term) {
+    // ora disables its spinner whenever CI is present, even in a pseudo-terminal.
+    delete env.CI
+    env.TERM = term
+  }
+  const argv = [...(term ? terminal : []), ...binary, ...args]
+  const child = spawn(argv[0], argv.slice(1), { env })
   let stdout = ''
   let stderr = ''
   child.stdout.setEncoding('utf8').on('data', (data) => (stdout += data))
   child.stderr.setEncoding('utf8').on('data', (data) => (stderr += data))
-  if (!tty) child.stdin.end(stdin)
+  if (!term) child.stdin.end(stdin)
   const closed = once(child, 'close')
   const timeout = setTimeout(() => child.kill('SIGKILL'), 12000)
   t.after(async () => {
