@@ -8,14 +8,14 @@ Start with the provider and permission settings below. Then follow a task exampl
 
 ## Set up your model provider
 
-New installations use **DeepSeek V4.1 Flash** (`deepseek-flash`) at `https://api.deepseek.com/v1` by default. If you've already configured a provider and API key, upgrading preserves your settings.
+MQTTX Agent uses **DeepSeek V4.1 Flash** (`deepseek-flash`) at `https://api.deepseek.com/v1` by default. On upgrade, MQTTX switches to DeepSeek only if the API host and model still use the previous defaults and the API key is blank.
 
 1. Open **Settings → MQTTX Agent** and turn on **Enable MQTTX Agent**.
 2. Configure your provider's **API Host**, **API Key**, and **Model**. Choose a model that supports tool calls for operations in MQTTX.
 3. Select **MQTTX Agent** in the left sidebar or press `Cmd/Ctrl + J` to open it full screen. For a floating window, select **MQTTX Agent** on a connection or script page.
 4. Submit a read-only request, such as “List my existing MQTTX connections.” Check that the reply includes a tool result. If the request fails, check the provider endpoint, credentials, and tool-call support before running a task.
 
-Common API hosts are listed below. Use the endpoint and credentials supplied by your provider.
+The following table lists common API hosts. Use the endpoint and API key supplied by the provider.
 
 | Provider     | API Host                                           |
 | ------------ | -------------------------------------------------- |
@@ -33,17 +33,19 @@ Use **full screen** for a longer conversation, or the **floating window** to kee
 
 Drag the floating window's title bar to move it, or an edge or corner to resize it. MQTTX remembers its position and size. The expand button switches to full screen. `Esc` closes the floating window or returns from full screen to the floating window. Selecting another page in the left sidebar leaves full screen.
 
+### Switch models
+
+Click the model name in the lower-right corner of the composer to select another model from the same provider. Hover over a model in the list to check its context window size and support for image input and adjustable reasoning.
+
 ### Choose reasoning strength
 
-Click the model name in the lower-right corner of the composer to switch models from the same provider. Hover over a model to see available details such as its context window, image input support, and whether you can adjust reasoning strength.
-
-For supported models, choose **Reasoning strength** below the model list or in **Settings → MQTTX Agent**.
+Select a level in **Settings → MQTTX Agent → Reasoning strength**. For models that support adjustable reasoning, the same control appears below the model list.
 
 - **Auto** uses the provider's default.
-- **Off** disables reasoning.
-- **Low** through **Max** request increasing reasoning effort.
+- **Off** disables reasoning. Models with a simple on/off switch also offer **On**.
+- **Low**, **Medium**, **High**, and **Max** request increasing levels of reasoning effort.
 
-The menu lists only the levels the model supports. If you switch to a model that lacks your previous level, MQTTX uses the closest available level. The composer shows the active level next to the model name unless you select **Auto**.
+The menu lists only the levels the current model supports. When switching models, MQTTX uses the closest available level if the new model does not support the previous one. The active level appears next to the model name unless it is set to **Auto**.
 
 ## Give the Agent useful context
 
