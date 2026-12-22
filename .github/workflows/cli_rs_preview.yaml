@@ -9,17 +9,22 @@ on:
       - '.github/workflows/cli_rs_preview.yaml'
       - '!**/*.md'
   workflow_dispatch:
+  push:
+    tags: ['cli-rs-v*']
 
 permissions:
   contents: read
 
 jobs:
   version:
+    if: github.event_name != 'push' || !github.event.deleted
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.crate.outputs.version }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: 1.94.0
@@ -28,6 +33,16 @@ jobs:
         run: |
           version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "mqttx-cli-rs").version')
           [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+-preview-rs\.[0-9]+$ ]]
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            if [[ $GITHUB_REF_NAME != "cli-rs-v$version" ]]; then
+              echo "::error::Expected cli-rs-v$version for this commit"
+              exit 1
+            fi
+            git merge-base --is-ancestor HEAD origin/main || {
+              echo "::error::Tag a commit that is already on main"
+              exit 1
+            }
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   build:
@@ -122,3 +137,48 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 7
+
+  draft:
+    needs: [version, bundle]
+    if: github.event_name == 'push' && github.repository == 'emqx/MQTTX'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: rust-preview-${{ github.ref }}
+    env:
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: rust-preview-${{ needs.version.outputs.version }}
+          path: dist
+      - name: Prepare a draft for manual review
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check --strict SHA256SUMS
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          # Include drafts in the check. A rerun must never replace an existing release.
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name' > ../tags
+          if grep -Fxq "$TAG" ../tags; then
+            echo "::error::A release already exists for $TAG. Review it before retrying."
+            exit 1
+          fi
+          cat > ../notes.md <<EOF
+          Try the Rust preview of MQTTX CLI for Linux (glibc), macOS and Windows.
+          It supports conn, pub, sub and the three bench commands over TCP and TLS.
+          The Node CLI remains the default. Both editions use the mqttx command.
+
+          [Installation, examples and limitations](https://github.com/$GH_REPO/blob/$TAG/cli-rs/README.md)
+
+          Built from [${GITHUB_SHA}](https://github.com/$GH_REPO/commit/${GITHUB_SHA}).
+          EOF
+          gh release create "$TAG" --verify-tag --draft --prerelease --latest=false \
+            --title "MQTTX CLI Rust preview $VERSION" --notes-file ../notes.md \
+            mqttx-cli-rs-* SHA256SUMS
+          gh release download "$TAG" --dir ../uploaded
+          cmp SHA256SUMS ../uploaded/SHA256SUMS
+          (cd ../uploaded && sha256sum --check --strict SHA256SUMS)
