@@ -15,3 +15,18 @@ fn version_flags_print_the_crate_version_on_the_first_line() {
         );
     }
 }
+
+#[test]
+fn version_flags_exit_cleanly_when_the_reader_is_gone() {
+    for flag in ["-v", "--version"] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let output = Command::new(env!("CARGO_BIN_EXE_mqttx"))
+            .arg(flag)
+            .stdout(writer)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert!(output.stderr.is_empty());
+    }
+}

@@ -15,6 +15,12 @@ import { pathReady } from './pathReady'
 const STORE_PATH = getUnifiedAppDataPath('MQTTX')
 const MQTTX_VERSION = `v${version}`
 
+// The Rust preview has its own release series. Comparing it to Desktop would offer a switch to Node.
+export function getCLIInstallStatus(installed: string, stable: string): 'preview' | 'current' | 'older' {
+  if (/^v\d+\.\d+\.\d+-preview-rs\.\d+$/.test(installed)) return 'preview'
+  return compareVersions(installed, stable) >= 0 ? 'current' : 'older'
+}
+
 /**
  * Checks if the MQTTX CLI is installed and up to date.
  *
@@ -37,8 +43,16 @@ async function checkInstalledMqttxCLI(win: BrowserWindow, isWindows: boolean): P
         dialog.showErrorBox('Error', `An error occurred while checking the MQTTX CLI version: ${errorMessage}`)
         resolve(false)
       } else {
-        const installedVersion = `v${stdout.trim().split('\n')[0]}`
-        if (compareVersions(installedVersion, MQTTX_VERSION) >= 0) {
+        const installedVersion = `v${stdout.trim().split(/\r?\n/)[0]}`
+        const status = getCLIInstallStatus(installedVersion, MQTTX_VERSION)
+        if (status === 'preview') {
+          dialog.showMessageBox(win, {
+            type: 'info',
+            title: 'MQTTX CLI Rust Preview',
+            message: `The Rust preview (${installedVersion}) is installed. Use the CLI installer to update it or switch to the stable edition.`,
+          })
+          resolve(true)
+        } else if (status === 'current') {
           dialog.showMessageBox(win, {
             type: 'info',
             title: 'Check Existing Installation',
