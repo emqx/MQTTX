@@ -40,35 +40,18 @@
           type="button"
           class="opt"
           :class="{ sel: option.value === model }"
+          :aria-current="option.value === model"
+          :title="modelDetails(option)"
           @click="chooseModel(option.value)"
         >
-          <ai-provider-icon :provider="modelProvider ? modelProvider.value : ''" :model="option.value" />
           <span class="t">{{ option.label }}</span>
-          <span class="model-caps">
-            <span
-              v-if="option.contextWindow"
-              class="model-cap-ctx"
-              :title="$t('agent.modelSelector.contextWindow', { size: formatContextSize(option.contextWindow) })"
-              >{{ formatContextSize(option.contextWindow) }}</span
-            >
-            <i
-              v-if="option.vision !== false"
-              class="el-icon-picture-outline model-cap-ico"
-              :title="$t('agent.modelSelector.vision')"
-            ></i>
-            <i
-              v-if="option.reasoning !== false"
-              class="el-icon-cpu model-cap-ico"
-              :title="$t('agent.modelSelector.reasoning')"
-            ></i>
-          </span>
           <i class="check el-icon-check"></i>
         </button>
         <div v-if="modelSearch && !filteredModelOptions.length" class="model-empty">
           {{ $t('agent.modelSelector.noMatch') }}
         </div>
       </div>
-      <label v-if="showReasoning" class="reasoning" @click.stop>
+      <label v-if="showReasoning" class="model-reasoning" @click.stop>
         <span class="t">{{ $t('agent.reasoningTitle') }}</span>
         <span class="reasoning-select">
           <select
@@ -395,7 +378,7 @@ import {
   containsPem,
   imageMediaType,
 } from '@/utils/ai/agent/attachments'
-import type { AgentAttachmentKind, AgentContextUsage } from '@/types/agent'
+import type { AgentAttachmentKind, AgentContextUsage, AImodelsOptionsModel } from '@/types/agent'
 import AiProviderIcon from '@/components/AiProviderIcon.vue'
 import AgentContextMeter from './AgentContextMeter.vue'
 import type { FollowUpSuggestion } from '@/utils/ai/agent/followUps'
@@ -415,6 +398,8 @@ import {
   findMentionQuery,
   highlightMention,
 } from '@/utils/ai/agent/mentions'
+
+type ModelOption = AImodelsOptionsModel[number]['children'][number]
 
 interface ComposerAttachment extends PendingAttachment {
   kind: 'image' | 'text'
@@ -995,13 +980,7 @@ export default class AgentComposer extends Vue {
     return findModelEntry(this.model)?.provider
   }
 
-  get modelOptions(): Array<{
-    value: string
-    label: string
-    vision?: boolean
-    reasoning?: boolean
-    contextWindow?: number
-  }> {
+  get modelOptions(): ModelOption[] {
     return this.modelProvider?.children ?? []
   }
 
@@ -1013,8 +992,15 @@ export default class AgentComposer extends Vue {
     )
   }
 
-  private formatContextSize(tokens: number): string {
-    return formatTokens(tokens).toUpperCase()
+  private modelDetails(option: ModelOption): string {
+    const details = []
+    if (option.contextWindow) {
+      const size = formatTokens(option.contextWindow).toUpperCase()
+      details.push(this.$t('agent.modelSelector.contextWindow', { size }))
+    }
+    if (option.vision !== false) details.push(this.$t('agent.modelSelector.vision'))
+    if (option.reasoning !== false) details.push(this.$t('agent.modelSelector.reasoning'))
+    return details.join(' · ')
   }
 
   private chooseModel(model: string) {
