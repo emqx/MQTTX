@@ -1,25 +1,15 @@
 // Output in the Node edition's style (ora and signale badges).
-use std::io::{IsTerminal, Write};
+use std::io::{self, IsTerminal, Write};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn tty() -> bool {
     std::io::stdout().is_terminal()
 }
 
-/// Writes to stdout. A closed pipe, such as `| head -1`, ends the command normally.
-fn output(write: impl FnOnce(&mut std::io::StdoutLock) -> std::io::Result<()>) {
-    let mut out = std::io::stdout().lock();
-    if let Err(e) = write(&mut out).and_then(|()| out.flush()) {
-        if e.kind() == std::io::ErrorKind::BrokenPipe {
-            std::process::exit(0);
-        }
-        status(format_args!("✖ Cannot write to stdout: {e}"));
-        std::process::exit(1);
-    }
-}
-
-pub fn line(msg: impl std::fmt::Display) {
-    output(|out| writeln!(out, "{msg}"));
+pub fn line(msg: impl std::fmt::Display) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    writeln!(out, "{msg}")?;
+    out.flush()
 }
 
 // Status text is optional. Losing stderr must not stop the command.
@@ -44,23 +34,14 @@ pub fn info(msg: &str) {
     status(format_args!("ℹ {msg}"));
 }
 
-// signale (bench lines)
-pub fn running(msg: &str) {
-    line(format_args!("❯  {msg}"));
-}
-pub fn s_success(msg: &str) {
-    line(format_args!("✔  {msg}"));
-}
-pub fn s_fail(msg: &str) {
-    line(format_args!("✖  {msg}"));
-}
-
 /// A line that is rewritten in place on a terminal (signale "interactive" mode).
-pub fn interactive(msg: &str) {
+pub fn interactive(msg: &str) -> io::Result<()> {
     if tty() {
-        output(|out| write!(out, "\r\x1b[2K{msg}"));
+        let mut out = io::stdout().lock();
+        write!(out, "\r\x1b[2K{msg}")?;
+        out.flush()
     } else {
-        line(msg);
+        line(msg)
     }
 }
 

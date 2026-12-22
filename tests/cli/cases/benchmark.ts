@@ -56,6 +56,48 @@ test('bench pub counts a rejected PUBACK exactly once and fails at the limit', a
   assert.match(cli.output(), /failed: 1|1 of 4 messages failed/i)
 })
 
+for (const limit of [0, 12]) {
+  test('bench pub handles stdout closing before CONNACK, limit ' + limit, async (t) => {
+    let accept: (() => void) | undefined
+    const { args, packets } = await broker(t, 5, (p, peer) => {
+      if (p.cmd === 'connect') accept = () => peer.accept()
+      if (p.cmd === 'publish') peer.send({ cmd: 'puback', messageId: p.messageId })
+    })
+    const flags = ['-c', '1', '-q', '1', '-t', 'shared/pipe', '-im', '5', '-L', String(limit)]
+    const pub = run(t, ['bench', 'pub', ...args, ...flags])
+    await pub.waitFor(() => !!accept)
+    await pub.closeStdout()
+    assert.ok(accept)
+    accept()
+    const { code, stderr } = await pub.exit()
+    const count = packets.filter((p) => p.cmd === 'publish').length
+    if (knownNode(t, code === 1 && count === 0 && /write EPIPE/.test(stderr), 'EPIPE before the first publish')) return
+    // Unlimited runs stop before sending. Bounded runs finish all submissions.
+    assert.equal(count, limit, pub.output())
+    assert.equal(code, 0, pub.output())
+    assert.equal(packets.at(-1)?.cmd, 'disconnect')
+  })
+}
+
+test('bench pub reports a rejected PUBACK even when stdout is closed', async (t) => {
+  let reject: (() => void) | undefined
+  const { args, packets } = await broker(t, 5, (p, peer) => {
+    if (p.cmd === 'connect') peer.accept()
+    if (p.cmd === 'publish') reject = () => peer.send({ cmd: 'puback', messageId: p.messageId, reasonCode: 0x87 })
+  })
+  const pub = run(t, ['bench', 'pub', ...args, '-c', '1', '-q', '1', '-t', 'shared/pipe', '-L', '1'])
+  await pub.waitFor(() => !!reject)
+  await pub.closeStdout()
+  assert.ok(reject)
+  reject()
+  const { code, stderr } = await pub.exit()
+  assert.equal(packets.filter((p) => p.cmd === 'publish').length, 1)
+  assert.equal(code, 1, pub.output())
+  assert.match(stderr, /not authorized/i)
+  if (knownNode(t, /write EPIPE/.test(stderr), 'EPIPE after a rejected PUBACK')) return
+  assert.doesNotMatch(stderr, /EPIPE|panicked/)
+})
+
 test('bench pub settles pending operations after a disconnect without reusing -L slots', async (t) => {
   let count = 0
   const { args } = await broker(t, 5, (p, peer) => {

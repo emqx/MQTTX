@@ -284,7 +284,7 @@ test('bench sub remains available while a filter is granted', async (t) => {
 
 for (const mode of ['default', 'clean']) {
   test('sub exits cleanly when stdout is closed, output ' + mode, async (t) => {
-    const { args } = await broker(t, 5, (p, peer) => {
+    const { args, packets } = await broker(t, 5, (p, peer) => {
       if (p.cmd === 'connect') peer.accept()
       if (p.cmd === 'subscribe') {
         peer.send({ cmd: 'suback', messageId: p.messageId, granted: [0] })
@@ -296,10 +296,13 @@ for (const mode of ['default', 'clean']) {
     })
     const sub = run(t, ['sub', ...args, '-t', 'shared/pipe', '--output-mode', mode])
     await sub.waitFor(() => sub.stdout.includes('shared/pipe'))
-    sub.closeStdout()
+    await sub.closeStdout()
     const { code } = await sub.exit()
     if (knownNode(t, code === 1 && /EPIPE/.test(sub.output()), 'crashes with EPIPE when stdout is closed')) return
     assert.equal(code, 0, sub.output())
     assert.doesNotMatch(sub.output(), /panicked/)
+    const disconnect = packets.find((p) => p.cmd === 'disconnect')
+    assert.ok(disconnect, 'sub must disconnect normally to suppress its Will')
+    assert.equal(disconnect.reasonCode ?? 0, 0)
   })
 }
