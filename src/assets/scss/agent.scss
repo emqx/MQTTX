@@ -56,6 +56,7 @@
   }
 
   position: fixed;
+  container-type: size;
   background: var(--color-bg-normal);
   display: flex;
   flex-direction: column;
@@ -2424,13 +2425,22 @@
     overflow: visible;
     animation: agent-rise 0.12s var(--agent-ease);
   }
-  /* Opens above the model button at the right of the composer bar */
   .model-menu {
+    /* Open above the composer, but keep the menu usable when a long draft expands it. */
+    --menu-bottom: min(100% + var(--agent-space-2), 33cqh);
+    bottom: var(--menu-bottom);
     left: auto;
     right: var(--agent-space-4);
     width: 288px;
-    max-height: none;
-    overflow: visible;
+    /* Leave room for the panel header and scroll only the model list in short panels. */
+    max-height: calc(100cqh - var(--menu-bottom) - 64px);
+    &.show {
+      display: flex;
+      flex-direction: column;
+    }
+    > :not(.model-list) {
+      flex: none;
+    }
   }
   .model-search {
     display: flex;
@@ -2482,29 +2492,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .model-caps {
-    flex: none;
-    margin-left: auto;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    color: var(--color-text-tips);
-  }
-  .model-cap-ctx {
-    font-family: var(--agent-mono);
-    font-size: 10.5px;
-    padding: 0 4px;
-    border-radius: 4px;
-    background: var(--color-bg-primary);
-    color: var(--color-text-light);
-  }
-  .model-cap-ico {
-    font-size: 12px;
-    opacity: 0.85;
-  }
-  .model-menu .opt .check {
-    margin-left: 4px;
-  }
   .model-menu .opt.settings {
     margin-top: var(--agent-space-1);
     border-top: 1px solid var(--color-border-default);
@@ -2514,15 +2501,13 @@
     font-weight: 400;
     color: var(--color-text-default);
   }
-  /* Reasoning strength: one row below the model list, the label and a compact select.
-     Metrics follow the menu rows: 10px of side padding, 13px label. */
-  .model-menu .reasoning {
+  .model-reasoning {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--agent-space-2);
     margin-top: var(--agent-space-1);
-    padding: 6px 10px;
+    padding: 6px var(--agent-space-3);
     border-top: 1px solid var(--color-border-default);
     color: var(--color-text-default);
     font-size: 13px;
