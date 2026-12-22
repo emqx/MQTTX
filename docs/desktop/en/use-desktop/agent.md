@@ -29,11 +29,11 @@ Click the model name below the chat input to switch models from the same provide
 
 ![Model menu and reasoning strength](./assets/mqttx-agent.png)
 
-To switch providers, update the host, key, and model in **Settings → MQTTX Agent**. Clearing **API Host** restores the saved address if a key is on file.
+To switch providers, update the host, key, and model in **Settings → MQTTX Agent**. With a saved key, clearing **API Host** or **Model** restores its previous value.
 
 ### Choose reasoning strength
 
-Use the control below the model list or open **Settings → MQTTX Agent → Reasoning strength**. Available options depend on the model. **Auto** uses the provider default. Other options include **Off**, **On**, and levels from **Low** to **Max**.
+For models with adjustable reasoning, choose a level below the model list or in **Settings → MQTTX Agent → Reasoning strength**. **Auto** uses the provider default. Other options vary by model.
 
 When you switch models, MQTTX selects the closest supported level. The level appears next to the model name unless set to **Auto**.
 
