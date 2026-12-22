@@ -25,6 +25,9 @@ pub enum Cmd {
     /// Create a connection and connect to MQTT Broker.
     Conn(ConnCmd),
     /// Publish a message to a topic.
+    #[command(
+        after_help = "If the connection drops before a message is confirmed, pub exits with status 1 to avoid sending it twice. With --no-clean, QoS 1 and 2 messages can continue after a reconnect. MQTT 5 also needs --session-expiry-interval."
+    )]
     Pub(PubCmd),
     /// Subscribes to one or more topics.
     Sub(SubCmd),
