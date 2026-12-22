@@ -625,9 +625,9 @@
 
       <template v-if="showReasoning">
         <el-row class="settings-item" type="flex" justify="space-between" align="middle">
-          <label id="agent-reasoning-label">{{ $t('settings.agentReasoning') }}</label>
+          <label for="agent-reasoning">{{ $t('settings.agentReasoning') }}</label>
           <AgentReasoningOptions
-            aria-labelledby="agent-reasoning-label"
+            id="agent-reasoning"
             :model="aiConfig.model"
             :value="agentReasoning"
             :disabled="!enableAgent"
