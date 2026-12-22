@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "test": "tsc && node --test dist/behavior.test.js",
+    "test:package": "tsc && node --test dist/package.test.js",
     "test:live": "tsc && node --test dist/live.test.js"
   },
   "devDependencies": {

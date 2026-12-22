@@ -52,7 +52,25 @@ checks `conn`, `pub` and `sub` with a QoS 2 delivery. It then checks
 `bench conn`, `bench pub` and `bench sub` with two clients and a global
 limit of 12 QoS 1 messages. Timing and peak throughput are machine dependent.
 
+### Test a release binary
+
+From `tests/cli`, point the package suite at a staged binary and supply the
+expected version from Cargo. This runs the controlled scenarios plus version,
+help and four-client publish checks at QoS 0, 1 and 2. The peer counts packets
+independently of the benchmark summary.
+
+```sh
+MQTTX_TARGET=rust MQTTX_BIN="$PWD/../../cli-rs/target/release/mqttx" \
+  MQTTX_VERSION=0.1.0-preview-rs.1 yarn test:package
+```
+
 ### Windows package check
+
+The package suite skips Unix pseudo-terminal and SIGINT cases on Windows.
+In a Windows console, reconnect an interactive `pub -s -M` and check that the
+next line arrives. Press Ctrl+C during benchmark startup and again in a
+separate run after startup. Check the totals and exit code 130 each time.
+Node's `child.kill('SIGINT')` force-terminates a Windows process.
 
 From `tests/cli` on Windows, run the existing config test against the packaged
 Rust executable. The harness removes `HOME` from the child environment and

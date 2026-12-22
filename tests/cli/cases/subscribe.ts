@@ -278,8 +278,10 @@ test('bench sub remains available while a filter is granted', async (t) => {
   await sub.waitFor((out) => out.includes('Subscribed 1 of 2 subscriptions'))
   assert.doesNotMatch(sub.output(), /All connections subscribed/)
   assert.ok(sub.running())
-  sub.signal()
-  assert.equal((await sub.exit()).code, 130, sub.output())
+  if (process.platform !== 'win32') {
+    sub.signal()
+    assert.equal((await sub.exit()).code, 130, sub.output())
+  }
 })
 
 for (const mode of ['default', 'clean']) {
