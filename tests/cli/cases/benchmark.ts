@@ -150,16 +150,20 @@ test('bench conn counts a reconnected client once', async (t) => {
   assert.ok(disconnect)
   disconnect()
   await conn.waitFor((out) => /Reconnected/.test(out))
-  conn.signal()
-  assert.equal((await conn.exit()).code, 130, conn.output())
-  assert.match(conn.output(), /Connected total: 2\/2/)
+  if (process.platform !== 'win32') {
+    conn.signal()
+    assert.equal((await conn.exit()).code, 130, conn.output())
+    assert.match(conn.output(), /Connected total: 2\/2/)
+  }
   const connects = packets.filter((p) => p.cmd === 'connect')
   assert.equal(connects.length, 3)
   assert.equal(connects[2].clientId, interrupted)
 })
 
+// On Windows child.kill('SIGINT') terminates the process without sending console Ctrl+C.
+const interruptOptions = { skip: process.platform === 'win32' && 'Requires a Unix signal' }
 for (const command of ['conn', 'pub', 'sub']) {
-  test('bench ' + command + ' reports partial progress on SIGINT during startup', async (t) => {
+  test('bench ' + command + ' reports partial progress on SIGINT during startup', interruptOptions, async (t) => {
     const { args, packets } = await broker(t, 5, (p, peer) => {
       // Hold the second CONNACK so interrupt handling is independent of timer resolution.
       if (p.cmd === 'connect' && peer.connection === 1) peer.accept()
