@@ -1,19 +1,13 @@
 # MQTTX Agent
 
-MQTTX Agent is an AI Agent built into the desktop client for operating MQTTX through natural language. Use this guide to configure a model provider, provide connection context, run MQTT tasks, and check their results.
-
-Start with the provider and permission settings below. Then follow a task example to manage connections and messages, interact with a device using its supplied MQTT protocol, investigate traffic, or prepare code and payload processing. Keep tool results in the same conversation when continuing a task.
-
-![MQTTX Agent model menu and reasoning strength settings](./assets/mqttx-agent.png)
+Use natural language in MQTTX Desktop to manage connections, publish and inspect messages, and troubleshoot devices.
 
 ## Set up your model provider
 
-1. Open **Settings → MQTTX Agent** and turn on **Enable MQTTX Agent**.
-2. Enter the **API Host** and **API Key** supplied by your model provider. Under **Model**, select a model that supports tool calls.
-3. Select **MQTTX Agent** in the left sidebar or press `Cmd/Ctrl + J` to open it full screen. For a floating window, select **MQTTX Agent** on a connection or script page.
-4. Submit a read-only request, such as “List my existing MQTTX connections.” Check that the reply includes a tool result. If the request fails, check the provider endpoint, credentials, and tool-call support before running a task.
-
-The following table lists common API hosts.
+1. Go to **Settings → MQTTX Agent** and turn on **Enable MQTTX Agent**.
+2. Enter the **API Host** and **API Key** from your model provider. Choose a **Model** that supports tool calls.
+3. Select **MQTTX Agent** in the sidebar or press `Cmd/Ctrl + J` for full screen. On a connection or script page, click **MQTTX Agent** to open a floating window.
+4. Ask “List my MQTTX connections.” If no tool result appears, check the API host, key, and model's tool support.
 
 | Provider     | API Host                                           |
 | ------------ | -------------------------------------------------- |
@@ -25,25 +19,23 @@ The following table lists common API hosts.
 | SiliconFlow  | `https://api.siliconflow.cn/v1`                    |
 | Azure OpenAI | `https://<resourceName>.openai.azure.com`          |
 
-### Choose how to work
+### Use the floating window
 
-Use **full screen** for a longer conversation, or the **floating window** to keep the Agent beside messages, scripts, or a Dashboard. Active connections can continue receiving and saving messages while the full-screen conversation is open.
-
-Drag the floating window's title bar to move it, or an edge or corner to resize it. MQTTX remembers its position and size. The expand button switches to full screen. `Esc` closes the floating window or returns from full screen to the floating window. Selecting another page in the left sidebar leaves full screen.
+Drag the title bar to move the window or an edge to resize it. MQTTX remembers both settings. Click the expand button for full screen. Press `Esc` to return to the floating window or close it.
 
 ### Switch models
 
-Click the model name in the lower-right corner of the composer to select another model from the same provider. Hover over a model in the list to check its context window size and support for image input and adjustable reasoning.
+Click the model name below the chat input to switch models from the same provider. Hover over a model to see its context window, image support, and reasoning options.
+
+![Model menu and reasoning strength](./assets/mqttx-agent.png)
+
+To switch providers, update the host, key, and model in **Settings → MQTTX Agent**. Clearing **API Host** restores the saved address if a key is on file.
 
 ### Choose reasoning strength
 
-Select a level in **Settings → MQTTX Agent → Reasoning strength**. For models that support adjustable reasoning, the same control appears below the model list.
+Use the control below the model list or open **Settings → MQTTX Agent → Reasoning strength**. Available options depend on the model. **Auto** uses the provider default. Other options include **Off**, **On**, and levels from **Low** to **Max**.
 
-- **Auto** uses the provider's default.
-- **Off** disables reasoning. Models with a simple on/off switch also offer **On**.
-- **Low**, **Medium**, **High**, and **Max** request increasing levels of reasoning effort.
-
-The menu lists only the levels the current model supports. When switching models, MQTTX uses the closest available level if the new model does not support the previous one. The active level appears next to the model name unless it is set to **Auto**.
+When you switch models, MQTTX selects the closest supported level. The level appears next to the model name unless set to **Auto**.
 
 ## Give the Agent useful context
 
