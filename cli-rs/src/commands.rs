@@ -203,15 +203,16 @@ pub async fn conn(mut c: ConnCmd) -> i32 {
     }
 }
 
-/// Message bodies for `pub`, in order.
+/// Validate one-shot payloads before opening a connection with a potential Will.
 async fn bodies(c: &PubCmd) -> Result<Vec<Vec<u8>>, String> {
-    if c.stdin {
+    let body = if c.stdin {
         let mut buf = vec![];
         tokio::io::stdin()
             .read_to_end(&mut buf)
             .await
             .map_err(|e| e.to_string())?;
         if c.multiline {
+            // Piped multiline input sends UTF-8 lines directly, ignoring -f.
             let text = String::from_utf8_lossy(&buf);
             return Ok(text
                 .lines()
@@ -219,17 +220,21 @@ async fn bodies(c: &PubCmd) -> Result<Vec<Vec<u8>>, String> {
                 .map(|line| line.as_bytes().to_vec())
                 .collect());
         }
-        return Ok(vec![buf]);
-    }
-    if let Some(size) = c
+        buf
+    } else if let Some(size) = c
         .props
         .payload_size
         .as_ref()
         .filter(|s| !s.is_empty() && c.message == "Hello From MQTTX CLI")
     {
-        return Ok(vec![payload::generate(size)?]);
+        payload::generate(size)?
+    } else {
+        c.message.as_bytes().to_vec()
+    };
+    match c.format.as_deref() {
+        Some(format) => Ok(vec![payload::encode(&body, Some(format))?]),
+        None => Ok(vec![body]),
     }
-    Ok(vec![c.message.clone().into_bytes()])
 }
 
 async fn send_message(
@@ -338,7 +343,11 @@ pub async fn publish(mut c: PubCmd) -> i32 {
                 result = lines.next_line(), if online => match result {
                     Ok(Some(line)) => {
                         let body = match payload::encode(line.trim().as_bytes(), c.format.as_deref()) {
-                            Ok(body) => body, Err(e) => return exit_err(&e),
+                            Ok(body) => body,
+                            Err(e) => {
+                                client.disconnect().await;
+                                return exit_err(&e);
+                            }
                         };
                         if let Err(e) = send_message(&client, &mut el, &c.topic, body, &opts, &c.common).await { return exit_err(&e) }
                     }
@@ -363,16 +372,7 @@ pub async fn publish(mut c: PubCmd) -> i32 {
         } else {
             log::wait("Message publishing...");
         }
-        for message in messages {
-            // handlePipedMultiline sends UTF-8 lines directly, ignoring -f.
-            let body = if multiline {
-                message
-            } else {
-                match payload::encode(&message, c.format.as_deref()) {
-                    Ok(body) => body,
-                    Err(e) => return exit_err(&e),
-                }
-            };
+        for body in messages {
             if let Err(e) = send_message(&client, &mut el, &c.topic, body, &opts, &c.common).await {
                 return exit_err(&e);
             }
