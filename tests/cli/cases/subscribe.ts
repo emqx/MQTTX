@@ -281,3 +281,25 @@ test('bench sub remains available while a filter is granted', async (t) => {
   sub.signal()
   assert.equal((await sub.exit()).code, 130, sub.output())
 })
+
+for (const mode of ['default', 'clean']) {
+  test('sub exits cleanly when stdout is closed, output ' + mode, async (t) => {
+    const { args } = await broker(t, 5, (p, peer) => {
+      if (p.cmd === 'connect') peer.accept()
+      if (p.cmd === 'subscribe') {
+        peer.send({ cmd: 'suback', messageId: p.messageId, granted: [0] })
+        const timer = setInterval(() => {
+          peer.send({ cmd: 'publish', topic: 'shared/pipe', payload: 'x', qos: 0, dup: false, retain: false })
+        }, 50)
+        peer.socket.on('close', () => clearInterval(timer))
+      }
+    })
+    const sub = run(t, ['sub', ...args, '-t', 'shared/pipe', '--output-mode', mode])
+    await sub.waitFor(() => sub.stdout.includes('shared/pipe'))
+    sub.closeStdout()
+    const { code } = await sub.exit()
+    if (knownNode(t, code === 1 && /EPIPE/.test(sub.output()), 'crashes with EPIPE when stdout is closed')) return
+    assert.equal(code, 0, sub.output())
+    assert.doesNotMatch(sub.output(), /panicked/)
+  })
+}

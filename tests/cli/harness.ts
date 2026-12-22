@@ -18,20 +18,24 @@ const binary = process.env.MQTTX_BIN
   ? [process.execPath, join(root, 'cli/bin/index.js')]
   : [join(root, 'cli-rs/target/debug/mqttx')]
 
-export function run(t: TestContext, args: string[], config?: string, stdin?: string) {
+// Runs the CLI in a pseudo-terminal, since interactive input requires a TTY.
+const terminal = ['python3', '-c', 'import os,pty,sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))']
+
+export function run(t: TestContext, args: string[], config?: string, stdin?: string, tty = false) {
   const home = mkdtempSync(join(tmpdir(), 'mqttx-test-'))
   if (config !== undefined) {
     mkdirSync(join(home, '.mqttx-cli'))
     writeFileSync(join(home, '.mqttx-cli/config'), config)
   }
-  const child = spawn(binary[0], [...binary.slice(1), ...args], {
+  const argv = [...(tty ? terminal : []), ...binary, ...args]
+  const child = spawn(argv[0], argv.slice(1), {
     env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
   })
   let stdout = ''
   let stderr = ''
   child.stdout.setEncoding('utf8').on('data', (data) => (stdout += data))
   child.stderr.setEncoding('utf8').on('data', (data) => (stderr += data))
-  child.stdin.end(stdin)
+  if (!tty) child.stdin.end(stdin)
   const closed = once(child, 'close')
   const timeout = setTimeout(() => child.kill('SIGKILL'), 12000)
   t.after(async () => {
@@ -44,6 +48,8 @@ export function run(t: TestContext, args: string[], config?: string, stdin?: str
     output,
     running: () => child.exitCode === null && child.signalCode === null,
     signal: () => child.kill('SIGINT'),
+    type: (text: string) => child.stdin.write(text),
+    closeStdout: () => child.stdout.destroy(),
     async waitFor(predicate: (out: string) => boolean) {
       const end = Date.now() + 10000
       while (!predicate(output())) {
