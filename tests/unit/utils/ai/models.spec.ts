@@ -151,81 +151,15 @@ describe('agent', () => {
   })
 
   describe('getModelProvider', () => {
-    const providers: Array<[string, string, string, string]> = [
-      ['deepseek-flash', 'https://api.deepseek.com/v1', 'test-key-deepseek', 'DeepSeek'],
-      ['gpt-6.1-terra', 'https://api.openai.com/v1', 'test-key-openai', 'OpenAI'],
-      ['claude-sonnet-4-6', 'https://api.anthropic.com/v1', 'test-key-anthropic', 'Anthropic'],
-      ['grok-4.7', 'https://api.x.ai/v1', 'test-key-xai', 'xAI'],
-      ['gemini-helium', 'https://generativelanguage.googleapis.com/v1beta', 'test-key-google', 'Google'],
-      ['deepseek-ai/DeepSeek-V3', 'https://api.siliconflow.cn/v1', 'test-key-siliconflow', 'SiliconFlow'],
-      ['qwen3.7-max', 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', 'test-key-alibaba', 'Alibaba'],
-      ['mistral-large-latest', 'https://api.mistral.ai/v1', 'test-key-mistral', 'Mistral'],
-      ['llama-3.3-70b-versatile', 'https://api.groq.com/openai/v1', 'test-key-groq', 'Groq'],
-      ['command-a-03-2025', 'https://api.cohere.com/v2', 'test-key-cohere', 'Cohere'],
-      ['deepseek-ai/DeepSeek-V4.1-Flash', 'https://api.together.xyz/v1', 'test-key-together', 'Together AI'],
-      ['accounts/fireworks/models/glm-5p3', 'https://api.fireworks.ai/inference/v1', 'test-key-fireworks', 'Fireworks'],
-      ['deepseek-ai/DeepSeek-V4.1-Flash-1214', 'https://api.deepinfra.com/v1', 'test-key-deepinfra', 'DeepInfra'],
-      ['gpt-oss-120b', 'https://api.cerebras.ai/v1', 'test-key-cerebras', 'Cerebras'],
-      ['kimi-k3', 'https://api.moonshot.ai/v1', 'test-key-moonshot', 'Moonshot AI'],
-      ['minimax-m3', 'https://api.minimax.io/anthropic/v1', 'test-key-minimax', 'MiniMax'],
-      ['glm-5.3', 'https://api.z.ai/api/paas/v4', 'test-key-zai', 'Z.AI'],
-      ['perplexity/sonar', 'https://api.perplexity.ai', 'test-key-perplexity', 'Perplexity'],
-      ['openai/gpt-6.3-astra', 'https://ai-gateway.vercel.sh/v4/ai', 'test-key-gateway', 'Vercel AI Gateway'],
-    ]
-
-    for (const [model, baseURL, apiKey, providerType] of providers) {
-      it(`should return a provider instance for ${providerType}`, () => {
-        expect(() => getModelProvider({ model, baseURL, apiKey, providerType } as any)).not.to.throw()
+    for (const { value: providerType, children } of AImodelsOptions) {
+      it(`should preserve the model id with default and custom endpoints for ${providerType}`, () => {
+        const model = children[0].value.replace(/^deployment-/, '')
+        for (const baseURL of ['', 'https://proxy.example.test/v1']) {
+          const instance = getModelProvider({ model, baseURL, apiKey: 'test-key', providerType })
+          expect(instance.modelId).to.equal(model)
+        }
       })
     }
-
-    it('should create a model for every provider in AImodelsOptions', () => {
-      AImodelsOptions.forEach((provider) => {
-        expect(
-          () =>
-            getModelProvider({
-              model: provider.children[0].value,
-              baseURL: '',
-              apiKey: 'test-key',
-              providerType: provider.value,
-            } as any),
-          provider.value,
-        ).not.to.throw()
-      })
-    })
-
-    it('should return a provider instance for Azure OpenAI using baseURL with api-version', () => {
-      expect(() => {
-        getModelProvider({
-          model: 'gpt-6.1-terra',
-          baseURL: 'https://my-azure-resource.openai.azure.com/?api-version=2025-01-01-preview',
-          apiKey: 'test-key-azure',
-          providerType: 'Azure OpenAI',
-        })
-      }).not.to.throw()
-    })
-
-    it('should return a provider instance for Azure OpenAI using resource name with api-version', () => {
-      expect(() => {
-        getModelProvider({
-          model: 'gpt-6.1-terra',
-          baseURL: 'my-azure-resource?api-version=2025-01-01-preview',
-          apiKey: 'test-key-azure',
-          providerType: 'Azure OpenAI',
-        })
-      }).not.to.throw()
-    })
-
-    it('should fallback to OpenAI if provider is misconfigured', () => {
-      expect(() => {
-        getModelProvider({
-          model: 'gpt-6.1-terra',
-          baseURL: '',
-          apiKey: 'test-key-azure',
-          providerType: 'Azure OpenAI',
-        })
-      }).not.to.throw()
-    })
 
     describe('streaming requests with Agent tools', () => {
       const originalFetch = globalThis.fetch
@@ -275,29 +209,22 @@ describe('agent', () => {
         expect(url).to.equal('https://api.siliconflow.cn/v1/chat/completions')
       })
 
-      it('should use deployment-based Azure URLs for an endpoint baseURL', async () => {
-        const url = await getRequestURL({
-          model: 'gpt-6.1-terra',
-          baseURL: 'https://my-azure-resource.openai.azure.com/?api-version=2025-01-01-preview',
-          apiKey: 'test-key-azure',
-          providerType: 'Azure OpenAI',
+      for (const baseURL of [
+        'https://my-azure-resource.openai.azure.com/?api-version=2025-01-01-preview',
+        'my-azure-resource?api-version=2025-01-01-preview',
+      ]) {
+        it(`should use a deployment-based Azure URL for ${baseURL}`, async () => {
+          const url = await getRequestURL({
+            model: 'gpt-6.1-terra',
+            baseURL,
+            apiKey: 'test-key-azure',
+            providerType: 'Azure OpenAI',
+          })
+          expect(url).to.equal(
+            'https://my-azure-resource.openai.azure.com/openai/deployments/gpt-6.1-terra/chat/completions?api-version=2025-01-01-preview',
+          )
         })
-        expect(url).to.equal(
-          'https://my-azure-resource.openai.azure.com/openai/deployments/gpt-6.1-terra/chat/completions?api-version=2025-01-01-preview',
-        )
-      })
-
-      it('should use deployment-based Azure URLs for a resource name', async () => {
-        const url = await getRequestURL({
-          model: 'gpt-6.1-terra',
-          baseURL: 'my-azure-resource?api-version=2025-01-01-preview',
-          apiKey: 'test-key-azure',
-          providerType: 'Azure OpenAI',
-        })
-        expect(url).to.equal(
-          'https://my-azure-resource.openai.azure.com/openai/deployments/gpt-6.1-terra/chat/completions?api-version=2025-01-01-preview',
-        )
-      })
+      }
     })
   })
 

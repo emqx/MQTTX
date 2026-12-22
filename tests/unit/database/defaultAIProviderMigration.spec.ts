@@ -1,9 +1,10 @@
 import 'reflect-metadata'
 import { expect } from 'chai'
-import { Connection, createConnection, MigrationInterface } from 'typeorm'
+import { Connection, createConnection } from 'typeorm'
 import SettingEntity from '@/database/models/SettingEntity'
 import SettingService from '@/database/services/SettingService'
 import { DEFAULT_AI_API_HOST, DEFAULT_AI_MODEL } from '@/utils/data'
+import { migrationsThrough } from './migrations'
 
 const OPENAI_HOST = 'https://api.openai.com/v1'
 const OPENAI_MODEL = 'gpt-4o'
@@ -21,20 +22,12 @@ describe('Default AI provider migration (SQLite)', () => {
   let database: Connection
 
   beforeEach(async () => {
-    const context = require.context('@/database/migration', false, /\.ts$/)
-    const migrations = context
-      .keys()
-      .filter((key) => {
-        const match = /^\.\/(\d+)-/.exec(key)
-        return !match || Number(match[1]) <= 1797868800000
-      })
-      .flatMap((key) => Object.values(context(key)) as Array<new () => MigrationInterface>)
     database = await createConnection({
       name: 'default-ai-provider-migration',
       type: 'sqlite',
       database: ':memory:',
       entities: [SettingEntity],
-      migrations,
+      migrations: migrationsThrough(1797868800000),
     })
     await database.runMigrations()
   })
