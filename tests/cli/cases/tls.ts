@@ -12,14 +12,17 @@ test('mqtts verifies the broker CA, presents a client certificate and negotiates
   const cwd = mkdtempSync(join(tmpdir(), 'mqttx-tls-'))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
   const openssl = (command: string) => execFileSync('openssl', command.split(' '), { cwd, stdio: 'pipe' })
-  const req = 'req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes'
-  openssl(req + ' -x509 -days 1 -subj /CN=TestCA -keyout ca.key -out ca.pem -addext basicConstraints=critical,CA:TRUE')
+  // Use a single CA extension set, independent of the runner's openssl.cnf.
+  // LibreSSL on macOS and OpenSSL both produce portable PKCS#8 keys with RSA.
+  writeFileSync(join(cwd, 'req.cnf'), '[req]\ndistinguished_name=dn\n[dn]\n[ca]\nbasicConstraints=critical,CA:TRUE\n')
+  const req = 'req -config req.cnf -new -newkey rsa:2048 -sha256 -nodes'
+  openssl(req + ' -x509 -days 1 -subj /CN=TestCA -keyout ca.key -out ca.pem -extensions ca')
   for (const name of ['server', 'client']) {
     const serial = name === 'server' ? 2 : 3
     writeFileSync(join(cwd, name + '.ext'), 'extendedKeyUsage=' + name + 'Auth\nsubjectAltName=IP:127.0.0.1\n')
     openssl(req + ` -subj /CN=${name} -keyout ${name}.key -out ${name}.csr`)
     openssl(
-      `x509 -req -in ${name}.csr -CA ca.pem -CAkey ca.key -set_serial ${serial} -days 1 -extfile ${name}.ext -out ${name}.pem`,
+      `x509 -req -sha256 -in ${name}.csr -CA ca.pem -CAkey ca.key -set_serial ${serial} -days 1 -extfile ${name}.ext -out ${name}.pem`,
     )
   }
   const ca = join(cwd, 'ca.pem')
