@@ -61,7 +61,7 @@
                 type="button"
                 class="remove-file"
                 :aria-label="$t('agent.credentials.removeFile', { field: file.label })"
-                @click="removeFile(file.field)"
+                @click="setFile(file.field, '')"
               >
                 <i class="el-icon-close" aria-hidden="true"></i>
               </button>
@@ -206,14 +206,10 @@ export default class AgentCredentialCard extends Vue {
     })
   }
 
-  private removeFile(field: FileField) {
-    this.setFile(field, '')
-    this.$el.querySelector<HTMLElement>('#agent-' + field)?.focus()
-  }
-
   private setFile(field: FileField, value: string) {
     this.form[field] = value
     this.error = ''
+    if (!value) this.$el.querySelector<HTMLElement>('#agent-' + field)?.focus()
   }
 
   private async chooseFile(field: FileField) {

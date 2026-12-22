@@ -25,7 +25,7 @@
         </i18n>
         <span v-else v-html="headline"></span>
       </div>
-      <span v-if="pendingCount > 1" class="approval-queue-badge" data-test="approval-queue-badge">
+      <span v-if="pendingCount > 1" class="approval-queue-badge">
         {{ $t('agent.approval.pendingQueue', { current: 1, total: pendingCount }) }}
       </span>
     </div>
@@ -77,16 +77,6 @@ const renderPreview = (text: string, language: string) => {
     className: language ? `language-${language}` : '',
     html: highlightCode(text, language),
   }
-}
-
-/** Masks secret keys at any depth, so a nested `changes.password` is hidden as well as a top-level one */
-const maskSecrets = (value: unknown): unknown => {
-  if (!value || typeof value !== 'object') return value
-  if (Array.isArray(value)) return value.map(maskSecrets)
-  return Object.entries(value as Record<string, unknown>).reduce<Record<string, unknown>>((acc, [key, nested]) => {
-    acc[key] = SECRET_FIELD.test(key) && nested ? MASKED : maskSecrets(nested)
-    return acc
-  }, {})
 }
 
 @Component
@@ -158,7 +148,7 @@ export default class AgentApprovalCard extends Vue {
     const { toolName } = this.part
     const { payload, payloadType, script } = this.input
     if (toolName === 'publish') {
-      if (typeof payload !== 'string' || !payload) return null
+      if (typeof payload !== 'string') return null
       const isJson = String(payloadType ?? '').toLowerCase() === 'json'
       return renderPreview(payload.slice(0, 200), isJson ? 'json' : '')
     }
@@ -166,13 +156,14 @@ export default class AgentApprovalCard extends Vue {
     if ((toolName === 'test_script' || toolName === 'save_script') && typeof script === 'string') {
       return renderPreview(script, 'javascript')
     }
-    // Other tools show the input the headline leaves out, with secrets masked
-    const visible = Object.entries(this.input).reduce<Record<string, unknown>>((acc, [key, value]) => {
-      if (!HEADLINE_FIELDS.has(key) && value !== undefined) acc[key] = value
-      return acc
-    }, {})
-    if (!Object.keys(visible).length) return null
-    const text = JSON.stringify(maskSecrets(visible), null, 2)
+    // Only the top-level headline fields are redundant. Mask secrets at every depth.
+    const fields = Object.entries(this.input).filter(([key, value]) => !HEADLINE_FIELDS.has(key) && value !== undefined)
+    if (!fields.length) return null
+    const text = JSON.stringify(
+      Object.fromEntries(fields),
+      (key, value) => (SECRET_FIELD.test(key) && value ? MASKED : value),
+      2,
+    )
     return renderPreview(text.length > PREVIEW_LIMIT ? text.slice(0, PREVIEW_LIMIT) + '…' : text, 'json')
   }
 

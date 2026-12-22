@@ -56,7 +56,6 @@ describe('Agent approval card', () => {
     const script = '/* review */\n'.repeat(100)
     const wrapper = mountCard('save_script', { name: 'payload.js', script })
 
-    expect(script.length).to.be.greaterThan(600)
     expect(wrapper.find('pre').text()).to.contain(script.trim())
     wrapper.destroy()
   })
@@ -79,10 +78,9 @@ describe('Agent approval card', () => {
     wrapper.destroy()
   })
 
-  it('should mask a nested password but keep the other changes visible', () => {
-    const wrapper = mountCard('update_connection', {
-      connectionId: 'c1',
-      changes: { password: 'hunter2', host: 'broker.local' },
+  it('masks nested secrets in MCP arguments without hiding the target', () => {
+    const wrapper = mountCard('srv__configure', {
+      servers: [{ name: 'broker.local', password: 'hunter2' }],
     })
     const preview = wrapper.find('pre').text()
 
