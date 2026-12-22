@@ -8,8 +8,8 @@ Each child gets its own temporary home directory.
 ## Run locally
 
 Use the Node version in [cli/.nvmrc](../../cli/.nvmrc), Yarn Classic,
-the OpenSSL command line (1.1.1 or later) and Python 3.9 or later, which
-provides the pseudo-terminal for interactive input.
+the OpenSSL command line (1.1.1 or later) and Python 3.9 or later for the
+interactive tests. These tests use the Unix `pty` module and skip on Windows.
 From the repository root, build the edition you want to test and install
 the test dependencies once.
 

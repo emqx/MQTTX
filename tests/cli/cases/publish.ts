@@ -106,8 +106,10 @@ for (const qos of [1, 2]) {
   })
 }
 
+const terminalOptions = { skip: process.platform === 'win32' && 'Python pty requires Unix' }
+
 for (const term of ['dumb', 'xterm-256color']) {
-  test('interactive pub reconnects while waiting for input, TERM=' + term, async (t) => {
+  test('interactive pub reconnects while waiting for input, TERM=' + term, terminalOptions, async (t) => {
     const sent: [number, string][] = []
     let second: Socket | undefined
     const { args, packets } = await broker(t, 5, (p, peer) => {
@@ -141,7 +143,7 @@ for (const term of ['dumb', 'xterm-256color']) {
   })
 }
 
-test('interactive pub stops on a disconnect with retries disabled', async (t) => {
+test('interactive pub stops on a disconnect with retries disabled', terminalOptions, async (t) => {
   const { args, packets } = await broker(t, 5, (p, peer) => {
     if (p.cmd !== 'connect') return
     peer.accept()
