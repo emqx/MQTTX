@@ -118,7 +118,7 @@ Ask for a Topic Tree or specify a connection, topic filter, and payload fields f
 
 ## Continue a conversation
 
-- Open history from the sidebar in full screen or the clock button in the floating window. Double-click a title in full screen or use `···` to rename it. Deleting a chat removes its messages and generated files from `agent-files`.
+- Open history from the sidebar in full screen or the clock button in the floating window. Double-click a title in full screen or use the More menu to rename it. Deleting a chat removes its messages and generated files from `agent-files`.
 - At the step limit, click **Continue**. **Max steps per reply** defaults to 50 and accepts 10–200.
 - Hover over the context bar for token usage and the compaction threshold. `~` marks estimates. Click **Earlier conversation compacted** to read the summary.
 

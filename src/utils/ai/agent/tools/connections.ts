@@ -59,7 +59,7 @@ const changeSummary = (fields: ConnectionInput): string =>
     fields.groupId !== undefined && `Group ${fields.groupId ?? '/'}`,
   ]
     .filter(Boolean)
-    .join(' · ')
+    .join(', ')
 
 /** The user is in the connection form; the agent must not touch connections then */
 const assertNotEditing = (deps: AgentToolDeps): void => {

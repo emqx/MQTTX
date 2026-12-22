@@ -302,13 +302,9 @@
       </div>
       <div v-if="msgRecord.batch" class="batch-status" :class="{ invalid: batchState.error }" :title="batchError">
         <template v-if="!batchInput.error">
-          {{
-            $tc('connections.batchStatus', batchState.count, {
-              count: batchState.count,
-              bytes: batchState.bytes,
-              max: batchLimits.maxBytes,
-            })
-          }}<span v-if="batchState.error"> · </span>
+          <span>{{ $t('connections.batchInputHint') }}</span>
+          <span>{{ $tc('connections.batchItemCount', batchState.count, { count: batchState.count }) }}</span>
+          <span>{{ batchState.bytes }} B / {{ batchLimits.maxBytes }} B</span>
         </template>
         <span v-if="batchState.error">{{ batchError }}</span>
       </div>
@@ -1183,6 +1179,9 @@ export default class MsgPublish extends Vue {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    span + span {
+      margin-inline-start: 12px;
+    }
     &.invalid {
       height: auto;
       max-height: 50%;

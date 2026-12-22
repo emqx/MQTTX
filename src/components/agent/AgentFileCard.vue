@@ -8,7 +8,7 @@
         </span>
         <span class="file-info">
           <span class="file-name" :title="name">{{ name }}</span>
-          <span class="file-meta">{{ fileCountLabel }} · {{ sizeLabel }}</span>
+          <span class="file-meta">{{ fileCountLabel }} ({{ sizeLabel }})</span>
         </span>
       </button>
       <div class="file-actions">

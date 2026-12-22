@@ -17,7 +17,9 @@
     <div v-if="msgError" class="msg-tag">
       <el-tag type="danger" size="mini">
         <span>{{ msgError }}</span>
-        <span v-if="batch && msgError === 'BATCH_LIMIT_EXCEEDED'"> · {{ $t('connections.batchLimitUnparsed') }}</span>
+        <span v-if="batch && msgError === 'BATCH_LIMIT_EXCEEDED'" class="ml-2">{{
+          $t('connections.batchLimitUnparsed')
+        }}</span>
       </el-tag>
     </div>
     <span

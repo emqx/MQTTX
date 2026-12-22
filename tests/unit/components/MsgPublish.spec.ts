@@ -330,8 +330,8 @@ describe('MsgPublish per-connection input', () => {
       for (const [locale, unit] of Object.entries(units)) {
         i18n.locale = locale
         await Vue.nextTick()
-        expect(wrapper.find('.batch-status').text()).to.include(`${count}${locale === 'ko' ? '' : ' '}${unit} ·`)
-        expect(wrapper.find('.batch-status').text()).not.to.include('|')
+        const labels = wrapper.findAll('.batch-status span').wrappers.map((label) => label.text())
+        expect(labels).to.include(`${count}${locale === 'ko' ? '' : ' '}${unit}`)
       }
     })
   }

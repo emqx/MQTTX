@@ -69,7 +69,7 @@ export function cloudCallbackHtml(code: string, locale: string, diagnostics?: Ca
         </dl>
         ${
           diagnostics.authError
-            ? `<p><code>${escapeXmlForHtml(diagnostics.authError.code)}</code> · ${escapeXmlForHtml(
+            ? `<p><code>${escapeXmlForHtml(diagnostics.authError.code)}</code> ${escapeXmlForHtml(
                 messages.callbackPage.authErrors[diagnostics.authError.messageKey][lang],
               )}</p>`
             : ''
@@ -282,6 +282,10 @@ export function cloudCallbackHtml(code: string, locale: string, diagnostics?: Ca
       margin: 8px 0 0;
       color: var(--text-body);
     }
+    .footer-brand,
+    .diagnostics code {
+      margin-inline-end: 6px;
+    }
     .footer {
       width: 100%;
       max-width: 420px;
@@ -304,7 +308,7 @@ export function cloudCallbackHtml(code: string, locale: string, diagnostics?: Ca
     ${supportLink}
   </main>
   <footer class="footer">
-    <div>MQTTX &middot; EMQX Cloud</div>
+    <div><span class="footer-brand">MQTTX</span> EMQX Cloud</div>
     ${diagnosticDetails}
   </footer>
 </body>
