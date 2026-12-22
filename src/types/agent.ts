@@ -207,3 +207,5 @@ export type AImodelsOptionsModel = Array<
   | ProviderOptions<'Azure OpenAI', ServedModelIds<typeof createAzure>>
   | ProviderOptions<AddedProviderName, string>
 >
+
+export type AIModelOption = AImodelsOptionsModel[number]['children'][number]

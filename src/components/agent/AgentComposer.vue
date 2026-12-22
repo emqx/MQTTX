@@ -58,7 +58,7 @@
             :value="currentReasoning"
             :aria-label="$t('agent.reasoningTitle')"
             data-test="reasoning-select"
-            @change="chooseReasoning($event.target.value)"
+            @change="$emit('update:agentReasoning', $event.target.value)"
           >
             <option v-for="level in reasoningLevels" :key="level" :value="level">{{ $t(levelLabel(level)) }}</option>
           </select>
@@ -378,7 +378,7 @@ import {
   containsPem,
   imageMediaType,
 } from '@/utils/ai/agent/attachments'
-import type { AgentAttachmentKind, AgentContextUsage, AImodelsOptionsModel } from '@/types/agent'
+import type { AgentAttachmentKind, AgentContextUsage, AIModelOption } from '@/types/agent'
 import AiProviderIcon from '@/components/AiProviderIcon.vue'
 import AgentContextMeter from './AgentContextMeter.vue'
 import type { FollowUpSuggestion } from '@/utils/ai/agent/followUps'
@@ -398,8 +398,6 @@ import {
   findMentionQuery,
   highlightMention,
 } from '@/utils/ai/agent/mentions'
-
-type ModelOption = AImodelsOptionsModel[number]['children'][number]
 
 interface ComposerAttachment extends PendingAttachment {
   kind: 'image' | 'text'
@@ -486,32 +484,28 @@ export default class AgentComposer extends Vue {
     )
   }
 
-  /** The levels the current model offers */
+  get reasoningEfforts() {
+    return getReasoningEfforts(this.model)
+  }
+
   get reasoningLevels(): AgentReasoning[] {
-    return reasoningLevelsFor(getReasoningEfforts(this.model))
+    return reasoningLevelsFor(this.reasoningEfforts)
   }
 
-  /** The stored level as it applies to the current model, which may only offer some levels */
   get currentReasoning(): AgentReasoning {
-    return effectiveReasoning(this.agentReasoning, getReasoningEfforts(this.model))
+    return effectiveReasoning(this.agentReasoning, this.reasoningEfforts)
   }
 
-  /** The strength section is only offered for models that can be asked for one */
   get showReasoning(): boolean {
     return supportsReasoning(this.model)
   }
 
-  /** The level is shown next to the model name, except for "let the provider decide" */
   get showModelLevel(): boolean {
-    return supportsReasoning(this.model) && this.currentReasoning !== DEFAULT_AGENT_REASONING
+    return this.showReasoning && this.currentReasoning !== DEFAULT_AGENT_REASONING
   }
 
   private levelLabel(level: AgentReasoning): string {
-    return reasoningLabelKey(level, getReasoningEfforts(this.model))
-  }
-
-  private chooseReasoning(level: AgentReasoning) {
-    this.$emit('update:agentReasoning', level)
+    return reasoningLabelKey(level, this.reasoningEfforts)
   }
 
   get filteredSkills(): AgentSkill[] {
@@ -980,7 +974,7 @@ export default class AgentComposer extends Vue {
     return findModelEntry(this.model)?.provider
   }
 
-  get modelOptions(): ModelOption[] {
+  get modelOptions(): AIModelOption[] {
     return this.modelProvider?.children ?? []
   }
 
@@ -992,7 +986,7 @@ export default class AgentComposer extends Vue {
     )
   }
 
-  private modelDetails(option: ModelOption): string {
+  private modelDetails(option: AIModelOption): string {
     const details = []
     if (option.contextWindow) {
       const size = formatTokens(option.contextWindow).toUpperCase()

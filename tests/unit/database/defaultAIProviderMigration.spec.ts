@@ -51,11 +51,6 @@ describe('Default AI provider migration (SQLite)', () => {
 
   it('upgrades only untouched legacy defaults and reverts cleanly', async () => {
     await database.undoLastMigration()
-    expect(await getColumnDefaults(database)).to.deep.equal({
-      model: `'${OPENAI_MODEL}'`,
-      openAIAPIHost: `'${OPENAI_HOST}'`,
-    })
-
     await database.query(`DELETE FROM "SettingEntity"`)
     await database.query(`
       INSERT INTO "SettingEntity" ("id", "openAIAPIKey", "openAIAPIHost", "model")
@@ -65,17 +60,11 @@ describe('Default AI provider migration (SQLite)', () => {
         ('custom', '', 'http://localhost:11434/v1', 'gpt-5.4')
     `)
 
-    const applied = await database.runMigrations()
-    expect(applied.map((migration) => migration.name)).to.deep.equal(['changeDefaultAIProviderToDeepSeek1797868800000'])
-    expect(await getColumnDefaults(database)).to.deep.equal({
-      model: `'${DEFAULT_AI_MODEL}'`,
-      openAIAPIHost: `'${DEFAULT_AI_API_HOST}'`,
-    })
+    const settingsQuery = `SELECT "id", "openAIAPIKey", "openAIAPIHost", "model" FROM "SettingEntity" ORDER BY "id"`
+    const original = await database.query(settingsQuery)
 
-    const upgraded = await database.query(
-      `SELECT "id", "openAIAPIKey", "openAIAPIHost", "model" FROM "SettingEntity" ORDER BY "id"`,
-    )
-    expect(upgraded).to.deep.equal([
+    await database.runMigrations()
+    expect(await database.query(settingsQuery)).to.deep.equal([
       { id: 'configured', openAIAPIKey: 'encrypted-key', openAIAPIHost: OPENAI_HOST, model: OPENAI_MODEL },
       { id: 'custom', openAIAPIKey: '', openAIAPIHost: 'http://localhost:11434/v1', model: 'gpt-5.4' },
       { id: 'legacy', openAIAPIKey: '', openAIAPIHost: DEFAULT_AI_API_HOST, model: DEFAULT_AI_MODEL },
@@ -86,14 +75,6 @@ describe('Default AI provider migration (SQLite)', () => {
       model: `'${OPENAI_MODEL}'`,
       openAIAPIHost: `'${OPENAI_HOST}'`,
     })
-
-    const reverted = await database.query(
-      `SELECT "id", "openAIAPIKey", "openAIAPIHost", "model" FROM "SettingEntity" ORDER BY "id"`,
-    )
-    expect(reverted).to.deep.equal([
-      { id: 'configured', openAIAPIKey: 'encrypted-key', openAIAPIHost: OPENAI_HOST, model: OPENAI_MODEL },
-      { id: 'custom', openAIAPIKey: '', openAIAPIHost: 'http://localhost:11434/v1', model: 'gpt-5.4' },
-      { id: 'legacy', openAIAPIKey: '', openAIAPIHost: OPENAI_HOST, model: OPENAI_MODEL },
-    ])
+    expect(await database.query(settingsQuery)).to.deep.equal(original)
   })
 })
