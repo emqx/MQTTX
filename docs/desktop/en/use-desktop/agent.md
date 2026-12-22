@@ -4,13 +4,15 @@ MQTTX Agent is an AI Agent built into the desktop client for operating MQTTX thr
 
 Start with the provider and permission settings below. Then follow a task example to manage connections and messages, interact with a device using its supplied MQTT protocol, investigate traffic, or prepare code and payload processing. Keep tool results in the same conversation when continuing a task.
 
-![MQTTX Agent panel](https://mqttx.app/images/mqttx-agent.png)
+![MQTTX Agent panel](./assets/mqttx-agent.png)
 
 ## Set up your model provider
 
+New installations use **DeepSeek V4.1 Flash** (`deepseek-flash`) at `https://api.deepseek.com/v1` by default. If you've already configured a provider and API key, upgrading preserves your settings.
+
 1. Open **Settings → MQTTX Agent** and turn on **Enable MQTTX Agent**.
 2. Configure your provider's **API Host**, **API Key**, and **Model**. Choose a model that supports tool calls for operations in MQTTX.
-3. Open the Agent from the star button in the left sidebar. To use it alongside another view, open the floating window with `Cmd/Ctrl + J` or the **MQTTX Agent** button on a connection or script page.
+3. Select **MQTTX Agent** in the left sidebar or press `Cmd/Ctrl + J` to open it full screen. For a floating window, select **MQTTX Agent** on a connection or script page.
 4. Submit a read-only request, such as “List my existing MQTTX connections.” Check that the reply includes a tool result. If the request fails, check the provider endpoint, credentials, and tool-call support before running a task.
 
 Common API hosts are listed below. Use the endpoint and credentials supplied by your provider.
@@ -33,13 +35,15 @@ Drag the floating window's title bar to move it, or an edge or corner to resize 
 
 ### Choose reasoning strength
 
-Configure a supported reasoning level in **Settings → MQTTX Agent → Reasoning strength**, or in the composer's model menu below the model list.
+Click the model name in the lower-right corner of the composer to switch models from the same provider. Hover over a model to see available details such as its context window, image input support, and whether you can adjust reasoning strength.
+
+For supported models, choose **Reasoning strength** below the model list or in **Settings → MQTTX Agent**.
 
 - **Auto** uses the provider's default.
 - **Off** disables reasoning.
 - **Low** through **Max** request increasing reasoning effort.
 
-The menu only lists levels supported by the selected model. Models without this control hide the setting. If a model does not support the level you selected previously, MQTTX uses the nearest supported level. The current level appears next to the model name.
+The menu lists only the levels the model supports. If you switch to a model that lacks your previous level, MQTTX uses the closest available level. The composer shows the active level next to the model name unless you select **Auto**.
 
 ## Give the Agent useful context
 
