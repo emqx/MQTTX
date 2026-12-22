@@ -19,7 +19,7 @@ const binary = process.env.MQTTX_BIN
   : [join(root, 'cli-rs/target/debug/mqttx')]
 
 // Runs the CLI in a pseudo-terminal, since interactive input requires a TTY.
-const terminal = ['python3', '-c', 'import os,pty,sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))']
+const terminal = ['python3', join(root, 'tests/cli/terminal.py')]
 
 export function run(t: TestContext, args: string[], config?: string, stdin?: string, term?: string) {
   const home = mkdtempSync(join(tmpdir(), 'mqttx-test-'))
