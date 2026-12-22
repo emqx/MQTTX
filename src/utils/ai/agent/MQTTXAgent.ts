@@ -8,7 +8,7 @@ import {
   loadSystemPrompt,
   supportsReasoning,
   getReasoningEfforts,
-  findModelEntry,
+  findModelProvider,
 } from '@/utils/ai/models'
 import { buildReasoningCallOptions } from '@/utils/ai/reasoning'
 import type { AgentReasoning } from '@/utils/ai/reasoning'
@@ -203,8 +203,8 @@ export class MQTTXAgent {
     }
 
     // **Priority 2: Check if the model name matches a known model for a specific provider**
-    const entry = findModelEntry(model)
-    if (entry) return entry.provider.value
+    const provider = findModelProvider(model)
+    if (provider) return provider.value
 
     // **Priority 3: Infer provider based on known non-Azure host URLs**
     const normalizedHost = normalizeHost(host)

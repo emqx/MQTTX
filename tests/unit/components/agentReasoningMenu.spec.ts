@@ -18,6 +18,20 @@ const panelComposerEvents = (): string[] => {
 const computed = (name: string, ctx: any) => (AgentComposer as any).options.computed[name].get.call(ctx)
 
 describe('Agent reasoning menu', () => {
+  it('keeps the original provider menu for saved models without offering retired presets', () => {
+    for (const [model, provider] of [
+      ['gpt-4o', 'OpenAI'],
+      ['deployment-gpt-4o', 'Azure OpenAI'],
+      ['claude-opus-4-6', 'Anthropic'],
+    ]) {
+      const modelProvider = computed('modelProvider', { model })
+      expect(modelProvider.value).to.equal(provider)
+      const options = computed('modelOptions', { modelProvider })
+      expect(options).not.to.be.empty
+      expect(options.map((option: { value: string }) => option.value)).not.to.include(model)
+    }
+  })
+
   it('should send the chosen strength under an event name the panel listens for', () => {
     const emitted: Array<{ name: string; level: string }> = []
     const composer = { $emit: (name: string, level: string) => emitted.push({ name, level }) }

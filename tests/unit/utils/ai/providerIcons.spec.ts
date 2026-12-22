@@ -63,7 +63,7 @@ describe('agent', () => {
       it('should fall back to the provider icon for other models', () => {
         expect(resolveProviderIcon('Cohere', 'command-a-03-2025')).to.equal(PROVIDER_ICONS.cohere)
         expect(resolveProviderIcon('Perplexity', 'fast')).to.equal(PROVIDER_ICONS.perplexity)
-        expect(resolveProviderIcon('OpenAI', 'gpt-6.3-astra')).to.equal(PROVIDER_ICONS.openai)
+        expect(resolveProviderIcon('OpenAI', 'gpt-6.1-terra')).to.equal(PROVIDER_ICONS.openai)
       })
 
       it('should return nothing for an unknown provider', () => {

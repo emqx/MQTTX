@@ -169,6 +169,8 @@ interface ProviderModel<ModelId extends string> {
 interface ProviderOptions<Name extends string, ModelId extends string> {
   value: Name
   children: ProviderModel<ModelId>[]
+  /** Saved model ids that still need this provider's protocol but no longer appear in the picker. */
+  legacyModelIds?: readonly string[]
   providerCreator: (...args: any[]) => any
 }
 
