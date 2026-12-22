@@ -4,23 +4,21 @@ MQTTX Agent is an AI Agent built into the desktop client for operating MQTTX thr
 
 Start with the provider and permission settings below. Then follow a task example to manage connections and messages, interact with a device using its supplied MQTT protocol, investigate traffic, or prepare code and payload processing. Keep tool results in the same conversation when continuing a task.
 
-![MQTTX Agent panel](./assets/mqttx-agent.png)
+![MQTTX Agent model menu and reasoning strength settings](./assets/mqttx-agent.png)
 
 ## Set up your model provider
 
-MQTTX Agent uses **DeepSeek V4.1 Flash** (`deepseek-flash`) at `https://api.deepseek.com/v1` by default. On upgrade, MQTTX switches to DeepSeek only if the API host and model still use the previous defaults and the API key is blank.
-
 1. Open **Settings → MQTTX Agent** and turn on **Enable MQTTX Agent**.
-2. Configure your provider's **API Host**, **API Key**, and **Model**. Choose a model that supports tool calls for operations in MQTTX.
+2. Enter the **API Host** and **API Key** supplied by your model provider. Under **Model**, select a model that supports tool calls.
 3. Select **MQTTX Agent** in the left sidebar or press `Cmd/Ctrl + J` to open it full screen. For a floating window, select **MQTTX Agent** on a connection or script page.
 4. Submit a read-only request, such as “List my existing MQTTX connections.” Check that the reply includes a tool result. If the request fails, check the provider endpoint, credentials, and tool-call support before running a task.
 
-The following table lists common API hosts. Use the endpoint and API key supplied by the provider.
+The following table lists common API hosts.
 
 | Provider     | API Host                                           |
 | ------------ | -------------------------------------------------- |
-| DeepSeek     | `https://api.deepseek.com/v1`                      |
 | OpenAI       | `https://api.openai.com/v1`                        |
+| DeepSeek     | `https://api.deepseek.com/v1`                      |
 | Anthropic    | `https://api.anthropic.com/v1`                     |
 | xAI          | `https://api.x.ai/v1`                              |
 | Google       | `https://generativelanguage.googleapis.com/v1beta` |

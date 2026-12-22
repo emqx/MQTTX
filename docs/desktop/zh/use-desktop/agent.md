@@ -4,23 +4,21 @@ MQTTX Agent 是内置于桌面客户端的 AI Agent，用于通过自然语言�
 
 先完成服务商和权限设置，再按任务示例管理连接与消息、使用已提供的 MQTT 协议与设备交互、排查流量，或准备代码和消息处理逻辑。继续同一任务时，保留当前对话中的工具结果作为上下文。
 
-![MQTTX Agent 面板](./assets/mqttx-agent.png)
+![MQTTX Agent 模型菜单和推理强度设置](./assets/mqttx-agent.png)
 
 ## 配置模型服务商
 
-MQTTX Agent 默认使用 **DeepSeek V4.1 Flash**（`deepseek-flash`），API 服务器地址为 `https://api.deepseek.com/v1`。升级时，若服务器地址和模型均为旧版默认值且 API 密钥为空，MQTTX 会切换到 DeepSeek。其他配置保持不变。
-
 1. 打开 **设置 → MQTTX Agent**，开启 **启用 MQTTX Agent**。
-2. 填写服务商的 **API 服务器地址** 和 **API 密钥**，选择 **模型**。执行 MQTTX 操作需要选择支持工具调用的模型。
+2. 填写模型服务商提供的 **API 服务器地址** 和 **API 密钥**，在 **模型** 下拉列表中选择支持工具调用的模型。
 3. 点击左侧栏的 **MQTTX Agent** 或按 `Cmd/Ctrl + J` 全屏打开 Agent。要使用浮窗，点击连接页或脚本页上的 **MQTTX Agent**。
 4. 先提交只读请求，例如“列出已有的 MQTTX 连接”，确认回复中出现工具结果。请求失败时，先检查服务商地址、凭据和模型的工具调用支持，再执行具体任务。
 
-下表列出常用服务商的 API 服务器地址。实际地址和 API 密钥以服务商提供的信息为准。
+下表列出常用模型服务商的 API 服务器地址。
 
 | 服务商       | API 服务器地址                                     |
 | ------------ | -------------------------------------------------- |
-| DeepSeek     | `https://api.deepseek.com/v1`                      |
 | OpenAI       | `https://api.openai.com/v1`                        |
+| DeepSeek     | `https://api.deepseek.com/v1`                      |
 | Anthropic    | `https://api.anthropic.com/v1`                     |
 | xAI          | `https://api.x.ai/v1`                              |
 | Google       | `https://generativelanguage.googleapis.com/v1beta` |
