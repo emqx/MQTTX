@@ -3,6 +3,15 @@
 This preview builds a standalone `mqttx` binary. It uses the crate version in
 `Cargo.toml` and requires no Node installation or generated command metadata.
 
+The Rust preview has its own version line. For example, version
+`0.1.0-preview-rs.1` uses the Git tag `cli-rs-v0.1.0-preview-rs.1`.
+Both `mqttx -v` and `mqttx --version` print the version on the first line.
+Use `mqttx --help` to identify the edition and its commands.
+
+Each preview ships single-file binaries and a `SHA256SUMS` file. The names
+use `mqttx-cli-rs-{linux,macos,win}-{x64,arm64}`, with `.exe` on Windows.
+Linux builds target glibc. The installed command is `mqttx` on every platform.
+
 ## Build and try it
 
 From `cli-rs/`, use a current stable Rust toolchain and a local MQTT broker.
