@@ -120,3 +120,15 @@ for (const command of ['conn', 'sub', 'pub']) {
     assert.equal(code, 1, cli.output())
   })
 }
+
+for (const seconds of [0, 2]) {
+  test('MQTT 5 CONNECT carries the requested keepalive: ' + seconds, async (t) => {
+    const { args, packets } = await broker(t, 5, (p, peer) => {
+      if (p.cmd === 'connect') peer.accept()
+    })
+    const cli = run(t, ['pub', ...args, '-t', 'shared/keepalive', '-k', String(seconds)])
+    assert.equal((await cli.exit()).code, 0, cli.output())
+    const connect = packets.find((p) => p.cmd === 'connect')
+    assert.equal(connect?.cmd === 'connect' && connect.keepalive, seconds)
+  })
+}

@@ -7,8 +7,9 @@ Each child gets its own temporary home directory.
 
 ## Run locally
 
-Use the Node version in [cli/.nvmrc](../../cli/.nvmrc), Yarn Classic and
-the OpenSSL command line (1.1.1 or later).
+Use the Node version in [cli/.nvmrc](../../cli/.nvmrc), Yarn Classic,
+the OpenSSL command line (1.1.1 or later) and Python 3.9 or later, which
+provides the pseudo-terminal for interactive input.
 From the repository root, build the edition you want to test and install
 the test dependencies once.
 
@@ -71,9 +72,11 @@ skip, as in the Rust preview's unsupported-option test.
 | Credentials and help | [connection](cases/connection.ts) exercises MQTT 5 password-only CONNECT and a sentinel password in help. |
 | Invalid protocol | [connection](cases/connection.ts) uses a misspelled transport. Node warns and proceeds to publish over plaintext. |
 | Session and exit status | [connection](cases/connection.ts) returns an existing session to a fresh process and rejects `conn` and `sub`. |
-| Unconfirmed publications | [publish](cases/publish.ts) interrupts QoS 1 before PUBACK. Check DUP on replay in both protocol versions, MQTT 5 session loss and unknown outcomes with retries disabled. |
+| Unconfirmed publications | [publish](cases/publish.ts) interrupts QoS 1 before PUBACK. Check DUP on replay in both protocol versions, MQTT 5 session loss and unknown outcomes with retries disabled. With a clean session, Node sends the message again. |
+| Interactive input | [publish](cases/publish.ts) disconnects `pub -s -M` while it waits for input. Node reconnects but does not publish the next line. |
 | Missing SUBACK | [subscribe](cases/subscribe.ts) closes the socket on SUBSCRIBE. Node `sub` exits early with retries enabled. |
 | Restored subscriptions | [subscribe](cases/subscribe.ts) resumes a confirmed session and separately denies every new grant after reconnect. Node `sub` exits on session resume and `bench sub` keeps running after denial. |
+| Closed stdout | [subscribe](cases/subscribe.ts) closes the stdout pipe of a running `sub`. Node crashes with EPIPE. |
 | Benchmark limit | [benchmark](cases/benchmark.ts) drops two unconfirmed publications. Node sends six PUBLISH packets for a limit of four across a clean reconnect. |
 
 [CI](../../.github/workflows/cli_behavior.yaml) builds and reports each

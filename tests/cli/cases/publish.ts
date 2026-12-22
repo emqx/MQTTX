@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { broker, knownNode, run } from '../harness'
+import { setTimeout as delay } from 'node:timers/promises'
+import { broker, knownNode, run, target } from '../harness'
 
 for (const version of [4, 5] as const) {
   test('QoS 1 publishes stdin and waits for PUBACK, protocol ' + version, async (t) => {
@@ -84,6 +85,60 @@ for (const scenario of ['confirmed', 'resume', 'lost', 'disabled', 'v311'] as co
   })
 }
 
+for (const qos of [1, 2]) {
+  test('pub with a clean session does not resend after a disconnect, QoS ' + qos, async (t) => {
+    const { args, packets } = await broker(t, 5, (p, peer) => {
+      if (p.cmd === 'connect') peer.accept()
+      if (p.cmd === 'publish') {
+        if (peer.connection === 1) peer.socket.end()
+        else peer.send({ cmd: qos === 1 ? 'puback' : 'pubrec', messageId: p.messageId })
+      }
+      if (p.cmd === 'pubrel') peer.send({ cmd: 'pubcomp', messageId: p.messageId })
+    })
+    const cli = run(t, ['pub', ...args, '-t', 'shared/clean', '-q', String(qos), '-rp', '30'])
+    const { code } = await cli.exit()
+    const sent = packets.filter((p) => p.cmd === 'publish').length
+    if (knownNode(t, code === 0 && sent === 2, 'sends again on a new clean session')) return
+    assert.equal(sent, 1)
+    assert.equal(code, 1, cli.output())
+    assert.match(cli.output(), /outcome unknown/i)
+  })
+}
+
+test('interactive pub reconnects while waiting for input', async (t) => {
+  const { args, packets } = await broker(t, 5, (p, peer) => {
+    if (p.cmd !== 'connect') return
+    peer.accept()
+    if (peer.connection === 1) setTimeout(() => peer.socket.end(), 200)
+  })
+  const cli = run(t, ['pub', ...args, '-t', 'shared/typed', '-s', '-M', '-rp', '30'], undefined, undefined, true)
+  // Both editions repeat this status after the second CONNACK.
+  await cli.waitFor((out) => out.split('Connected').length === 3)
+  cli.type('after reconnect\n')
+  if (target === 'node') {
+    await delay(1500)
+    const unsent = !packets.some((p) => p.cmd === 'publish')
+    if (knownNode(t, unsent && cli.running(), 'input typed after a reconnect is not published')) return
+  }
+  await cli.waitFor(() => packets.some((p) => p.cmd === 'publish'))
+  const sent = packets.filter((p) => p.cmd === 'publish')
+  assert.deepEqual(
+    sent.map((p) => p.payload.toString()),
+    ['after reconnect'],
+  )
+})
+
+test('interactive pub stops on a disconnect with retries disabled', async (t) => {
+  const { args, packets } = await broker(t, 5, (p, peer) => {
+    if (p.cmd !== 'connect') return
+    peer.accept()
+    setTimeout(() => peer.socket.end(), 200)
+  })
+  const cli = run(t, ['pub', ...args, '-t', 'shared/typed', '-s', '-M', '-rp', '0'], undefined, undefined, true)
+  assert.equal((await cli.exit()).code, 1, cli.output())
+  assert.equal(packets.filter((p) => p.cmd === 'connect').length, 1)
+})
+
 test('QoS 2 resumes PUBREL without issuing a new PUBLISH', async (t) => {
   const { args, packets } = await broker(t, 5, (p, peer) => {
     if (p.cmd === 'connect') peer.accept(peer.connection === 2)
@@ -149,5 +204,21 @@ for (const { name, flags, input, expected } of [
       expected,
     )
     assert.ok(sent.every((p) => p.retain === flags.includes('-r')))
+  })
+}
+
+for (const { format, expected } of [
+  { format: 'cbor', expected: '820121' },
+  { format: 'msgpack', expected: '9201fe' },
+]) {
+  test('pub encodes native numbers: ' + format, async (t) => {
+    const { args, packets } = await broker(t, 4, (p, peer) => {
+      if (p.cmd === 'connect') peer.accept()
+    })
+    const cli = run(t, ['pub', ...args, '-t', 'shared/numbers', '-f', format, '-m', '[1,-2]'])
+    assert.equal((await cli.exit()).code, 0, cli.output())
+    const sent = packets.find((p) => p.cmd === 'publish')
+    assert.ok(sent?.cmd === 'publish' && Buffer.isBuffer(sent.payload))
+    assert.equal(sent.payload.toString('hex'), expected)
   })
 }
