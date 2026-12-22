@@ -76,7 +76,7 @@ skip, as in the Rust preview's unsupported-option test.
 | Interactive input | [publish](cases/publish.ts) disconnects `pub -s -M` while it waits for input. Node reconnects but does not publish the next line. |
 | Missing SUBACK | [subscribe](cases/subscribe.ts) closes the socket on SUBSCRIBE. Node `sub` exits early with retries enabled. |
 | Restored subscriptions | [subscribe](cases/subscribe.ts) resumes a confirmed session and separately denies every new grant after reconnect. Node `sub` exits on session resume and `bench sub` keeps running after denial. |
-| Closed stdout | [subscribe](cases/subscribe.ts) closes the stdout pipe of a running `sub`. Node crashes with EPIPE. |
+| Closed stdout | Node exits with EPIPE when [sub](cases/subscribe.ts) writes to a closed pipe or [bench pub](cases/benchmark.ts) loses its progress reader before CONNACK or a rejected PUBACK. |
 | Benchmark limit | [benchmark](cases/benchmark.ts) drops two unconfirmed publications. Node sends six PUBLISH packets for a limit of four across a clean reconnect. |
 
 [CI](../../.github/workflows/cli_behavior.yaml) builds and reports each

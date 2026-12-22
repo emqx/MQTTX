@@ -50,6 +50,10 @@ subscription identifier and `-Wt` and `-Wm` for the will topic and message.
   Topic aliases resolve to the actual topic. For aliased messages the SDK does
   not expose the original wire topic length, so the CLI omits `packet.length`.
   Human-readable help, colors and verbose output can change independently.
+- If a downstream reader closes its pipe, `sub` sends DISCONNECT on the next
+  failed write so the broker suppresses the Will. Unlimited benchmarks stop
+  and disconnect. With a positive `-L`, `bench pub` finishes without progress
+  output and returns the actual result of the run.
 - `-rp 0` disables retries. With retries enabled, use `--no-clean` and a stable
   client ID for same-process session recovery. For MQTT 5, also set a nonzero
   `--session-expiry-interval`. No local session state is saved across processes.

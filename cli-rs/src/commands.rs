@@ -10,7 +10,8 @@ use flowsdk::{
 };
 use serde_json::json;
 use std::collections::HashMap;
-use std::{io::IsTerminal, time::Duration};
+use std::io::{self, IsTerminal};
+use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt};
 
 pub fn exit_err(msg: &str) -> i32 {
@@ -89,7 +90,7 @@ fn response_info(requested: bool, response: Option<String>) {
 fn exit_hint() -> tokio::task::JoinHandle<()> {
     tokio::spawn(async {
         tokio::time::sleep(Duration::from_secs(1)).await;
-        log::line("- Press Ctrl+C to disconnect and exit");
+        let _ = log::line("- Press Ctrl+C to disconnect and exit");
     })
 }
 
@@ -388,12 +389,12 @@ pub async fn publish(mut c: PubCmd) -> i32 {
 
 fn print_message(
     m: &MqttMessage,
-    topic: &str,
     format: Option<&str>,
     clean: bool,
     verbose: bool,
     v5: bool,
-) {
+) -> io::Result<()> {
+    let topic = &m.topic_name;
     let decoded = match payload::decode(&m.payload, format) {
         Ok(v) => v,
         Err(e) => {
@@ -411,8 +412,7 @@ fn print_message(
             None => packet::buffer(&m.payload),
         };
         let out = json!({"topic": topic, "payload": shown, "packet": packet::publish(m, v5, true)});
-        log::line(serde_json::to_string_pretty(&out).unwrap());
-        return;
+        return log::line(serde_json::to_string_pretty(&out).unwrap());
     }
     let label = |l: &str| {
         if log::tty() {
@@ -453,7 +453,7 @@ fn print_message(
             } else {
                 ""
             };
-            log::line(format_args!("{head}\n{preview:02x?}{suffix}\n"));
+            log::line(format_args!("{head}\n{preview:02x?}{suffix}\n"))
         }
     }
 }
@@ -508,7 +508,7 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
         log::wait("Connecting...");
     }
     loop {
-        match el.poll().await {
+        let message = match el.poll().await {
             Ok(Event::ConnAck {
                 response_information,
                 session_present,
@@ -541,6 +541,7 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
                 if let Err(e) = subscribe_topic(next_topic).await {
                     return exit_err(&e);
                 }
+                continue;
             }
             Ok(Event::SubAck(codes)) => {
                 for (sub, code) in subs[next_topic..].iter().zip(codes) {
@@ -566,45 +567,40 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
                     // A CONNACK alone cannot make the subscription usable.
                     retry.times = 0;
                 }
+                continue;
             }
-            Ok(Event::Publish(m)) => {
-                if m.qos == 2 {
-                    pending_qos2.insert(m.packet_id.expect("QoS 2 packet id"), m);
-                } else {
-                    print_message(
-                        &m,
-                        &m.topic_name,
-                        c.format.as_deref(),
-                        clean,
-                        c.verbose,
-                        conn.v5,
-                    );
-                }
+            Ok(Event::Publish(m)) if m.qos == 2 => {
+                pending_qos2.insert(m.packet_id.expect("QoS 2 packet id"), m);
+                continue;
             }
-            Ok(Event::PubRel(id)) => {
-                if let Some(m) = pending_qos2.remove(&id) {
-                    print_message(
-                        &m,
-                        &m.topic_name,
-                        c.format.as_deref(),
-                        clean,
-                        c.verbose,
-                        conn.v5,
-                    );
-                }
-            }
+            Ok(Event::Publish(m)) => m,
+            Ok(Event::PubRel(id)) => match pending_qos2.remove(&id) {
+                Some(m) => m,
+                None => continue,
+            },
             Ok(Event::Disconnect { code, reason }) => {
                 if !clean {
                     log::warn(&format!(
                         "The Broker has actively disconnected, Reason: {reason} (Code: {code})"
                     ))
                 }
+                continue;
             }
             Err(e) => {
                 if !retry.again(&e, clean) {
                     return 1;
                 }
+                continue;
             }
+        };
+        if let Err(e) = print_message(&message, c.format.as_deref(), clean, c.verbose, conn.v5) {
+            // Release the SDK event handler if it is waiting on a full queue.
+            drop(el);
+            client.disconnect().await;
+            return match e.kind() {
+                io::ErrorKind::BrokenPipe => 0,
+                _ => exit_err(&format!("Cannot write to stdout: {e}")),
+            };
         }
     }
 }

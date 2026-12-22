@@ -49,7 +49,11 @@ export function run(t: TestContext, args: string[], config?: string, stdin?: str
     running: () => child.exitCode === null && child.signalCode === null,
     signal: () => child.kill('SIGINT'),
     type: (text: string) => child.stdin.write(text),
-    closeStdout: () => child.stdout.destroy(),
+    async closeStdout() {
+      const done = once(child.stdout, 'close')
+      child.stdout.destroy()
+      await done
+    },
     async waitFor(predicate: (out: string) => boolean) {
       const end = Date.now() + 10000
       while (!predicate(output())) {

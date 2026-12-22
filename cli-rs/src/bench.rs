@@ -6,13 +6,14 @@ use crate::connection_error::PollError;
 use crate::{log, payload};
 use bytes::Bytes;
 use futures_util::{stream::FuturesUnordered, FutureExt, StreamExt};
+use std::io;
 use std::sync::atomic::{
     AtomicBool, AtomicU64,
     Ordering::{AcqRel, Acquire, Relaxed},
 };
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
-use tokio::sync::Notify;
+use tokio::sync::{watch, Notify};
 use tokio::time::{interval, sleep, Interval, MissedTickBehavior};
 
 #[derive(Default)]
@@ -33,9 +34,31 @@ struct Stats {
     started: OnceLock<Instant>,
     aborted: AtomicBool,
     stopped: Notify,
+    stdout_error: OnceLock<io::Error>,
+    output_closed: Notify,
+    shutdown: watch::Sender<()>,
 }
 
 impl Stats {
+    fn report(&self, write: impl FnOnce() -> io::Result<()>) {
+        if self.stdout_error.get().is_some() {
+            return;
+        }
+        if let Err(e) = write() {
+            if self.stdout_error.set(e).is_ok() {
+                self.output_closed.notify_one();
+            }
+        }
+    }
+
+    fn line(&self, msg: impl std::fmt::Display) {
+        self.report(|| log::line(msg));
+    }
+
+    fn progress(&self, msg: &str) {
+        self.report(|| log::interactive(msg));
+    }
+
     fn start(&self) -> Instant {
         *self.started.get_or_init(Instant::now)
     }
@@ -206,7 +229,7 @@ fn plan(mut common: Common, bench: BenchOpts, session: Session) -> Result<Plan, 
 /// Connects clients one by one at --interval. `run` drives each client after creation.
 async fn spawn_all<F, Fut>(p: &Plan, stats: &Arc<Stats>, run: F) -> Instant
 where
-    F: Fn(u32, String, client::Client, client::EventLoop) -> Fut,
+    F: Fn(u32, String, Arc<client::Client>, client::EventLoop) -> Fut,
     Fut: std::future::Future<Output = ()> + Send + 'static,
 {
     let start = Instant::now();
@@ -229,15 +252,24 @@ where
         };
         match client::create(&p.common, &p.session, &conn).await {
             Ok((c, el)) => {
-                log::interactive(&format!(
+                stats.progress(&format!(
                     "…  [{}/{}] - Connecting...",
                     stats.connected.load(Relaxed),
                     p.opts.count
                 ));
-                tokio::spawn(run(i, id, c, el));
+                let client = Arc::new(c);
+                let work = run(i, id, client.clone(), el);
+                let mut shutdown = stats.shutdown.subscribe();
+                tokio::spawn(async move {
+                    tokio::select! {
+                        biased;
+                        _ = shutdown.changed() => client.disconnect().await,
+                        _ = work => {}
+                    }
+                });
             }
             Err(e) => {
-                log::s_fail(&e);
+                stats.line(format_args!("✖  {e}"));
                 stats.stop();
                 break;
             }
@@ -264,10 +296,10 @@ async fn all_connected(stats: &Stats, count: u32, start: Instant) -> bool {
         sleep(Duration::from_millis(5)).await;
     }
     if log::tty() {
-        log::line("");
+        stats.line("");
     }
-    log::s_success(&format!(
-        "Created {count} connections in {}s",
+    stats.line(format_args!(
+        "✔  Created {count} connections in {}s",
         start.elapsed().as_millis() as f64 / 1000.0
     ));
     true
@@ -287,7 +319,7 @@ impl ConnectionState {
         if self.seen_connack {
             log::success(&format!("[{n}/{count}] - Client ID: {id}, Reconnected"));
         } else {
-            log::interactive(&format!("✔  [{n}/{count}] - Connected"));
+            stats.progress(&format!("✔  [{n}/{count}] - Connected"));
             self.seen_connack = true;
         }
     }
@@ -340,8 +372,8 @@ async fn interruptible(
             if let Err(e) = interrupt {
                 return exit_err(&e.to_string());
             }
-            if log::tty() { log::line(""); }
-            log::line(summary());
+            if log::tty() { let _ = log::line(""); }
+            let _ = log::line(summary());
             130
         }
         code = work => code,
@@ -350,22 +382,42 @@ async fn interruptible(
 
 pub async fn run(cmd: BenchCmd) -> i32 {
     let stats = Arc::new(Stats::default());
+    // A finite publish run still owes the caller an outcome. Do not leave an
+    // unlimited workload running after its progress reader has exited.
+    let bounded = matches!(&cmd, BenchCmd::Pub(c) if c.limit > 0);
+    let code = tokio::select! {
+        biased;
+        code = benchmark(cmd, &stats) => code,
+        _ = stats.output_closed.notified(), if !bounded => 0,
+    };
+    if let Some(e) = stats.stdout_error.get() {
+        // Each worker holds a receiver until its SDK disconnect completes.
+        let _ = stats.shutdown.send(());
+        stats.shutdown.closed().await;
+        if e.kind() != io::ErrorKind::BrokenPipe {
+            return exit_err(&format!("Cannot write to stdout: {e}"));
+        }
+    }
+    code
+}
+
+async fn benchmark(cmd: BenchCmd, stats: &Arc<Stats>) -> i32 {
     match cmd {
         BenchCmd::Conn(c) => {
             let count = c.bench.count;
-            interruptible(conn(c, &stats), || {
+            interruptible(conn(c, stats), || {
                 format!("Connected total: {}/{count}", stats.connected.load(Relaxed))
             })
             .await
         }
         BenchCmd::Pub(c) => {
-            interruptible(publish(c, &stats), || {
+            interruptible(publish(c, stats), || {
                 format!("{}, elapsed: {:.2}s", stats.summary(), stats.elapsed())
             })
             .await
         }
         BenchCmd::Sub(c) => {
-            interruptible(subscribe(c, &stats), || {
+            interruptible(subscribe(c, stats), || {
                 format!(
                     "Received total: {}, elapsed: {:.2}s",
                     stats.total.load(Relaxed),
@@ -389,8 +441,8 @@ async fn conn(c: BenchConnCmd, stats: &Arc<Stats>) -> i32 {
         Err(e) => return exit_err(&e),
     };
     let count = p.opts.count;
-    log::running(&format!(
-        "Starting connect benchmark, connections: {count}, req interval: {}ms",
+    stats.line(format_args!(
+        "❯  Starting connect benchmark, connections: {count}, req interval: {}ms",
         p.opts.interval
     ));
     let common = Arc::new(p.common.clone());
@@ -458,8 +510,8 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
     };
     let body = Bytes::from(body);
     let (count, limit, max_inflight) = (p.opts.count, c.limit, c.max_inflight as usize);
-    log::running(&format!(
-        "Starting publish benchmark, connections: {count}, req interval: {}ms, message interval: {}ms",
+    stats.line(format_args!(
+        "❯  Starting publish benchmark, connections: {count}, req interval: {}ms, message interval: {}ms",
         p.opts.interval, c.message_interval
     ));
     let common = Arc::new(p.common.clone());
@@ -535,19 +587,19 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
         tokio::select! {
             biased;
             _ = stats.finished.notified() => {
-                log::line(stats.summary());
+                stats.line(stats.summary());
                 if stats.total.load(Relaxed) != limit { return 1; }
                 log::success(&format!("All {limit} messages have been sent, reaching the limit of {limit}."));
                 return 0;
             }
             _ = stats.stopped.notified() => {
-                log::line(stats.summary());
+                stats.line(stats.summary());
                 return 1;
             }
             _ = tick.tick() => {
                 let total = stats.total.load(Relaxed);
                 let line = format!("Published total: {total}, message rate: {}/s", rate.sample(Instant::now(), total));
-                if c.verbose { log::line(&line) } else { log::interactive(&line) }
+                if c.verbose { stats.line(&line) } else { stats.progress(&line) }
             }
         }
     }
@@ -569,8 +621,8 @@ async fn subscribe(c: BenchSubCmd, stats: &Arc<Stats>) -> i32 {
         Err(e) => return exit_err(&e),
     };
     let count = p.opts.count;
-    log::running(&format!(
-        "Starting subscribe benchmark, connections: {count}, req interval: {}ms, topic: {}",
+    stats.line(format_args!(
+        "❯  Starting subscribe benchmark, connections: {count}, req interval: {}ms, topic: {}",
         p.opts.interval,
         c.topic.join(", ")
     ));
@@ -679,7 +731,7 @@ async fn subscribe(c: BenchSubCmd, stats: &Arc<Stats>) -> i32 {
             _ = tick.tick() => {
                 let total = stats.total.load(Relaxed);
                 let line = format!("Received total: {total}, rate: {}/s", rate.sample(Instant::now(), total));
-                if c.verbose { log::line(&line) } else { log::interactive(&line) }
+                if c.verbose { stats.line(&line) } else { stats.progress(&line) }
             }
         }
     }
