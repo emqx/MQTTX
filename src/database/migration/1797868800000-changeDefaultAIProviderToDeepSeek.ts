@@ -1,5 +1,11 @@
 import { MigrationInterface, QueryRunner } from 'typeorm'
 
+const settingColumns = `
+  "id", "width", "height", "autoCheck", "currentLang", "currentTheme",
+  "maxReconnectTimes", "autoResub", "syncOsTheme", "multiTopics", "jsonHighlight",
+  "openAIAPIKey", "model", "enableAgent", "logLevel", "openAIAPIHost", "ignoreQoS0Message"
+`
+
 export class changeDefaultAIProviderToDeepSeek1797868800000 implements MigrationInterface {
   name = 'changeDefaultAIProviderToDeepSeek1797868800000'
 
@@ -26,43 +32,8 @@ export class changeDefaultAIProviderToDeepSeek1797868800000 implements Migration
             )
         `)
     await queryRunner.query(`
-            INSERT INTO "temporary_SettingEntity"(
-                    "id",
-                    "width",
-                    "height",
-                    "autoCheck",
-                    "currentLang",
-                    "currentTheme",
-                    "maxReconnectTimes",
-                    "autoResub",
-                    "syncOsTheme",
-                    "multiTopics",
-                    "jsonHighlight",
-                    "openAIAPIKey",
-                    "model",
-                    "enableAgent",
-                    "logLevel",
-                    "openAIAPIHost",
-                    "ignoreQoS0Message"
-                )
-            SELECT "id",
-                "width",
-                "height",
-                "autoCheck",
-                "currentLang",
-                "currentTheme",
-                "maxReconnectTimes",
-                "autoResub",
-                "syncOsTheme",
-                "multiTopics",
-                "jsonHighlight",
-                "openAIAPIKey",
-                "model",
-                "enableAgent",
-                "logLevel",
-                "openAIAPIHost",
-                "ignoreQoS0Message"
-            FROM "SettingEntity"
+            INSERT INTO "temporary_SettingEntity" (${settingColumns})
+            SELECT ${settingColumns} FROM "SettingEntity"
         `)
     await queryRunner.query(`
             DROP TABLE "SettingEntity"
@@ -107,43 +78,8 @@ export class changeDefaultAIProviderToDeepSeek1797868800000 implements Migration
             )
         `)
     await queryRunner.query(`
-            INSERT INTO "SettingEntity"(
-                    "id",
-                    "width",
-                    "height",
-                    "autoCheck",
-                    "currentLang",
-                    "currentTheme",
-                    "maxReconnectTimes",
-                    "autoResub",
-                    "syncOsTheme",
-                    "multiTopics",
-                    "jsonHighlight",
-                    "openAIAPIKey",
-                    "model",
-                    "enableAgent",
-                    "logLevel",
-                    "openAIAPIHost",
-                    "ignoreQoS0Message"
-                )
-            SELECT "id",
-                "width",
-                "height",
-                "autoCheck",
-                "currentLang",
-                "currentTheme",
-                "maxReconnectTimes",
-                "autoResub",
-                "syncOsTheme",
-                "multiTopics",
-                "jsonHighlight",
-                "openAIAPIKey",
-                "model",
-                "enableAgent",
-                "logLevel",
-                "openAIAPIHost",
-                "ignoreQoS0Message"
-            FROM "temporary_SettingEntity"
+            INSERT INTO "SettingEntity" (${settingColumns})
+            SELECT ${settingColumns} FROM "temporary_SettingEntity"
         `)
     await queryRunner.query(`
             DROP TABLE "temporary_SettingEntity"

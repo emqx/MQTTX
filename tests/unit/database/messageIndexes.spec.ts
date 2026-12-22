@@ -1,6 +1,6 @@
 import 'reflect-metadata'
 import { expect } from 'chai'
-import { Connection, createConnection, MigrationInterface, Repository } from 'typeorm'
+import { Connection, createConnection, Repository } from 'typeorm'
 import MessageService from '@/database/services/MessageService'
 import MessageEntity from '@/database/models/MessageEntity'
 import ConnectionEntity from '@/database/models/ConnectionEntity'
@@ -9,6 +9,7 @@ import WillEntity from '@/database/models/WillEntity'
 import SubscriptionEntity from '@/database/models/SubscriptionEntity'
 import TopicNodeEntity from '@/database/models/TopicNodeEntity'
 import { messageIndexes1796515200000 } from '@/database/migration/1796515200000-messageIndexes'
+import { migrationsThrough } from './migrations'
 
 const entities = [ConnectionEntity, CollectionEntity, WillEntity, MessageEntity, SubscriptionEntity, TopicNodeEntity]
 const indexNames = ['IDX_MessageEntity_connection_createAt', 'IDX_MessageEntity_connection_topic']
@@ -20,20 +21,12 @@ describe('Message indexes (SQLite)', () => {
   const statements: Array<{ sql: string; parameters?: any[] }> = []
 
   beforeEach(async () => {
-    const context = require.context('@/database/migration', false, /\.ts$/)
-    const migrations = context
-      .keys()
-      .filter((key) => {
-        const match = /^\.\/(\d+)-/.exec(key)
-        return !match || Number(match[1]) <= 1796515200000
-      })
-      .flatMap((key) => Object.values(context(key)) as Array<new () => MigrationInterface>)
     database = await createConnection({
       name: 'message-indexes',
       type: 'sqlite',
       database: ':memory:',
       entities,
-      migrations,
+      migrations: migrationsThrough(1796515200000),
       logger: {
         logQuery: (sql, parameters) => {
           statements.push({ sql, parameters })
