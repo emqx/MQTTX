@@ -36,11 +36,6 @@ pub(super) fn options(
     conn: &Conn,
 ) -> Result<MqttClientOptions, String> {
     let will_user_properties = user_properties(&common.will_user_properties)?;
-    let keepalive = if conn.v5 {
-        session.keepalive.max(5)
-    } else {
-        session.keepalive
-    };
     let incoming_maximum = if conn.v5 {
         common.maximum_packet_size.unwrap_or(MAX_PACKET)
     } else {
@@ -52,7 +47,7 @@ pub(super) fn options(
         .mqtt_version(if conn.v5 { 5 } else { 4 })
         .client_id(conn.client_id.clone())
         .clean_start(common.clean)
-        .keep_alive(keepalive)
+        .keep_alive(session.keepalive)
         .receive_maximum(session.inflight.max(1))
         .max_incoming_packet_size(incoming_maximum.min(MAX_PACKET) as usize)
         .max_outgoing_packet_count(usize::from(session.inflight).max(64));
