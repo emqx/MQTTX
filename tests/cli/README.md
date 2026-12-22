@@ -57,8 +57,10 @@ limit of 12 QoS 1 messages. Timing and peak throughput are machine dependent.
 Add a test in [cases/](cases/) and import any new file from
 [behavior.test.ts](behavior.test.ts). Use `broker(t, version, handler)` with
 protocol version 4 or 5. Drive disconnects and acknowledgments from observed
-packets. Use `run(t, args, config?, stdin?)` to launch an executable and check
-its output or exit status. The harness tears down sockets, children and homes.
+packets. Use `run(t, args, config?, stdin?, term?)` to launch an executable and
+check its output or exit status. Setting `term` gives the child a pseudo-terminal
+with that `TERM` and removes `CI` from its environment. The harness tears down
+sockets, children and homes.
 
 Use one expectation for both editions. When a confirmed Node bug prevents it,
 check the specific observable result with `knownNode` after checking the
@@ -73,7 +75,7 @@ skip, as in the Rust preview's unsupported-option test.
 | Invalid protocol | [connection](cases/connection.ts) uses a misspelled transport. Node warns and proceeds to publish over plaintext. |
 | Session and exit status | [connection](cases/connection.ts) returns an existing session to a fresh process and rejects `conn` and `sub`. |
 | Unconfirmed publications | [publish](cases/publish.ts) interrupts QoS 1 before PUBACK. Check DUP on replay in both protocol versions, MQTT 5 session loss and unknown outcomes with retries disabled. With a clean session, Node sends the message again. |
-| Interactive input | [publish](cases/publish.ts) disconnects `pub -s -M` while it waits for input. Node reconnects but does not publish the next line. |
+| Interactive input | [publish](cases/publish.ts) verifies input before and after reconnect. With `TERM=xterm-256color`, the Node spinner leaves stdin paused. The same test must pass with `TERM=dumb`. Remove the exception when [#2235](https://github.com/emqx/MQTTX/pull/2235) is included. |
 | Missing SUBACK | [subscribe](cases/subscribe.ts) closes the socket on SUBSCRIBE. Node `sub` exits early with retries enabled. |
 | Restored subscriptions | [subscribe](cases/subscribe.ts) resumes a confirmed session and separately denies every new grant after reconnect. Node `sub` exits on session resume and `bench sub` keeps running after denial. |
 | Closed stdout | Node exits with EPIPE when [sub](cases/subscribe.ts) writes to a closed pipe or [bench pub](cases/benchmark.ts) loses its progress reader before CONNACK or a rejected PUBACK. |

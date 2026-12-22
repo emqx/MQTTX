@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import type { Socket } from 'node:net'
 import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { broker, knownNode, run, target } from '../harness'
@@ -105,28 +106,40 @@ for (const qos of [1, 2]) {
   })
 }
 
-test('interactive pub reconnects while waiting for input', async (t) => {
-  const { args, packets } = await broker(t, 5, (p, peer) => {
-    if (p.cmd !== 'connect') return
-    peer.accept()
-    if (peer.connection === 1) setTimeout(() => peer.socket.end(), 200)
+for (const term of ['dumb', 'xterm-256color']) {
+  test('interactive pub reconnects while waiting for input, TERM=' + term, async (t) => {
+    const sent: [number, string][] = []
+    let second: Socket | undefined
+    const { args, packets } = await broker(t, 5, (p, peer) => {
+      if (p.cmd === 'connect') {
+        if (peer.connection === 2) second = peer.socket
+        peer.accept()
+      }
+      if (p.cmd === 'publish') {
+        sent.push([peer.connection, p.payload.toString()])
+        if (peer.connection === 1) peer.socket.end()
+      }
+    })
+    const cli = run(t, ['pub', ...args, '-t', 'shared/typed', '-s', '-M', '-rp', '30'], undefined, undefined, term)
+    await cli.waitFor((out) => out.includes('Connected'))
+    cli.type('before reconnect\n')
+    // Both editions repeat this status after the second CONNACK.
+    await cli.waitFor((out) => out.split('Connected').length === 3)
+    assert.deepEqual(sent, [[1, 'before reconnect']])
+    cli.type('after reconnect\n')
+    if (target === 'node' && term === 'xterm-256color') {
+      await delay(1500)
+      assert.equal(packets.filter((p) => p.cmd === 'connect').length, 2)
+      assert.ok(second && !second.destroyed && cli.running(), cli.output())
+      if (knownNode(t, sent.length === 1, 'input after reconnect is not published with the spinner enabled')) return
+    }
+    await cli.waitFor(() => sent.length > 1)
+    assert.deepEqual(sent, [
+      [1, 'before reconnect'],
+      [2, 'after reconnect'],
+    ])
   })
-  const cli = run(t, ['pub', ...args, '-t', 'shared/typed', '-s', '-M', '-rp', '30'], undefined, undefined, true)
-  // Both editions repeat this status after the second CONNACK.
-  await cli.waitFor((out) => out.split('Connected').length === 3)
-  cli.type('after reconnect\n')
-  if (target === 'node') {
-    await delay(1500)
-    const unsent = !packets.some((p) => p.cmd === 'publish')
-    if (knownNode(t, unsent && cli.running(), 'input typed after a reconnect is not published')) return
-  }
-  await cli.waitFor(() => packets.some((p) => p.cmd === 'publish'))
-  const sent = packets.filter((p) => p.cmd === 'publish')
-  assert.deepEqual(
-    sent.map((p) => p.payload.toString()),
-    ['after reconnect'],
-  )
-})
+}
 
 test('interactive pub stops on a disconnect with retries disabled', async (t) => {
   const { args, packets } = await broker(t, 5, (p, peer) => {
@@ -134,7 +147,13 @@ test('interactive pub stops on a disconnect with retries disabled', async (t) =>
     peer.accept()
     setTimeout(() => peer.socket.end(), 200)
   })
-  const cli = run(t, ['pub', ...args, '-t', 'shared/typed', '-s', '-M', '-rp', '0'], undefined, undefined, true)
+  const cli = run(
+    t,
+    ['pub', ...args, '-t', 'shared/typed', '-s', '-M', '-rp', '0'],
+    undefined,
+    undefined,
+    'xterm-256color',
+  )
   assert.equal((await cli.exit()).code, 1, cli.output())
   assert.equal(packets.filter((p) => p.cmd === 'connect').length, 1)
 })
