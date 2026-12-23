@@ -5,6 +5,8 @@ on:
     paths:
       - 'cli/**'
       - '.github/workflows/build_cli.yaml'
+      - '.github/macos-cli.json'
+      - 'scripts/cli-release-assets.js'
   release:
     types:
       - published
@@ -62,17 +64,31 @@ jobs:
           key: ${{ runner.os }}-${{ matrix.target }}-yarn-${{ hashFiles('cli/yarn.lock') }}
           restore-keys: |
             ${{ runner.os }}-${{ matrix.target }}-yarn-
-      - name: Build binary
+      - name: Build CLI
         run: |
           yarn install --frozen-lockfile
           yarn build
+      - name: Package binary
+        if: runner.os != 'macOS' || github.event_name != 'release'
+        run: |
           node_major=$(tr -d '[:space:]' < .nvmrc)
           yarn package --targets "node$node_major-$TARGET" --output "$BINARY"
       - name: Ad-hoc sign macOS binary
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && github.event_name != 'release'
         run: |
           codesign --sign - --force "$BINARY"
           codesign -v "$BINARY"
+      - name: Verify notarized CLI from the release draft
+        if: runner.os == 'macOS' && github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > "$RUNNER_TEMP/release.json"
+          node ../scripts/cli-release-assets.js "$RUNNER_TEMP/release.json" "$TARGET"
+          arch=${TARGET#macos-}
+          test "$(lipo -archs "$BINARY")" = "${arch/x64/x86_64}"
+          codesign --verify --strict --check-notarization -R=notarized "$BINARY"
       - name: Smoke-test binary
         timeout-minutes: 5
         run: |
@@ -160,7 +176,7 @@ jobs:
           }
           JS
       - name: Create macOS tarballs
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && github.event_name != 'release'
         run: |
           install -m 755 "$BINARY" "$RUNNER_TEMP/mqttx"
           COPYFILE_DISABLE=1 tar -czf "$BINARY.tar.gz" -C "$RUNNER_TEMP" mqttx
@@ -168,6 +184,7 @@ jobs:
             cp "$BINARY.tar.gz" release/mqttx-cli.tar.gz
           fi
       - uses: actions/upload-artifact@v4
+        if: runner.os != 'macOS' || github.event_name != 'release'
         with:
           name: mqttx-cli-${{ matrix.target }}
           path: cli/release/mqttx-cli*
@@ -183,6 +200,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: mqttx-cli-*
@@ -197,17 +217,14 @@ jobs:
           cd release
           gh api "repos/$GH_REPO/releases/tags/$TAG" > ../release.json
           # Keep successful uploads on retry. Rebuilds need not be byte-identical.
-          jq -r --slurpfile event "$GITHUB_EVENT_PATH" '
-            ($event[0].release.assets // [] | map(.id)) as $draft |
-            .published_at as $published | .assets[] |
-            select(.state == "uploaded" and .digest and .created_at >= $published) |
-            select(.id as $id | $draft | index($id) == null) |
-            "\(.digest | ltrimstr("sha256:"))  \(.name)"' ../release.json > ../uploaded
+          node ../scripts/cli-release-assets.js ../release.json > ../uploaded
           if jq -e 'any(.assets[]; .name == "SHA256SUMS" and .state == "uploaded")' ../release.json; then
             gh release download "$TAG" --pattern SHA256SUMS --output ../SHA256SUMS
           fi
           pending=()
-          for file in mqttx-cli*; do
+          # Only the six CI-built files may enter the upload list.
+          for file in mqttx-cli-{linux,alpine}-{x64,arm64} mqttx-cli-win-{x64,arm64}.exe; do
+            test -s "$file"
             entry=$(awk -v name="$file" '$2 == name {print}' ../uploaded)
             if [[ -f ../SHA256SUMS ]]; then
               if [[ -z $entry ]] || ! grep -Fxq "$entry" ../SHA256SUMS; then
@@ -219,7 +236,7 @@ jobs:
             fi
           done
           if (( ${#pending[@]} )); then
-            gh release upload "$TAG" --clobber "${pending[@]}"
+            gh release upload "$TAG" "${pending[@]}"
           fi
 
   publish_docker:
