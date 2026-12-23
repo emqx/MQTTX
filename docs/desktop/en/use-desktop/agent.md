@@ -37,21 +37,6 @@ For models with adjustable reasoning, choose a level below the model list or in 
 
 When you switch models, MQTTX selects the closest supported level. The level appears next to the model name unless set to Auto.
 
-## Example: connect MQTT operations to a Dashboard
-
-This walkthrough uses a free, temporary Zero EMQX broker to demonstrate the full workflow from connecting and subscribing to visualizing live telemetry in a Dashboard.
-
-1. Complete model provider setup and open MQTTX Agent. Type `/` in the chat input and select the Zero EMQX Skill.
-2. Submit the following request:
-
-   > Create a temporary Zero EMQX broker, save its connection as Factory Demo, connect, and subscribe to `factory/+/telemetry`. Publish 12 JSON messages with `deviceId` and varying `temperature`, `humidity`, and `pressure` values to `factory/line-01/telemetry`, one at a time. Create a Factory Overview dashboard with the three current readings and a temperature trend chart, then open it.
-
-3. In Ask before actions mode, review and approve the creation, connection, subscription, publishing, and Dashboard actions. Saving the connection and connecting to the broker are separate steps; this request covers both.
-4. Open Factory Demo to verify that the connection is active, the subscription is registered, and all 12 JSON messages arrived individually on `factory/line-01/telemetry`.
-5. Open Factory Overview to compare the current readings with the latest received message, then select a history time range covering those messages to inspect the temperature trend.
-
-> **Note:** Zero EMQX brokers are isolated, free, and intended for testing. They expire according to the lifecycle returned by the service, and their passwords remain stored locally in the connection rather than being sent to the model. For manual Dashboard setup and data-source options, see the [Dashboard guide](./dashboard.md).
-
 ## Give the Agent useful context
 
 - Type `@` to select a connection with `↑`, `↓`, and `Enter`. The current connection appears first. A green dot means connected. MQTTX sends the connection name and ID to the model and asks it to read the connection before using it.
@@ -160,7 +145,7 @@ Add Streamable HTTP or SSE endpoints in Settings > MQTTX Agent > MCP Server Conf
 }
 ```
 
-Save the configuration, ask the Agent to run a tool from the server, and check the result.
+Save the configuration to invoke tools exposed by the server from chat.
 
 ## Message history and privacy
 
@@ -169,3 +154,17 @@ Active subscriptions keep receiving messages even when you leave the connection 
 Your model provider receives chat context and tool results, which can include broker addresses, topics, payloads, and logs. The local form keeps login details, file contents, and paths out of the chat and model input. Connection tools report whether credentials are configured.
 
 > **v1.13.3 and earlier:** Reading a connection masks the password but can expose the username and local certificate and key paths to the provider.
+
+## Example: connect MQTT operations to a Dashboard
+
+This walkthrough uses a free, temporary Zero EMQX broker to demonstrate the full workflow from connecting and subscribing to visualizing telemetry in a Dashboard.
+
+1. Configure a model provider and open MQTTX Agent. Type `/` in the chat input and select the Zero EMQX Skill.
+2. Submit the following request:
+
+   > Create a temporary Zero EMQX broker, save its connection as Factory Demo, connect, and subscribe to `factory/+/telemetry`. Publish 12 JSON messages with `deviceId` and varying `temperature`, `humidity`, and `pressure` values to `factory/line-01/telemetry`, one at a time. Create a Factory Overview dashboard with the three current readings and a temperature trend chart, then open it.
+
+3. In Ask before actions mode, approve the creation, connection, subscription, publishing, and Dashboard actions (saving the connection and connecting are approved separately).
+4. Once complete, Factory Demo shows the active connection, subscription, and 12 received JSON messages, while Factory Overview displays the current readings and temperature trend. Select a history range covering the messages to view the full trend.
+
+> **Note:** Zero EMQX brokers are isolated, free, and intended for testing. They expire according to the lifecycle returned by the service, and their passwords remain stored locally in the connection rather than being sent to the model. For manual Dashboard setup and data-source options, see the [Dashboard guide](./dashboard.md).
