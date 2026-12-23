@@ -54,9 +54,12 @@ MQTTX prefixes each message with its byte length using the shortest MQTT Variabl
 
 ### Send a batch
 
-1. Open **Settings > Advanced** and turn on **Enable Batch publishing**.
-2. Connect, enter a topic such as `demo/batch`, select `Plaintext` and **QoS 1**, then check **Batch**.
-3. Enter one message per line and click Send.
+Batch publishing is off by default. Open **Settings > Advanced** and turn on **Enable Batch publishing** to show the **Batch** option in the publish bar.
+
+![Enable Batch publishing and Batch options in Settings > Advanced](./assets/batch-settings.png)
+
+1. Connect, enter a topic such as `demo/batch`, select `Plaintext` and **QoS 1**, then check **Batch**.
+2. Enter one message per line and click Send.
 
    ```text
    hello

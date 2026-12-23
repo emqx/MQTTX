@@ -54,9 +54,12 @@ MQTTX 在每条消息前写入消息的字节长度，采用 MQTT 变长整数�
 
 ### 发送 Batch
 
-1. 打开**设置 > 高级**，开启**启用 Batch 发布**。
-2. 连接 Broker，填写主题（如 `demo/batch`），选择 `Plaintext` 和 **QoS 1**，勾选 **Batch**。
-3. 每行输入一条消息，点击发送。
+Batch 发布默认关闭。打开**设置 > 高级**并开启**启用 Batch 发布**后，发布栏会显示 **Batch** 选项。
+
+![在设置 > 高级中开启启用 Batch 发布及相关选项](./assets/batch-settings.png)
+
+1. 连接 Broker，填写主题（如 `demo/batch`），选择 `Plaintext` 和 **QoS 1**，勾选 **Batch**。
+2. 每行输入一条消息，点击发送。
 
    ```text
    hello
