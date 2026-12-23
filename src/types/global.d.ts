@@ -210,6 +210,8 @@ declare global {
     batch?: boolean
   }
 
+  type PublishDraft = Omit<MessageModel, 'id' | 'createAt'>
+
   interface MessagePaginationModel {
     list: MessageModel[]
     total: number

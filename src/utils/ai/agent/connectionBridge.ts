@@ -42,9 +42,9 @@ export interface ConnectionView {
   disconnect(): void
   subscribe(sub: Partial<SubscriptionModel> & { topic: string; qos: QoS }): Promise<void>
   unsubscribe(topic: string): Promise<boolean>
-  publish(message: MessageModel, type: PayloadType): Promise<void>
+  publish(message: PublishDraft, type: PayloadType): Promise<void>
   /** Publish once and then keep publishing every `seconds` seconds until stopTimedPublish() */
-  startTimedPublish(message: MessageModel, type: PayloadType, seconds: number): Promise<void>
+  startTimedPublish(message: PublishDraft, type: PayloadType, seconds: number): Promise<void>
   stopTimedPublish(): void
   isTimedPublishing(): boolean
   deleteConnection(): Promise<void>

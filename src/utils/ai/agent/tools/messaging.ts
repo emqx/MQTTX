@@ -101,15 +101,14 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
     execute: async ({ connectionId, topic, payload, qos, retain, payloadType, intervalSeconds }) => {
       const view = await deps.bridge.open(connectionId)
       assertConnected(view)
-      const message = {
-        createAt: now(),
+      const message: PublishDraft = {
         out: true,
         topic,
         payload,
         qos: qos ?? 0,
         retain: retain ?? false,
         properties: {},
-      } as MessageModel
+      }
       if (intervalSeconds) {
         await view.startTimedPublish(message, payloadType ?? 'Plaintext', intervalSeconds)
         return {
