@@ -1,0 +1,233 @@
+name: macOS release packages
+
+# Builds, signs, notarizes and verifies the macOS Desktop and CLI packages, and keeps them as
+# workflow artifacts. It does not write to GitHub Releases, S3 or npm.
+#
+# Run it by hand from a release tag. The macos-release environment holds the credentials and
+# should require a reviewer and only allow main and v* tags.
+#
+# Pull requests use the same steps with an ad-hoc signature and no credentials. A manual run
+# never falls back to that.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/release_macos.yaml'
+      - 'scripts/macos/**'
+      - 'scripts/smoke-test-cli.mjs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  SIGN_IDENTITY: "${{ github.event_name == 'pull_request' && '-' || 'Developer ID Application: EMQ Sweden AB (26N6HYJLZA)' }}"
+
+jobs:
+  build-cli:
+    name: Build CLI ${{ matrix.arch }}
+    strategy:
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-15 }
+          - { arch: x64, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: cli
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check that the tag matches both package versions
+        if: github.ref_type == 'tag'
+        run: |
+          for file in package.json ../package.json; do
+            test "v$(jq -r .version "$file")" = "$GITHUB_REF_NAME"
+          done
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: cli/.nvmrc
+      - name: Ensure Yarn is installed
+        run: command -v yarn >/dev/null 2>&1 || npm install -g yarn@1
+      - name: Build binary
+        env:
+          TARGET: macos-${{ matrix.arch }}
+        run: |
+          yarn install --frozen-lockfile
+          yarn build
+          node_major=$(tr -d '[:space:]' < .nvmrc)
+          yarn package --targets "node$node_major-$TARGET" --output "release/mqttx-cli-$TARGET"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-cli-${{ matrix.arch }}
+          path: cli/release/mqttx-cli-macos-${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 1
+
+  # Both signing jobs wait for the CLI build, so one approval covers them.
+  sign-cli:
+    name: Sign and notarize CLI
+    needs: build-cli
+    runs-on: macos-15
+    timeout-minutes: 120
+    environment: ${{ github.event_name == 'workflow_dispatch' && 'macos-release' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: unsigned-cli-*
+          path: release
+          merge-multiple: true
+      - name: Set up the signing keychain
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+          MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+          MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+        run: scripts/macos/setup-keychain.sh
+      - name: Sign
+        run: |
+          for arch in arm64 x64; do
+            binary=release/mqttx-cli-macos-$arch
+            chmod 755 "$binary"
+            codesign --force --sign "$SIGN_IDENTITY" --timestamp --options runtime \
+              --identifier com.electron.mqttx.cli --entitlements "scripts/macos/cli-$arch.plist" "$binary"
+            codesign --verify --strict "$binary"
+          done
+      - name: Notarize
+        if: github.event_name == 'workflow_dispatch'
+        run: node scripts/macos/notarize.js release/mqttx-cli-macos-arm64 release/mqttx-cli-macos-x64
+      - name: Create Homebrew archives
+        run: |
+          for arch in arm64 x64; do
+            binary=release/mqttx-cli-macos-$arch
+            install -m 755 "$binary" "$RUNNER_TEMP/mqttx"
+            COPYFILE_DISABLE=1 tar -czf "$binary.tar.gz" --uid 0 --gid 0 -C "$RUNNER_TEMP" mqttx
+          done
+          # Older links expect the Intel build under this name.
+          cp release/mqttx-cli-macos-x64.tar.gz release/mqttx-cli.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-cli
+          path: release/mqttx-cli*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Delete the signing keychain
+        if: always() && env.MACOS_KEYCHAIN != ''
+        run: security delete-keychain "$MACOS_KEYCHAIN"
+
+  sign-desktop:
+    name: Build, sign and notarize Desktop
+    needs: build-cli
+    # Builds both CPUs in one run, which also gives a single latest-mac.yml.
+    runs-on: macos-26
+    timeout-minutes: 240
+    environment: ${{ github.event_name == 'workflow_dispatch' && 'macos-release' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+      - name: Set up the signing keychain
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+          MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+          MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+        run: scripts/macos/setup-keychain.sh
+      # With a signing keychain, electron-builder signs each app and notarizes it before packaging.
+      - name: Build packages
+        run: yarn electron:build-mac
+      - name: Sign the disk images
+        run: |
+          for dmg in dist_electron/*.dmg; do
+            codesign --force --sign "$SIGN_IDENTITY" --timestamp "$dmg"
+          done
+      - name: Notarize the disk images
+        if: github.event_name == 'workflow_dispatch'
+        run: node scripts/macos/notarize.js dist_electron/*.dmg
+      - name: Refresh blockmaps and latest-mac.yml
+        run: node scripts/macos/refresh-update-metadata.js dist_electron
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-desktop
+          path: |
+            dist_electron/MQTTX-*.dmg
+            dist_electron/MQTTX-*.zip
+            dist_electron/MQTTX-*.blockmap
+            dist_electron/latest-mac.yml
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Delete the signing keychain
+        if: always() && env.MACOS_KEYCHAIN != ''
+        run: security delete-keychain "$MACOS_KEYCHAIN"
+
+  verify:
+    name: Verify ${{ matrix.arch }}
+    needs: [sign-cli, sign-desktop]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-15 }
+          - { arch: x64, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: cli/.nvmrc
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-cli
+          path: cli/release
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-desktop
+          path: dist_electron
+      - name: Verify the CLI signature and archives
+        working-directory: cli/release
+        run: |
+          binary=mqttx-cli-macos-$ARCH
+          tar -xzf "$binary.tar.gz" -C "$RUNNER_TEMP"
+          cmp "$binary" "$RUNNER_TEMP/mqttx"
+          test -x "$RUNNER_TEMP/mqttx"
+          cmp mqttx-cli-macos-x64.tar.gz mqttx-cli.tar.gz
+          chmod 755 "$binary"
+          test "$(lipo -archs "$binary")" = "${ARCH/x64/x86_64}"
+          codesign --verify --strict "$binary"
+          if [[ $SIGN_IDENTITY != - ]]; then
+            codesign --verify --strict --check-notarization -R=notarized "$binary"
+            codesign -dvv "$binary" 2>&1 | grep -xF "Authority=$SIGN_IDENTITY"
+          fi
+      - name: Smoke-test the CLI
+        working-directory: cli
+        run: |
+          command -v yarn >/dev/null 2>&1 || npm install -g yarn@1
+          yarn install --frozen-lockfile
+          yarn build
+          node --input-type=module - "release/mqttx-cli-macos-$ARCH" < ../scripts/smoke-test-cli.mjs
+      - name: Verify and start Desktop
+        run: scripts/macos/verify-desktop.sh dist_electron "$ARCH"

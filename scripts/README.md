@@ -51,6 +51,18 @@ An electron-builder `beforePack` hook that installs the keyring binaries for the
 
 Run `yarn test:build` to check dependency preparation and file collection for macOS x64/ARM64, Windows x64/ia32, and Linux x64/ARM64. The tests use local package fixtures and require no registry downloads.
 
+### macos/
+
+Used by the `macOS release packages` workflow (`.github/workflows/release_macos.yaml`), which builds, signs, notarizes and verifies the macOS Desktop and CLI packages.
+
+- `setup-keychain.sh` puts the Developer ID certificate and the notarytool credentials in a temporary keychain.
+- `notarize.js` is the electron-builder `afterSign` hook, and also notarizes the disk images and CLI binaries. The hook does nothing without the keychain above, so other builds are unchanged.
+- `refresh-update-metadata.js` rebuilds the blockmaps and `latest-mac.yml` from the final files.
+- `verify-desktop.sh` checks the packages and starts the app from both the DMG and the ZIP.
+- `cli-arm64.plist` and `cli-x64.plist` are the CLI's hardened runtime entitlements.
+
+`smoke-test-cli.mjs` checks the version, help and a QoS 1 round trip of a packaged CLI binary.
+
 ## How to Use
 
 Most scripts run automatically at appropriate times through npm/yarn scripts in package.json.
