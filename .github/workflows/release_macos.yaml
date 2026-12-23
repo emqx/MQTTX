@@ -29,6 +29,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: cli/.nvmrc
+      - run: node ../scripts/release-version.js
       - name: Build binary
         env:
           TARGET: macos-${{ matrix.arch }}
@@ -116,11 +117,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
+      - run: node scripts/release-version.js
       - name: Install dependencies
         run: yarn install --frozen-lockfile
       - *setup-keychain
       - name: Build packages
-        run: yarn electron:build-mac
+        run: PATH="$PWD/scripts/macos/bin:$PATH" yarn electron:build-mac --publish never
       - name: Sign the disk images
         run: |
           for dmg in dist_electron/*.dmg; do
@@ -139,6 +141,7 @@ jobs:
             dist_electron/MQTTX-*.zip
             dist_electron/MQTTX-*.blockmap
             dist_electron/latest-mac.yml
+            dist_electron/test-mac.yml
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -171,6 +174,7 @@ jobs:
         with:
           name: macos-cli
           path: cli/release
+      - run: node ../scripts/release-version.js
       - name: Check the signature
         env:
           ARCH: ${{ matrix.arch }}
@@ -193,12 +197,17 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: 1
         run: |
           cmp release/mqttx-cli-macos-x64.tar.gz release/mqttx-cli.tar.gz
+          test "$(tar -tzf "$BINARY.tar.gz")" = mqttx
+          tar -xzf "$BINARY.tar.gz" -C "$RUNNER_TEMP"
+          test "$(stat -f %Lp "$RUNNER_TEMP/mqttx")" = 755
+          cmp "$BINARY" "$RUNNER_TEMP/mqttx"
           brew tap emqx/mqttx
           sha256=$(shasum -a 256 "$BINARY.tar.gz" | cut -d' ' -f1)
           sed -i '' -E -e "s|^( *url) .*|\1 \"file://$PWD/$BINARY.tar.gz\"|" \
             -e "s|^( *sha256) .*|\1 \"$sha256\"; version \"$(jq -r .version package.json)\"|" \
             "$(brew --repository emqx/mqttx)/Formula/mqttx-cli.rb"
           brew install emqx/mqttx/mqttx-cli
+          brew test emqx/mqttx/mqttx-cli
           mqttx --version
           cmp "$BINARY" "$(brew --prefix mqttx-cli)/bin/mqttx"
 
@@ -216,4 +225,5 @@ jobs:
         with:
           name: macos-desktop
           path: dist_electron
-      - run: scripts/macos/verify-desktop.sh dist_electron ${{ matrix.arch }}
+      - run: node scripts/release-version.js
+      - run: PATH="$PWD/scripts/macos/bin:$PATH" scripts/macos/verify-desktop.sh dist_electron ${{ matrix.arch }}

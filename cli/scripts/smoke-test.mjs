@@ -38,15 +38,24 @@ if (process.platform !== 'linux') {
       if (packet.cmd === 'subscribe') {
         const [{ topic, qos }] = packet.subscriptions
         assert.equal(qos, 1)
-        subscribers.set(socket, topic)
+        subscribers.set(socket, { topic })
         write({ cmd: 'suback', messageId: packet.messageId, granted: [qos] })
       }
       if (packet.cmd === 'publish') {
         assert.equal(packet.qos, 1)
-        for (const [target, topic] of subscribers) if (topic === packet.topic) write(packet, target)
+        for (const [target, subscriber] of subscribers) {
+          if (subscriber.topic !== packet.topic) continue
+          subscriber.pending = packet.messageId
+          write(packet, target)
+        }
         write({ cmd: 'puback', messageId: packet.messageId })
       }
-      if (packet.cmd === 'puback') acknowledged.add(subscribers.get(socket))
+      if (packet.cmd === 'puback') {
+        const subscriber = subscribers.get(socket)
+        assert.equal(packet.messageId, subscriber?.pending, 'Unexpected subscriber PUBACK')
+        acknowledged.add(subscriber.topic)
+        delete subscriber.pending
+      }
       if (packet.cmd === 'disconnect') socket.end()
     })
   })

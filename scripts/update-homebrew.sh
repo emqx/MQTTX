@@ -3,6 +3,11 @@
 set -euo pipefail
 
 tag=$(gh release view --repo emqx/MQTTX --json tagName --jq .tagName)
+[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+if [[ $GITHUB_EVENT_NAME == release && $tag != "$GITHUB_REF_NAME" ]]; then
+  echo "::error::The latest release changed"
+  exit 1
+fi
 sums=$(gh release download "$tag" --repo emqx/MQTTX --pattern SHA256SUMS --output -)
 brew tap emqx/mqttx
 cd "$(brew --repository emqx/mqttx)"

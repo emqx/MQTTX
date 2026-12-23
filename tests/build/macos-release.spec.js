@@ -23,7 +23,7 @@ describe('macOS release scripts', function () {
     names.push(`MQTTX-${version}.dmg`, `MQTTX-${version}-arm64.dmg`)
     names.forEach((name) => fs.writeFileSync(path.join(directory, name), `final ${name}`))
     const files = [...names].reverse().map((url) => ({ url, sha512: 'stale', size: 1 }))
-    const manifest = path.join(directory, 'latest-mac.yml')
+    const manifest = path.join(directory, version.endsWith('-test') ? 'test-mac.yml' : 'latest-mac.yml')
     const releaseDate = '2026-12-23T04:03:57.597Z'
     fs.writeFileSync(manifest, yaml.dump({ version, files, path: names[1], sha512: 'stale', releaseDate }))
 

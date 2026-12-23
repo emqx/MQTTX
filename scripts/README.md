@@ -51,13 +51,26 @@ An electron-builder `beforePack` hook that installs the keyring binaries for the
 
 Run `yarn test:build` to check dependency preparation and file collection for macOS x64/ARM64, Windows x64/ia32, and Linux x64/ARM64. The tests use local package fixtures and require no registry downloads.
 
-### release-packages.sh
+### Release packages
 
-Used by the `release` workflow. It checks that all packages of the version are there and match the update metadata. For a tag it also uploads them to the release draft, copies them to the CDN, reads them back, and adds `SHA256SUMS`.
+The `release` workflow checks the Desktop and CLI versions before signing. Tag builds must be on the first-parent history of `main`. Use the following entry points.
+
+| Trigger | Version and signature | Destination |
+| --- | --- | --- |
+| Pull request touching release files | Next patch with `-test`, ad-hoc signatures | Actions artifacts only |
+| Manual `release` on `main` | Checked-in version, Developer ID after approval | Actions artifacts only |
+| Push `vX.Y.Z-test` on a trusted main commit | Both package versions set to `X.Y.Z-test` in each temporary checkout, approved signing | Prerelease draft with `test*.yml`, never latest or CDN |
+| Push `vX.Y.Z` matching both packages | Checked-in version, approved signing | Stable draft and versioned CDN files |
+
+`release-version.js` selects the version and staging mode. The stable CLI updater deliberately rejects test tags. Use the test draft to verify packaging, signatures and downloads. An upgrade and restart from a previous stable Desktop, installation through Desktop and `mqttx update` still need a separate isolated upgrade test.
+
+`release-packages.sh` checks the exact file set and update hashes. `stage-release.js` reads back the GitHub assets by ID, uploads only missing files and stops on differences. Retry the upload job with the same build artifacts. A rebuild can yield different signatures. Never replace an existing release to make the hashes match.
+
+For stable versions the uploader needs S3 read and conditional write access on the version prefix, including permission to distinguish a missing object from access denied. It verifies packages and blockmaps on the CDN before update feeds, then CDN checksums before GitHub checksums. Publish the draft only after that job succeeds. The production jobs verify the latest stable tag, all asset digests and both copies of `SHA256SUMS`. The emqx.com call needs a further approval.
 
 ### update-homebrew.sh
 
-Used by the `release published` workflow. It points the formula in `emqx/homebrew-mqttx` to the latest release, installs and tests it, and pushes it.
+`release published` tests the proposed formula, updates the tap and checks the published formula on both CPUs. A manual run on `main` can **write to the production tap**. Use `release` for a signing rehearsal.
 
 ### macos/
 
@@ -65,8 +78,10 @@ Used by the `macOS release packages` workflow (`.github/workflows/release_macos.
 
 - `setup-keychain.sh` puts the Developer ID certificate and the notarytool credentials in a temporary keychain.
 - `notarize.js` is the electron-builder `afterSign` hook, and also notarizes the disk images and CLI binaries. The hook does nothing outside the workflow, so other builds are unchanged.
-- `refresh-update-metadata.js` rebuilds the blockmaps and `latest-mac.yml` from the final files.
+- `refresh-update-metadata.js` rebuilds the blockmaps and the channel-specific macOS feed from the final files.
 - `verify-desktop.sh` checks the packages and starts the app from both the DMG and the ZIP.
+- `verify-native.js` checks the loaded binaries against the upstream SQLite and keyring files. Review the two architecture digests when changing either dependency.
+- `bin/hdiutil` retries only busy detaches during macOS CI builds and verification.
 - `cli-arm64.plist` and `cli-x64.plist` are the CLI's hardened runtime entitlements.
 
 ## How to Use

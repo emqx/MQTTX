@@ -10,7 +10,13 @@ on:
   workflow_dispatch:
 
 jobs:
+  ready:
+    if: github.event_name == 'release' && !github.event.release.prerelease && !contains(github.event.release.tag_name, '-')
+    uses: ./.github/workflows/release_ready.yaml
+
   deploy_website:
+    needs: ready
+    if: "!cancelled() && (github.event_name != 'release' || needs.ready.result == 'success')"
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -43,7 +49,7 @@ jobs:
           tccli cdn PurgePathCache --Paths '["https://mqttx.app/"]' --FlushType delete
 
   publish_docker:
-    if: github.event_name == 'release' && !github.event.release.prerelease
+    needs: ready
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
