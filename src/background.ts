@@ -353,16 +353,6 @@ app.on('ready', async () => {
   dbReady = initializeDatabase()
   handleIpcMessages()
 
-  // macOS can keep the previous Dock icon after an in-place upgrade.
-  if (app.isPackaged && app.dock) {
-    try {
-      const icon = nativeImage.createFromPath(appIconPath)
-      if (!icon.isEmpty()) app.dock.setIcon(icon)
-    } catch (error) {
-      console.warn('Failed to refresh the Dock icon', error)
-    }
-  }
-
   // Install Vue Devtools on development mode
   if (isDevelopment && !process.env.IS_TEST) {
     try {
@@ -373,7 +363,17 @@ app.on('ready', async () => {
       console.error('Vue Devtools failed to install:', e)
     }
   }
-  createWindow()
+  await createWindow()
+
+  // macOS can keep the previous Dock icon after an in-place upgrade.
+  if (app.isPackaged && app.dock) {
+    try {
+      const icon = nativeImage.createFromPath(appIconPath)
+      if (!icon.isEmpty()) app.dock.setIcon(icon)
+    } catch (error) {
+      console.warn('Failed to refresh the Dock icon', error)
+    }
+  }
 })
 
 // Quit when all windows are closed.
