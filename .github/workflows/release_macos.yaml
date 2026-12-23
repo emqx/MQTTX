@@ -1,14 +1,7 @@
 name: macOS release packages
 
-# Builds, signs, notarizes and verifies the macOS Desktop and CLI packages, and keeps them as
-# workflow artifacts. It does not write to GitHub Releases, S3 or npm.
-#
-# Run it by hand from a release tag. A run from main is a rehearsal, and its artifacts end in
-# -test. The macos-release environment holds the credentials and should require a reviewer and
-# only allow main and v* tags.
-#
-# Pull requests use the same steps with an ad-hoc signature and no credentials. A manual run
-# never falls back to that.
+# Run it from a release tag to add the macOS packages to that release's draft. A run from main is
+# a rehearsal. Pull requests run the same steps with an ad-hoc signature and no credentials.
 on:
   workflow_dispatch:
   pull_request:
@@ -46,7 +39,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      # Signing waits for this job, so nothing is signed when these checks fail.
       - name: Check the version and the release tag
         env:
           GH_TOKEN: ${{ github.token }}
@@ -147,7 +139,6 @@ jobs:
   sign-desktop:
     name: Build, sign and notarize Desktop
     needs: build-cli
-    # Builds both CPUs in one run, which also gives a single latest-mac.yml.
     runs-on: macos-26
     timeout-minutes: 240
     environment: ${{ github.event_name != 'pull_request' && 'macos-release' || '' }}
@@ -161,7 +152,6 @@ jobs:
       - name: Install dependencies
         run: yarn install --frozen-lockfile
       - *setup-keychain
-      # With a signing keychain, electron-builder signs each app and notarizes it before packaging.
       - name: Build packages
         run: yarn electron:build-mac
       - name: Sign the disk images
@@ -224,7 +214,6 @@ jobs:
             codesign --verify --strict --check-notarization \
               -R="notarized and anchor apple generic and certificate leaf[subject.CN] = \"$SIGN_IDENTITY\"" "$BINARY"
           fi
-      # Manual downloads and Desktop both install the raw binary like this.
       - name: Install and smoke-test the binary
         run: |
           sudo install "$BINARY" /usr/local/bin/mqttx
@@ -232,7 +221,6 @@ jobs:
           yarn build
           node scripts/smoke-test.mjs /usr/local/bin/mqttx
           sudo rm /usr/local/bin/mqttx
-      # Uses the published formula, and only replaces its download with this run's archive.
       - name: Install the archive with Homebrew
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
@@ -245,7 +233,6 @@ jobs:
             "$(brew --repository emqx/mqttx)/Formula/mqttx-cli.rb"
           brew install emqx/mqttx/mqttx-cli
           mqttx --version
-          # Homebrew must install the signed binary unchanged.
           cmp "$BINARY" "$(brew --prefix mqttx-cli)/bin/mqttx"
 
   verify-desktop:
@@ -263,3 +250,48 @@ jobs:
           name: macos-desktop${{ env.ARTIFACT_SUFFIX }}
           path: dist_electron
       - run: scripts/macos/verify-desktop.sh dist_electron ${{ matrix.arch }}
+
+  draft:
+    name: Add to the release draft
+    if: github.event_name != 'pull_request'
+    needs: [verify-cli, verify-desktop]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: macos-*
+          path: release
+          merge-multiple: true
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: release/*
+      - name: Check the attestations
+        run: |
+          for file in release/*; do
+            gh attestation verify "$file" --repo "$GH_REPO" --source-ref "$GITHUB_REF" \
+              --signer-workflow "$GH_REPO/.github/workflows/release_macos.yaml"
+          done
+      - name: Upload
+        if: github.ref_type == 'tag'
+        run: |
+          tag=$GITHUB_REF_NAME
+          gh release view "$tag" > /dev/null || gh release create "$tag" --draft --verify-tag --title "$tag" --notes ''
+          options=()
+          # Only a draft may get new files for old names.
+          if [[ $(gh release view "$tag" --json isDraft --jq .isDraft) == true ]]; then options=(--clobber); fi
+          gh release upload "$tag" release/* "${options[@]}"
+          (cd release && sha256sum -- *) | sort > built
+          gh release view "$tag" --json assets --jq '.assets[] | "\(.digest | ltrimstr("sha256:"))  \(.name)"' | sort > uploaded
+          missing=$(comm -23 built uploaded)
+          if [[ -n $missing ]]; then
+            echo "::error::The draft does not have these files: $missing"
+            exit 1
+          fi

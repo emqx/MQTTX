@@ -1,5 +1,3 @@
-// Checks a packaged CLI binary, mainly the parts that packaging can break: built-in scenarios,
-// scripts and schemas loaded from disk, and native or compressed dependencies.
 // Run from cli/, after building it: node scripts/smoke-test.mjs <binary>
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
@@ -23,7 +21,6 @@ assert.deepEqual(await run(binary, ['--help'], options), help)
 
 let port = 1883
 let broker
-// Topics whose subscriber has confirmed a message.
 const acknowledged = new Set()
 // Linux jobs run EMQX. Containers are not available on the other runners.
 if (process.platform !== 'linux') {
@@ -109,7 +106,6 @@ async function check([name, [subscribe, [command, ...publish], expected]]) {
     await waitFor('Subscribed to')
     await run(binary, [command, ...connection, ...publish], options)
     await waitFor(expected)
-    // Catch a second message, for example when a scenario ignores its limit.
     await delay(500)
     assert.equal(log.split(expected).length - 1, 1, `${name}: expected one message:\n${log}`)
     assert.match(log, /qos: 1\b/)
@@ -120,7 +116,6 @@ async function check([name, [subscribe, [command, ...publish], expected]]) {
 }
 
 try {
-  // A few at a time, so that slow runners do not hit the timeouts.
   const pending = Object.entries(cases)
   await Promise.all(
     Array.from({ length: 4 }, async () => {

@@ -1,6 +1,4 @@
-// An electron-builder `afterSign` hook, and a command for other files:
-//   node scripts/macos/notarize.js <app, dmg or executable>...
-// Both use the keychain created by setup-keychain.sh.
+// An electron-builder `afterSign` hook, and a command: node scripts/macos/notarize.js <file>...
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
@@ -12,12 +10,10 @@ const run = promisify(execFile)
 async function notarize(file) {
   const name = path.basename(file)
   const credentials = ['--keychain-profile', 'mqttx', '--keychain', process.env.MACOS_KEYCHAIN]
-  // A failed call still carries the output, which explains the failure.
   const notarytool = (...args) => run('xcrun', ['notarytool', ...args, ...credentials]).catch((error) => error)
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mqttx-notarize-'))
   try {
     let upload = file
-    // Apple only accepts archives and disk images. The ZIP is never distributed.
     if (!file.endsWith('.dmg')) {
       upload = path.join(directory, `${name}.zip`)
       await run('ditto', ['-c', '-k', '--keepParent', file, upload])
@@ -34,14 +30,13 @@ async function notarize(file) {
   } finally {
     fs.rmSync(directory, { recursive: true, force: true })
   }
-  // Only apps and disk images can carry a stapled ticket. Executables are checked online.
   if (/\.(app|dmg)$/.test(file)) await run('xcrun', ['stapler', 'staple', file])
 }
 
 module.exports = async ({ appOutDir, electronPlatformName, packager }) => {
   if (electronPlatformName !== 'darwin') return
   const app = path.join(appOutDir, `${packager.appInfo.productFilename}.app`)
-  // Pull requests have no certificate, and unsigned arm64 apps cannot start.
+  // Unsigned arm64 apps cannot start.
   if (process.env.SIGN_IDENTITY === '-') await run('codesign', ['--force', '--deep', '--sign', '-', app])
   if (process.env.MACOS_KEYCHAIN) await notarize(app)
 }

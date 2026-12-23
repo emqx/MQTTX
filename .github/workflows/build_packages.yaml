@@ -22,26 +22,12 @@ jobs:
         run: yarn test:build
       - name: Build Linux Package
         run: yarn electron:build-linux
-      - name: Configure AWS Credentials
-        if: github.event_name == 'release'
-        uses: aws-actions/configure-aws-credentials@v2
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ secrets.AWS_DEFAULT_REGION }}
       - name: Upload Linux Artifacts to GitHub Release
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v1
         with:
           files: dist_electron/*
           token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Upload Linux Artifacts to S3
-        if: github.event_name == 'release' && !github.event.release.prerelease
-        shell: bash
-        run: |
-          cd dist_electron
-          tag="${{ github.ref_name }}"
-          aws s3 cp --recursive . s3://${{ secrets.AWS_S3_BUCKET }}/MQTTX/$tag/
 
   build-win:
     name: Build Windows Package
@@ -60,131 +46,52 @@ jobs:
         run: yarn test:build
       - name: Build Windows Package
         run: yarn electron:build-win
-      - name: Configure AWS Credentials
-        if: github.event_name == 'release'
-        uses: aws-actions/configure-aws-credentials@v2
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ secrets.AWS_DEFAULT_REGION }}
       - name: Upload Windows Artifacts to GitHub Release
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v1
         with:
           files: dist_electron/*
           token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Upload Windows Artifacts to S3
-        if: github.event_name == 'release' && !github.event.release.prerelease
-        shell: bash
-        run: |
-          cd dist_electron
-          tag="${{ github.ref_name }}"
-          aws s3 cp --recursive . s3://${{ secrets.AWS_S3_BUCKET }}/MQTTX/$tag/
 
-  # Waiting must not hold the lock needed by the CLI upload job.
-  wait-for-cli:
+  publish:
+    name: Check assets and publish to the CDN
     if: github.event_name == 'release'
     needs: [build-linux, build-win]
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: read
-    outputs:
-      asset_ids: ${{ steps.wait.outputs.asset_ids }}
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      TAG: ${{ github.event.release.tag_name }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Wait for CLI release assets
-        id: wait
-        run: |
-          expected=(mqttx-cli-{linux,macos,alpine}-{x64,arm64} mqttx-cli-win-{x64,arm64}.exe
-                    mqttx-cli-macos-{x64,arm64}.tar.gz mqttx-cli.tar.gz)
-          for attempt in {1..120}; do
-            if gh api "repos/$GH_REPO/releases/tags/$TAG" > release.json; then
-              node scripts/cli-release-assets.js release.json > verified-cli
-              awk '{print $2}' verified-cli > cli-assets
-              missing=()
-              for asset in "${expected[@]}"; do
-                grep -Fxq "$asset" cli-assets || missing+=("$asset")
-              done
-              if (( ${#missing[@]} == 0 )); then
-                ids=$(jq -c '[.assets[] | select(.name | startswith("mqttx-cli")) | .id] | sort' release.json)
-                echo "asset_ids=$ids" >> "$GITHUB_OUTPUT"
-                exit 0
-              fi
-              if jq -e 'any(.assets[]; .name == "SHA256SUMS" and .state == "uploaded")' release.json; then
-                echo "::error::SHA256SUMS already exists but ${missing[*]} are missing or stale. Check the release before retrying."
-                exit 1
-              fi
-              echo "Waiting for ${missing[*]} (attempt $attempt of 120)"
-            fi
-            sleep 30
-          done
-          echo "::error::CLI release assets are missing. Re-run the CLI upload, then re-run failed jobs in this workflow."
-          exit 1
-
-  publish-checksums:
-    name: Publish SHA256SUMS
-    needs: wait-for-cli
-    runs-on: ubuntu-22.04
-    concurrency: mqttx-cli-release-${{ github.event.release.tag_name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
     permissions:
       contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      TAG: ${{ github.event.release.tag_name }}
+      attestations: read
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Generate SHA256SUMS from release asset digests
-        env:
-          CLI_IDS: ${{ needs.wait-for-cli.outputs.asset_ids }}
-        run: |
-          gh api "repos/$GH_REPO/releases/tags/$TAG" > release.json
-          node scripts/cli-release-assets.js release.json > verified-cli
-          test "$(wc -l < verified-cli)" -eq 11
-          if ! jq -e --argjson ids "$CLI_IDS" '[.assets[] | select(.name | startswith("mqttx-cli")) | .id] | sort == $ids' release.json; then
-            echo "::error::CLI assets changed after the wait. Re-run wait-for-cli and its dependent jobs."
-            exit 1
-          fi
-          jq -r '.assets | map(select(.name != "SHA256SUMS")) | sort_by(.name) | .[] | if .digest then "\(.digest | ltrimstr("sha256:"))  \(.name)" else error("no digest for \(.name)") end' release.json > SHA256SUMS
-          if jq -e 'any(.assets[]; .name == "SHA256SUMS" and .state == "uploaded")' release.json; then
-            gh release download "$TAG" --pattern SHA256SUMS --output previous
-            if ! diff <(grep '  mqttx-cli' previous | sort) <(grep '  mqttx-cli' SHA256SUMS | sort); then
-              echo "::error::Published CLI checksums changed. Restore the original assets or publish a new tag."
-              exit 1
-            fi
-          fi
-          cat SHA256SUMS
-      - name: Configure AWS Credentials
-        if: ${{ !github.event.release.prerelease }}
-        uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ secrets.AWS_DEFAULT_REGION }}
-      - name: Upload CLI binaries to S3
-        if: ${{ !github.event.release.prerelease }}
-        working-directory: ${{ runner.temp }}
+      - run: scripts/publish-release.sh "$GITHUB_REF_NAME"
         env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           AWS_S3_BUCKET: ${{ secrets.AWS_S3_BUCKET }}
+
+  announce:
+    name: Release on emqx.com
+    if: ${{ !github.event.release.prerelease }}
+    needs: publish
+    runs-on: ubuntu-24.04
+    environment: macos-release
+    permissions: {}
+    steps:
+      - name: Call the release API
+        env:
+          TOKEN: ${{ secrets.EMQX_RELEASE_API_TOKEN }}
         run: |
-          gh release download "$TAG" --pattern 'mqttx-cli*' --dir cli-assets
-          grep '  mqttx-cli' "$GITHUB_WORKSPACE/SHA256SUMS" | (cd cli-assets && sha256sum --check)
-          aws s3 cp --recursive cli-assets "s3://$AWS_S3_BUCKET/MQTTX/$TAG/"
-      - name: Upload SHA256SUMS to S3
-        if: ${{ !github.event.release.prerelease }}
-        env:
-          AWS_S3_BUCKET: ${{ secrets.AWS_S3_BUCKET }}
-        run: aws s3 cp SHA256SUMS "s3://$AWS_S3_BUCKET/MQTTX/$TAG/SHA256SUMS"
-      - name: Upload SHA256SUMS to GitHub Release
-        run: gh release upload "$TAG" SHA256SUMS --clobber
+          body=$(jq -n --arg repo "$GITHUB_REPOSITORY" --arg tag "$GITHUB_REF_NAME" '{$repo, $tag}')
+          curl -sS --fail-with-body --retry 3 --max-time 120 -H "token: $TOKEN" --json "$body" \
+            https://www.emqx.com/api/v1/github_releases
 
   build-mac:
     name: Build macOS Package (Test Only)
