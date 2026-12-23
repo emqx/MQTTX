@@ -271,6 +271,14 @@ export default {
     hu: 'A Csatlakozás sikertelen',
     ko: '연결 실패',
   },
+  webSocketRefused: {
+    zh: 'WebSocket 连接失败：{reason}。请检查端口和路径。',
+    en: 'WebSocket connection failed: {reason}. Check the port and path.',
+    tr: 'WebSocket bağlantısı başarısız: {reason}. Portu ve yolu kontrol edin.',
+    ja: 'WebSocket 接続に失敗しました：{reason}。ポートとパスを確認してください。',
+    hu: 'A WebSocket kapcsolat sikertelen: {reason}. Ellenőrizze a portot és az útvonalat.',
+    ko: 'WebSocket 연결 실패: {reason}. 포트와 경로를 확인하세요.',
+  },
   reconnect: {
     zh: '正在重连',
     en: 'Reconnecting',

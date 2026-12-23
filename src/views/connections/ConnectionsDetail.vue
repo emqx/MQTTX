@@ -384,6 +384,7 @@ import time from '@/utils/time'
 import matchMultipleSearch from '@/utils/matchMultipleSearch'
 import { matchTopicMethod } from '@/utils/topicMatch'
 import { createClient, ignoreQoS0Message } from '@/utils/mqttUtils'
+import { onWebSocketRefused } from '@/utils/webSocketErrors'
 import { setPublishMQTT5Properties } from '@/utils/mqtt5Properties'
 import { bindMessagePipeline, tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
 import { decodePayloadByType, encodePayloadByType } from '@/utils/payloadEncoder'
@@ -794,6 +795,7 @@ export default class ConnectionsDetail extends Vue {
           // end(true) would reset the reconnect counter in forceCloseTheConnection.
           if (!curConnectClient.disconnecting) this.onError(error)
         })
+        onWebSocketRefused(curConnectClient, this.onWebSocketRefused)
         curConnectClient.on('reconnect', this.onReConnect)
         curConnectClient.on('disconnect', this.onDisconnect)
         curConnectClient.on('offline', this.onOffline)
@@ -1356,6 +1358,12 @@ export default class ConnectionsDetail extends Vue {
       `Connection for ${this.record.name}@${this.record.host} failed, MQTT.js onError trigger, Error: ${summary}`,
     )
     this.$emit('reload')
+  }
+
+  // The server refused the WebSocket connection. MQTT.js closes it and reconnects if enabled.
+  private onWebSocketRefused(reason: string) {
+    this.notifyMsgWithAgent(this.$t('connections.webSocketRefused', { reason }) as string, { prompt: reason })
+    this.$log.error(`WebSocket connection for ${this.record.name}@${this.record.host} was refused: ${reason}`)
   }
 
   // Reconnect callback
