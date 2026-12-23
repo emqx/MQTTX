@@ -37,40 +37,20 @@ For models with adjustable reasoning, choose a level below the model list or in 
 
 When you switch models, MQTTX selects the closest supported level. The level appears next to the model name unless set to Auto.
 
-## Quick start walkthrough
+## Example: connect MQTT operations to a Dashboard
 
-This walkthrough uses a free, temporary Zero EMQX broker so you can test the full Agent workflow without setting up your own broker.
+This walkthrough uses a free, temporary Zero EMQX broker to demonstrate the full workflow from connecting and subscribing to visualizing live telemetry in a Dashboard.
 
-### 1. Create a test broker, connect, and subscribe
+1. Complete model provider setup and open MQTTX Agent. Type `/` in the chat input and select the Zero EMQX Skill.
+2. Submit the following request:
 
-Type `/` in the chat input, select the Zero EMQX Skill, and send:
+   > Create a temporary Zero EMQX broker, save its connection as Factory Demo, connect, and subscribe to `factory/+/telemetry`. Publish 12 JSON messages with `deviceId` and varying `temperature`, `humidity`, and `pressure` values to `factory/line-01/telemetry`, one at a time. Create a Factory Overview dashboard with the three current readings and a temperature trend chart, then open it.
 
-> Create a temporary Zero EMQX broker, save the connection as Factory Demo, connect to it, and subscribe to `factory/+/telemetry`.
+3. In Ask before actions mode, review and approve the creation, connection, subscription, publishing, and Dashboard actions. Saving the connection and connecting to the broker are separate steps; this request covers both.
+4. Open Factory Demo to verify that the connection is active, the subscription is registered, and all 12 JSON messages arrived individually on `factory/line-01/telemetry`.
+5. Open Factory Overview to compare the current readings with the latest received message, then select a history time range covering those messages to inspect the temperature trend.
 
-The Agent runs separate tool steps to provision the broker, save the connection, connect, and subscribe. In the default Ask before actions mode, each step displays an approval card before running. Once approved, Factory Demo appears connected in the left connection list with the active subscription.
-
-### 2. Publish sample telemetry and build a Dashboard
-
-Type `@`, select Factory Demo, and send:
-
-> Publish 10 JSON messages with `deviceId`, `temperature`, `humidity`, and `pressure` values to `factory/line-01/telemetry` one by one, then create a Dashboard named Factory Overview showing current temperature, humidity, and pressure readings plus a temperature trend chart.
-
-After approving the publish and Dashboard actions:
-
-- Open Factory Demo to inspect the published and received JSON messages.
-- Open Factory Overview to view the live readings and temperature trend chart.
-
-### 3. Follow up in the same conversation
-
-Continue in the same chat without repeating the broker or topic details. For example, inspect received data or generate client code:
-
-> Summarize the latest messages on Factory Demo and flag any readings where `temperature` exceeds 28°C.
-
-> Generate a Node.js MQTT client that subscribes to `factory/+/telemetry` and prints each message as JSON.
-
-The Agent reuses the active conversation context and tool results; generated code projects appear as downloadable ZIP cards.
-
-> **Note:** Zero EMQX brokers are isolated and expire after the lifecycle returned by the service. For manual Dashboard configuration, see the [Dashboard guide](./dashboard.md).
+> **Note:** Zero EMQX brokers are isolated, free, and intended for testing. They expire according to the lifecycle returned by the service, and their passwords remain stored locally in the connection rather than being sent to the model. For manual Dashboard setup and data-source options, see the [Dashboard guide](./dashboard.md).
 
 ## Give the Agent useful context
 

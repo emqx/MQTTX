@@ -37,40 +37,20 @@ MQTTX Agent 是内置于 MQTTX 桌面端的 AI 助手，支持通过自然语言
 
 切换模型时，MQTTX 会选用最接近的可用档位。除自动外，当前档位显示在模型名称旁。
 
-## 快速上手示例
+## 示例：从连接到 Dashboard 监控的完整流程
 
-以下示例使用免费的临时 Zero EMQX Broker，无需自备服务器即可体验从创建连接到数据可视化的完整流程。
+以下示例使用免费的临时 Zero EMQX Broker，完整演示从建立连接、订阅主题、发送遥测数据到创建 Dashboard 监控面板的全流程。
 
-### 1. 创建临时 Broker、连接并订阅主题
+1. 完成模型服务商配置并打开 MQTTX Agent，在输入框中输入 `/` 并选择 Zero EMQX Skill。
+2. 提交以下请求：
 
-在输入框中输入 `/`，选择 Zero EMQX Skill，然后发送：
+   > 创建一个 Zero EMQX 临时 Broker，将连接保存为 Factory Demo 并连接，订阅 `factory/+/telemetry`。向 `factory/line-01/telemetry` 逐条发送 12 条包含 `deviceId`、`temperature`、`humidity`、`pressure` 且数值有变化的 JSON 消息，再创建名为 Factory Overview 的 Dashboard：显示温度、湿度和压力读数，并放一张温度趋势图，最后打开面板。
 
-> 创建一个 Zero EMQX 临时 Broker，将连接保存为 Factory Demo 并连接，订阅 `factory/+/telemetry`。
+3. 在操作前询问模式下，依次核对并批准创建连接、连接 Broker、订阅、发布和创建 Dashboard 等操作。保存连接与连接到 Broker 是两个独立步骤，上述请求已包含两者。
+4. 打开 Factory Demo 连接页，确认连接已建立、订阅存在，且 `factory/line-01/telemetry` 已逐条收到 12 条 JSON 消息。
+5. 打开 Factory Overview 面板，将当前读数与最新收到的消息对照，再选择覆盖这些消息的历史时间范围查看温度趋势。
 
-Agent 会依次发起创建 Broker、保存连接、连接和订阅等工具调用。在默认的操作前询问模式下，每一步执行前都会弹出审批卡片。批准后，左侧连接列表中会出现已连接的 Factory Demo 及其订阅。
-
-### 2. 发送测试消息并生成仪表盘
-
-输入 `@` 选中 Factory Demo，继续发送：
-
-> 向 `factory/line-01/telemetry` 逐条发送 10 条包含 `deviceId`、`temperature`、`humidity` 和 `pressure` 数值的 JSON 消息，再创建名为 Factory Overview 的 Dashboard，展示当前温度、湿度、压力读数以及温度趋势图。
-
-批准发布与创建 Dashboard 操作后：
-
-- 打开 Factory Demo 连接页，可查看实际发出的消息和收到的 JSON 记录。
-- 打开 Factory Overview 面板，可查看实时读数与温度趋势图。
-
-### 3. 在同一对话中继续排查或生成代码
-
-在同一会话中可直接基于上下文继续提问，无需重复说明 Broker 或主题。例如分析消息或生成客户端代码：
-
-> 汇总 Factory Demo 最近收到的消息，标出 `temperature` 超过 28°C 的记录。
-
-> 生成一个 Node.js MQTT 客户端，订阅 `factory/+/telemetry`，将收到的消息解析为 JSON 后输出。
-
-Agent 会复用当前对话上下文与工具结果；生成的代码项目会以可下载的 ZIP 卡片形式呈现。
-
-> **注意：** Zero EMQX 临时 Broker 相互隔离，并按服务返回的生命周期自动过期。如需手动配置 Dashboard，请参阅 [Dashboard 指南](./dashboard.md)。
+> **注意：** Zero EMQX 临时 Broker 免费且隔离，适用于测试，会按服务返回的生命周期自动到期；其密码仅保存在本地连接配置中，不会发送给模型。如需手动配置 Dashboard 与数据源选项，请参阅 [Dashboard 指南](./dashboard.md)。
 
 ## 给 Agent 提供所需信息
 
