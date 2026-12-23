@@ -2407,28 +2407,20 @@ export default class ConnectionsDetail extends Vue {
     options: { prompt?: string; callback?: () => void; type?: 'error' | 'warning' } = {},
   ) {
     const { prompt = msgTitle, callback, type = 'error' } = options
-    const askAgentButton = `
-      <button id="notify-agent-button">Ask Agent</button>
-    `
-    const message = this.enableAgent ? askAgentButton : ''
+    const connection = this.record
+    const click = () => {
+      this.askAgent(`${this.$tc('agent.promptError')}\n\`\`\`${prompt}\`\`\``, connection)
+      notify.close()
+      callback?.()
+    }
     const notify = this.$notify({
       title: msgTitle,
-      dangerouslyUseHTMLString: true,
-      message,
+      message: this.enableAgent
+        ? this.$createElement('button', { class: 'notify-agent-button', on: { click } }, 'Ask Agent')
+        : '',
       type,
       duration: 4000,
       offset: 30,
-    })
-
-    this.$nextTick(() => {
-      const button = document.getElementById('notify-agent-button')
-      if (button) {
-        button.addEventListener('click', () => {
-          this.askAgent(`${this.$tc('agent.promptError')}\n\`\`\`${prompt}\`\`\``)
-          notify.close()
-          callback?.()
-        })
-      }
     })
   }
 
@@ -2437,13 +2429,13 @@ export default class ConnectionsDetail extends Vue {
    * mentioned, so the Agent reads it with get_connection.
    * @param askMsg The question to ask Agent.
    */
-  private askAgent(askMsg: string) {
+  private askAgent(askMsg: string, connection = this.record) {
     const agentRef = this.toggleAgent()
     if (!agentRef) return
     agentRef.sendMessage({
       content: askMsg,
       attachments: [],
-      connections: this.record.id ? [{ id: this.record.id, name: this.record.name }] : [],
+      connections: connection.id ? [{ id: connection.id, name: connection.name }] : [],
     })
   }
 
