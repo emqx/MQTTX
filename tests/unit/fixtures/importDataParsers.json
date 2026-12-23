@@ -113,6 +113,54 @@
     }
   },
   {
+    "name": "XML exported by v1.12.1 to v1.14.0",
+    "format": "XML",
+    "extension": "xml",
+    "content": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<root>\n<oneConnection>\n<id>legacy</id>\n<clientId>0001</clientId>\n<name>001.00</name>\n<host>localhost</host>\n<port>1883</port>\n<username/>\n<certType/>\n<ssl>false</ssl>\n<mqttVersion>5.0</mqttVersion>\n<parentId/>\n<ca/>\n<messages>\n  <topic>test/topic</topic>\n  <payload/>\n  <qos>1</qos>\n  <retain>false</retain>\n  <meta/>\n  <properties/>\n</messages>\n<will>\n  <lastWillTopic/>\n  <lastWillPayload/>\n  <properties>\n    <contentType/>\n  </properties>\n</will>\n<properties>\n  <sessionExpiryInterval/>\n</properties>\n</oneConnection>\n</root>",
+    "expected": {
+      "fileContent": [
+        {
+          "id": "legacy",
+          "clientId": "0001",
+          "name": "001.00",
+          "host": "localhost",
+          "port": 1883,
+          "username": "",
+          "certType": "",
+          "ssl": false,
+          "mqttVersion": "5.0",
+          "parentId": null,
+          "ca": "",
+          "messages": [
+            {
+              "topic": "test/topic",
+              "payload": "",
+              "qos": 1,
+              "retain": false,
+              "meta": null,
+              "properties": {}
+            }
+          ],
+          "will": {
+            "lastWillTopic": "",
+            "lastWillPayload": "",
+            "properties": {
+              "contentType": null
+            }
+          },
+          "properties": {
+            "sessionExpiryInterval": null
+          },
+          "subscriptions": []
+        }
+      ],
+      "fileName": "backup.xml",
+      "selected": true,
+      "errors": [],
+      "dateCells": [false]
+    }
+  },
+  {
     "name": "CSV",
     "format": "CSV",
     "extension": "csv",

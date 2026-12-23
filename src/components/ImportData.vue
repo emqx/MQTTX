@@ -86,10 +86,9 @@ import MyDialog from './MyDialog.vue'
 import useServices from '@/database/useServices'
 import {
   emptyArray,
-  specialDataTypes,
   stringProps,
-  recoverSpecialDataTypes,
   recoverSpecialDataTypesFromString,
+  recoverXMLElement,
 } from '@/utils/importExportTypes'
 import { ElLoadingComponent } from 'element-ui/types/loading'
 import { ConnectionBackupRecord, readConnectionBackup } from '@/utils/connectionBackup'
@@ -300,61 +299,7 @@ export default class ImportData extends Vue {
 
   private async getXMLData(data: string): Promise<ConnectionModel[]> {
     const { default: XMLConvert } = await import('xml-js')
-    const removeJsonTextAttribute = (value: string, parentElement: XMLParentElement) => {
-      try {
-        const nativeType = (key: string, value: string) => {
-          const lowerValue = value.toLowerCase()
-          if (lowerValue === 'true') {
-            return true
-          } else if (lowerValue === 'false') {
-            return false
-          } else if (specialDataTypes.includes(value)) {
-            return recoverSpecialDataTypes(value)
-          } else if (/(\d+\.(\d+)?0)/.test(value)) {
-            // format string number
-            return value
-          } else if (!stringProps.includes(key) && value !== '') {
-            // format number
-            const numValue = Number(value)
-            return !isNaN(numValue) ? numValue : value
-          }
-          return value
-        }
-        const keyNameIndex = Object.keys(parentElement._parent).length - 1
-        const keyName = Object.keys(parentElement._parent)[keyNameIndex]
-        parentElement._parent[keyName] = nativeType(keyName, value)
-      } catch (err) {
-        const error = err as unknown as Error
-        this.$message.error(error.toString())
-      }
-    }
-    const convertRightStringAndArray = (data: string) => {
-      let fileContent: ConnectionModel[] = []
-      try {
-        const jsonData = JSON.parse(data)
-        const isOneConnection = !jsonData.root.oneConnection || !Array.isArray(jsonData.root.oneConnection)
-        if (isOneConnection) {
-          // { root: {} or root: { oneConnection : {} } }
-          const isSimpleObj = jsonData.root.oneConnection === undefined
-          const oneConnection: ConnectionModel = isSimpleObj ? jsonData.root : jsonData.root.oneConnection
-          fileContent = oneConnection ? [oneConnection] : []
-        } else {
-          // { root: { oneConnection : [] } }
-          const { oneConnection: connections }: { oneConnection: ConnectionModel[] } = jsonData.root
-          fileContent = connections
-        }
-        fileContent.forEach((connection) => {
-          const { messages, subscriptions } = connection
-          if (!Array.isArray(messages)) connection.messages = [messages]
-          if (!Array.isArray(subscriptions)) connection.subscriptions = [subscriptions]
-        })
-      } catch (err) {
-        const error = err as unknown as Error
-        this.$message.error(error.toString())
-      }
-      return fileContent
-    }
-    const XMLOptions = {
+    const { root } = XMLConvert.xml2js(data, {
       compact: true,
       ignoreComment: true,
       ignoreDeclaration: true,
@@ -362,10 +307,16 @@ export default class ImportData extends Vue {
       ignoreAttributes: true,
       ignoreCdata: true,
       ignoreDoctype: true,
-      textFn: removeJsonTextAttribute,
-    }
-    const formatedData = XMLConvert.xml2json(data, XMLOptions)
-    return convertRightStringAndArray(formatedData)
+    }) as XMLParentElement
+    // { root: { oneConnection: {} or [] } }, or { root: {} } for a single connection
+    const connections = recoverXMLElement('root', root.oneConnection ?? root)
+    const toArray = (value: any): any[] => (value == null ? [] : [value].flat())
+    return toArray(connections).map((connection) => ({
+      ...connection,
+      // An empty list is missing from older exports, and a list with one item is not an array.
+      messages: toArray(connection.messages),
+      subscriptions: toArray(connection.subscriptions),
+    }))
   }
 
   private async getCSVData(data: string): Promise<ConnectionModel[]> {
