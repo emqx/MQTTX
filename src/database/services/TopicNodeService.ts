@@ -1,7 +1,7 @@
 import { Service } from 'typedi'
 import { InjectRepository } from 'typeorm-typedi-extensions'
 import TopicNodeEntity from '@/database/models/TopicNodeEntity'
-import { EntityManager, Repository, TreeRepository } from 'typeorm'
+import { EntityManager, TreeRepository } from 'typeorm'
 import ConnectionEntity from '../models/ConnectionEntity'
 import ConnectionService from './ConnectionService'
 import { flattenTopicTree } from '@/utils/topicTree'
@@ -13,9 +13,6 @@ export default class TopicNodeService {
     // @ts-ignore - InjectRepository decorator typing from typeorm-typedi-extensions
     @InjectRepository(TopicNodeEntity)
     private topicNodeRepository: TreeRepository<TopicNodeEntity>,
-    // @ts-ignore - InjectRepository decorator typing from typeorm-typedi-extensions
-    @InjectRepository(ConnectionEntity)
-    private connectionRepository: Repository<ConnectionEntity>,
   ) {}
 
   /**
@@ -74,7 +71,6 @@ export default class TopicNodeService {
    * Creates a TopicNodeEntity from a TopicTreeNode model.
    *
    * @param node - The TopicTreeNode model to convert
-   * @param connection - Optional ConnectionEntity to associate with the node
    * @returns A new TopicNodeEntity
    */
   private createTopicNodeEntity(node: TopicTreeNode): TopicNodeEntity {

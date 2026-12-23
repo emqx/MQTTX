@@ -385,7 +385,12 @@ import matchMultipleSearch from '@/utils/matchMultipleSearch'
 import { matchTopicMethod } from '@/utils/topicMatch'
 import { createClient, ignoreQoS0Message } from '@/utils/mqttUtils'
 import { setPublishMQTT5Properties } from '@/utils/mqtt5Properties'
-import { bindMessagePipeline, tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
+import {
+  bindMessagePipeline,
+  flushReceivedMessages,
+  receiveWrites,
+  tearDownMessagePipeline,
+} from '@/utils/connectionMessagePipeline'
 import { decodePayloadByType, encodePayloadByType } from '@/utils/payloadEncoder'
 import { createMessageScroll } from '@/utils/messageScroll'
 import { decodeBatch, encodeBatchPayload, validateBatchSelection } from '@/utils/batchPublishing'
@@ -443,9 +448,6 @@ import {
   MESSAGES_BUFFER_TIME,
   mqttVersionDict,
 } from '@/utils/constant'
-
-// A client can outlive the connection page and still have a receive batch being saved.
-const receiveWrites = new WeakMap<Partial<MqttClient>, { flush: Subject<void>; pending: Set<Promise<void>> }>()
 
 /** Keep handshake diagnostics without logging credentials, authentication data or the will payload. */
 const packetForLog = (packet: Packet) =>
@@ -764,8 +766,13 @@ export default class ConnectionsDetail extends Vue {
       return false
     }
     this.connectLoading = true
-    // new client
     try {
+      // A manual connection supersedes the old client's scheduled automatic retry.
+      if (this.client.reconnecting && !this.client.disconnecting) {
+        tearDownMessagePipeline(this.client)
+        this.client.end?.(true)
+        this.reTryConnectTimes = 0
+      }
       const { id, name, host, protocol, port, path, clientId, mqttVersion } = this.record
       const { curConnectClient } = await createClient(this.record)
       this.client = curConnectClient
@@ -1096,10 +1103,9 @@ export default class ConnectionsDetail extends Vue {
 
       if (mode === 'before') {
         // Read only after both buffered and in-flight rows are available to the history cursor.
-        const writes = receiveWrites.get(this.client)
-        writes?.flush.next()
-        if (writes?.pending.size) {
-          await Promise.all(writes.pending)
+        const pending = flushReceivedMessages(this.client)
+        if (pending.length) {
+          await Promise.all(pending)
           if (isStale()) return
         }
       }

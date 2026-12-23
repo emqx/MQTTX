@@ -1,7 +1,17 @@
 import type { MqttClient } from 'mqtt'
+import type { Subject } from 'rxjs'
 
 /** The live MQTT client is only used as an identity key for its pipeline */
 type PipelineClient = Partial<MqttClient>
+
+// The receive batch can outlive either the connection page or the topic tree.
+export const receiveWrites = new WeakMap<PipelineClient, { flush: Subject<void>; pending: Set<Promise<void>> }>()
+
+export function flushReceivedMessages(client: PipelineClient): Promise<void>[] {
+  const writes = receiveWrites.get(client)
+  writes?.flush.next()
+  return writes ? [...writes.pending] : []
+}
 
 /**
  * Keeps one message pipeline per MQTT client.

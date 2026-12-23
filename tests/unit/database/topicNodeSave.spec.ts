@@ -45,7 +45,7 @@ describe('TopicNodeService batch save (SQLite)', () => {
     messageRepository = database.getRepository(MessageEntity)
     const connectionRepository = database.getRepository(ConnectionEntity)
     messageService = new MessageService(messageRepository, connectionRepository)
-    service = new TopicNodeService(topicNodeRepository, connectionRepository)
+    service = new TopicNodeService(topicNodeRepository)
 
     await connectionRepository.save({
       id: CONNECTION_ID,
