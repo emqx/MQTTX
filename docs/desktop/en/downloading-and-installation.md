@@ -26,7 +26,7 @@ Alternatively, you can download MQTTX from Apple's Mac App Store.
 
 When it comes to installing MQTTX, we recommend downloading the `dmg` format installation package. Alternatively, you can download the `mac.zip` compressed file which can be decompressed and used quickly.
 
-**System requirement for MQTTX 1.13.2**: macOS 12 or later. Choose the Intel or Apple Silicon package for your Mac.
+**System requirement**: macOS 12 or later. Choose the Intel or Apple Silicon package for your Mac.
 
 For macOS users who prefer using the command line, MQTTX can also be installed via [brew cask](https://formulae.brew.sh/cask/mqttx):
 
