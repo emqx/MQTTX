@@ -44,11 +44,9 @@ verify_app() {
     fail "$app is not version $version"
   [[ $(lipo -archs "$executable") == "${arch/x64/x86_64}" ]] || fail "$app is not built for $arch"
 
-  if [[ $SIGN_IDENTITY == - ]]; then
-    # Unsigned arm64 apps cannot start. Sign this copy only, to test the package contents.
-    codesign --force --deep --sign - "$app"
-  else
-    codesign --verify --deep --strict -R="$requirement" "$app"
+  codesign --verify --deep --strict "$app"
+  if [[ $SIGN_IDENTITY != - ]]; then
+    codesign --verify -R="$requirement" "$app"
     xcrun stapler validate "$app"
     verify_gatekeeper --type execute "$app"
   fi
@@ -85,22 +83,20 @@ verify_app() {
   fail "$app did not start"
 }
 
-team=$(sed -nE 's/.*\(([A-Z0-9]+)\)$/\1/p' <<< "$SIGN_IDENTITY")
-requirement="anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = \"$team\""
+requirement="anchor apple generic and certificate leaf[subject.CN] = \"$SIGN_IDENTITY\""
 
 dmg=MQTTX-$version$suffix.dmg
 zip=MQTTX-$version$suffix-mac.zip
 verify_metadata "$dmg"
 verify_metadata "$zip"
 
-hdiutil verify "$directory/$dmg" > /dev/null
 if [[ $SIGN_IDENTITY != - ]]; then
   codesign --verify --strict -R="$requirement" "$directory/$dmg"
   xcrun stapler validate "$directory/$dmg"
   verify_gatekeeper --type open --context context:primary-signature "$directory/$dmg"
 fi
 mkdir "$work/mount" "$work/dmg" "$work/zip"
-hdiutil attach -readonly -nobrowse -mountpoint "$work/mount" "$directory/$dmg" > /dev/null
+hdiutil attach -verify -readonly -nobrowse -mountpoint "$work/mount" "$directory/$dmg" > /dev/null
 mount=$work/mount
 ditto "$mount/MQTTX.app" "$work/dmg/MQTTX.app"
 hdiutil detach -force "$mount" > /dev/null

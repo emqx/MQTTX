@@ -28,11 +28,7 @@ security import "$certificate" -k "$keychain" -P "$MACOS_CERT_PASSWORD" -x -T /u
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
 
 # codesign and electron-builder look identities up through the search list.
-search_list=("$keychain")
-while IFS= read -r line; do
-  search_list+=("$(sed -E 's/^ *"(.*)"$/\1/' <<< "$line")")
-done < <(security list-keychains -d user)
-security list-keychains -d user -s "${search_list[@]}"
+security list-keychains -d user | xargs security list-keychains -d user -s "$keychain"
 
 if ! security find-identity -v -p codesigning "$keychain" | grep -qF "\"$SIGN_IDENTITY\""; then
   echo "::error::The certificate does not contain a valid '$SIGN_IDENTITY' identity."

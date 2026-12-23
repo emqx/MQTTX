@@ -57,10 +57,9 @@ describe('macOS release scripts', function () {
 
   if (process.platform !== 'win32') {
     it('staples accepted disk images but not executables', () => {
-      const staple = ['xcrun stapler staple', 'xcrun stapler validate']
       assert.deepStrictEqual(notarize('MQTTX.dmg', 'Accepted'), {
         status: 0,
-        tools: ['xcrun notarytool submit', ...staple],
+        tools: ['xcrun notarytool submit', 'xcrun stapler staple'],
       })
       fs.removeSync(path.join(directory, 'calls'))
       assert.deepStrictEqual(notarize('mqttx', 'Accepted'), {
@@ -77,7 +76,8 @@ describe('macOS release scripts', function () {
   }
 
   it('leaves builds without a signing keychain alone', async () => {
-    assert.strictEqual(process.env.MACOS_KEYCHAIN, undefined)
-    await require('../../scripts/macos/notarize')({ appOutDir: directory, electronPlatformName: 'darwin' })
+    assert.deepStrictEqual([process.env.MACOS_KEYCHAIN, process.env.SIGN_IDENTITY], [undefined, undefined])
+    const packager = { appInfo: { productFilename: 'MQTTX' } }
+    await require('../../scripts/macos/notarize')({ appOutDir: directory, electronPlatformName: 'darwin', packager })
   })
 })
