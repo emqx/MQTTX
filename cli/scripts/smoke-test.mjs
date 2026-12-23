@@ -23,6 +23,8 @@ assert.deepEqual(await run(binary, ['--help'], options), help)
 
 let port = 1883
 let broker
+// Topics whose subscriber has confirmed a message.
+const acknowledged = new Set()
 // Linux jobs run EMQX. Containers are not available on the other runners.
 if (process.platform !== 'linux') {
   const subscribers = new Map()
@@ -37,14 +39,17 @@ if (process.platform !== 'linux') {
     parser.on('packet', (packet) => {
       if (packet.cmd === 'connect') write({ cmd: 'connack', reasonCode: 0, sessionPresent: false })
       if (packet.cmd === 'subscribe') {
-        subscribers.set(socket, packet.subscriptions[0].topic)
-        write({ cmd: 'suback', messageId: packet.messageId, granted: [packet.subscriptions[0].qos] })
+        const [{ topic, qos }] = packet.subscriptions
+        assert.equal(qos, 1)
+        subscribers.set(socket, topic)
+        write({ cmd: 'suback', messageId: packet.messageId, granted: [qos] })
       }
       if (packet.cmd === 'publish') {
         assert.equal(packet.qos, 1)
         for (const [target, topic] of subscribers) if (topic === packet.topic) write(packet, target)
         write({ cmd: 'puback', messageId: packet.messageId })
       }
+      if (packet.cmd === 'puback') acknowledged.add(subscribers.get(socket))
       if (packet.cmd === 'disconnect') socket.end()
     })
   })
@@ -88,7 +93,8 @@ const cases = {
 }
 
 async function check([name, [subscribe, [command, ...publish], expected]]) {
-  const connection = ['-h', '127.0.0.1', '-p', String(port), '-q', '1', '-t', `${basename(cwd)}/${name}`]
+  const topic = `${basename(cwd)}/${name}`
+  const connection = ['-h', '127.0.0.1', '-p', String(port), '-q', '1', '-t', topic]
   const sub = spawn(binary, ['sub', ...connection, ...subscribe], options)
   let log = ''
   for (const stream of [sub.stdout, sub.stderr]) stream.on('data', (chunk) => (log += chunk))
@@ -107,6 +113,7 @@ async function check([name, [subscribe, [command, ...publish], expected]]) {
     await delay(500)
     assert.equal(log.split(expected).length - 1, 1, `${name}: expected one message:\n${log}`)
     assert.match(log, /qos: 1\b/)
+    if (broker) assert(acknowledged.has(topic), `${name}: the subscriber did not confirm the message`)
   } finally {
     sub.kill()
   }

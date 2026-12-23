@@ -12,7 +12,7 @@ const run = promisify(execFile)
 async function notarize(file) {
   const name = path.basename(file)
   const credentials = ['--keychain-profile', 'mqttx', '--keychain', process.env.MACOS_KEYCHAIN]
-  // A rejected call still carries the output, which is checked below.
+  // A failed call still carries the output, which explains the failure.
   const notarytool = (...args) => run('xcrun', ['notarytool', ...args, ...credentials]).catch((error) => error)
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mqttx-notarize-'))
   try {
@@ -24,12 +24,12 @@ async function notarize(file) {
     }
     console.log(`Notarizing ${name}`)
     const args = ['submit', upload, '--wait', '--timeout', '45m', '--output-format', 'json']
-    const { stdout, stderr } = await notarytool(...args)
-    console.log(name, stdout, stderr)
-    const { id, status } = JSON.parse(stdout)
-    if (status !== 'Accepted') {
+    const result = await notarytool(...args)
+    console.log(name, result.stdout, result.stderr)
+    const { id, status } = JSON.parse(result.stdout || '{}')
+    if (result instanceof Error || status !== 'Accepted') {
       if (id) console.log((await notarytool('log', id)).stdout)
-      throw new Error(`Apple did not accept ${name}: ${status}`)
+      throw new Error(`Could not notarize ${name}: ${result.message || status}`)
     }
   } finally {
     fs.rmSync(directory, { recursive: true, force: true })

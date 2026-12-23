@@ -45,9 +45,9 @@ describe('macOS release scripts', function () {
   })
 
   // Replaces the Apple tools with a stub that records its arguments.
-  const notarize = (name, status) => {
+  const notarize = (name, status, exitCode = 0) => {
     const calls = path.join(directory, 'calls')
-    const stub = `#!/bin/sh\necho "$(basename "$0") $1 $2" >> "${calls}"\n[ "$2" != submit ] || echo '{"id":"1","status":"${status}"}'\n`
+    const stub = `#!/bin/sh\necho "$(basename "$0") $1 $2" >> "${calls}"\n[ "$2" != submit ] || { echo '{"id":"1","status":"${status}"}'; exit ${exitCode}; }\n`
     for (const tool of ['xcrun', 'ditto']) fs.writeFileSync(path.join(directory, tool), stub, { mode: 0o755 })
     const env = { ...process.env, PATH: `${directory}${path.delimiter}${process.env.PATH}`, MACOS_KEYCHAIN: 'test' }
     const result = spawnSync('node', [path.join(scripts, 'notarize.js'), path.join(directory, name)], { env })
@@ -68,11 +68,16 @@ describe('macOS release scripts', function () {
       })
     })
 
-    it('fails and prints the log when Apple does not accept a file', () => {
-      const { status, tools } = notarize('MQTTX.dmg', 'Invalid')
-      assert.notStrictEqual(status, 0)
-      assert.deepStrictEqual(tools, ['xcrun notarytool submit', 'xcrun notarytool log'])
-    })
+    for (const [name, ...result] of [
+      ['Apple does not accept a file', 'Invalid'],
+      ['notarytool fails', 'Accepted', 1],
+    ]) {
+      it(`stops and prints the log when ${name}`, () => {
+        const { status, tools } = notarize('MQTTX.dmg', ...result)
+        assert.notStrictEqual(status, 0)
+        assert.deepStrictEqual(tools, ['xcrun notarytool submit', 'xcrun notarytool log'])
+      })
+    }
   }
 
   it('leaves builds without a signing keychain alone', async () => {

@@ -3,8 +3,9 @@ name: macOS release packages
 # Builds, signs, notarizes and verifies the macOS Desktop and CLI packages, and keeps them as
 # workflow artifacts. It does not write to GitHub Releases, S3 or npm.
 #
-# Run it by hand from a release tag. The macos-release environment holds the credentials and
-# should require a reviewer and only allow main and v* tags.
+# Run it by hand from a release tag. A run from main is a rehearsal, and its artifacts end in
+# -test. The macos-release environment holds the credentials and should require a reviewer and
+# only allow main and v* tags.
 #
 # Pull requests use the same steps with an ad-hoc signature and no credentials. A manual run
 # never falls back to that.
@@ -26,6 +27,7 @@ concurrency:
 
 env:
   SIGN_IDENTITY: "${{ github.event_name == 'pull_request' && '-' || 'Developer ID Application: EMQ Sweden AB (26N6HYJLZA)' }}"
+  ARTIFACT_SUFFIX: ${{ github.ref_type != 'tag' && '-test' || '' }}
 
 jobs:
   build-cli:
@@ -44,12 +46,27 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Check that the tag matches both package versions
-        if: github.ref_type == 'tag'
+      # Signing waits for this job, so nothing is signed when these checks fail.
+      - name: Check the version and the release tag
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          for file in package.json ../package.json; do
-            test "v$(jq -r .version "$file")" = "$GITHUB_REF_NAME"
-          done
+          cli=$(jq -r .version package.json)
+          desktop=$(jq -r .version ../package.json)
+          if [[ $cli != "$desktop" ]]; then
+            echo "::error::The CLI is version $cli, but Desktop is version $desktop."
+            exit 1
+          fi
+          [[ $GITHUB_REF_TYPE == tag ]] || exit 0
+          if [[ $GITHUB_REF_NAME != "v$cli" ]]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but the packages are version $cli."
+            exit 1
+          fi
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+          if [[ $status != behind && $status != identical ]]; then
+            echo "::error::The tagged commit is not on main."
+            exit 1
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version-file: cli/.nvmrc
@@ -117,7 +134,7 @@ jobs:
           cp release/mqttx-cli-macos-x64.tar.gz release/mqttx-cli.tar.gz
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-cli
+          name: macos-cli${{ env.ARTIFACT_SUFFIX }}
           path: release/mqttx-cli*
           if-no-files-found: error
           compression-level: 0
@@ -159,7 +176,7 @@ jobs:
         run: node scripts/macos/refresh-update-metadata.js dist_electron
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-desktop
+          name: macos-desktop${{ env.ARTIFACT_SUFFIX }}
           path: |
             dist_electron/MQTTX-*.dmg
             dist_electron/MQTTX-*.zip
@@ -195,7 +212,7 @@ jobs:
           node-version-file: cli/.nvmrc
       - uses: actions/download-artifact@v4
         with:
-          name: macos-cli
+          name: macos-cli${{ env.ARTIFACT_SUFFIX }}
           path: cli/release
       - name: Check the signature
         env:
@@ -243,6 +260,6 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: macos-desktop
+          name: macos-desktop${{ env.ARTIFACT_SUFFIX }}
           path: dist_electron
       - run: scripts/macos/verify-desktop.sh dist_electron ${{ matrix.arch }}

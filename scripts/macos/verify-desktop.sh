@@ -8,13 +8,17 @@ arch=$2
 version=$(node -p "require('./package.json').version")
 suffix=$([[ $arch == arm64 ]] && echo -arm64 || true)
 work=$(mktemp -d)
-app_pid=
 mount=
 
 cleanup() {
-  [[ -z $app_pid ]] || kill "$app_pid" 2> /dev/null || true
+  # The helper processes outlive the app for a moment, and still write to its profile.
+  pkill -9 -f "$work/" || true
   [[ -z $mount ]] || hdiutil detach -quiet -force "$mount" || true
-  rm -rf "$work"
+  for _ in {1..10}; do
+    rm -rf "$work" 2> /dev/null && return
+    sleep 1
+  done
+  echo "::warning::Could not remove $work"
 }
 trap cleanup EXIT
 
@@ -23,13 +27,38 @@ fail() {
   exit 1
 }
 
+sha512() {
+  openssl dgst -sha512 -binary "$directory/$1" | openssl base64 -A
+}
+
+# Write the only valid latest-mac.yml for these packages, and compare the whole file with it.
 verify_metadata() {
-  local name=$1 sha512
-  [[ -s $directory/$name.blockmap ]] || fail "$name.blockmap is missing"
-  sha512=$(openssl dgst -sha512 -binary "$directory/$name" | openssl base64 -A)
-  grep -A2 -F "url: $name" "$directory/latest-mac.yml" > "$work/entry"
-  grep -qF "sha512: $sha512" "$work/entry" || fail "$name does not match the SHA-512 in latest-mac.yml"
-  grep -qxF "    size: $(stat -f %z "$directory/$name")" "$work/entry" || fail "$name does not match the size in latest-mac.yml"
+  local name intel=MQTTX-$version-mac.zip
+  {
+    printf 'version: %s\nfiles:\n' "$version"
+    for name in "$intel" "MQTTX-$version-arm64-mac.zip" "MQTTX-$version.dmg" "MQTTX-$version-arm64.dmg"; do
+      printf '  - url: %s\n    sha512: %s\n    size: %s\n' "$name" "$(sha512 "$name")" "$(stat -f %z "$directory/$name")"
+    done
+    # Older clients only read these two fields.
+    printf 'path: %s\nsha512: %s\n' "$intel" "$(sha512 "$intel")"
+    grep -xE "releaseDate: '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z'" "$directory/latest-mac.yml" || echo 'a valid releaseDate'
+  } > "$work/latest-mac.yml"
+  diff "$work/latest-mac.yml" "$directory/latest-mac.yml" || fail 'latest-mac.yml does not describe these packages'
+}
+
+# A blockmap lists the size and BLAKE2b checksum of every chunk of its package.
+verify_blockmap() {
+  python3 - "$directory/$1" << 'EOF' || fail "$1.blockmap does not match its package"
+import base64, gzip, hashlib, json, sys
+
+[entry] = json.loads(gzip.open(sys.argv[1] + '.blockmap').read())['files']
+assert len(entry['sizes']) == len(entry['checksums'])
+with open(sys.argv[1], 'rb') as package:
+    for size, checksum in zip(entry['sizes'], entry['checksums']):
+        chunk = package.read(size)
+        assert base64.b64encode(hashlib.blake2b(chunk, digest_size=18).digest()).decode() == checksum
+    assert not package.read(1)
+EOF
 }
 
 verify_gatekeeper() {
@@ -39,12 +68,22 @@ verify_gatekeeper() {
 }
 
 verify_app() {
-  local app=$1 profile=$2 executable=$1/Contents/MacOS/MQTTX
+  local app=$1 profile=$2 executable=$1/Contents/MacOS/MQTTX app_pid file checked=0
   [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist") == "$version" ]] ||
     fail "$app is not version $version"
-  [[ $(lipo -archs "$executable") == "${arch/x64/x86_64}" ]] || fail "$app is not built for $arch"
 
   codesign --verify --deep --strict "$app"
+  # The helpers, frameworks and libraries each have their own signature. The native modules are
+  # inside app.asar, which the app's signature seals, and are loaded below.
+  while IFS= read -r -d '' file; do
+    [[ $(file -b "$file") == Mach-O* ]] || continue
+    [[ $(lipo -archs "$file") == "${arch/x64/x86_64}" ]] || fail "$file is not built for $arch"
+    [[ $SIGN_IDENTITY == - ]] || codesign --verify --strict -R="$requirement" "$file" || fail "$file has the wrong signature"
+    checked=$((checked + 1))
+  done < <(find "$app" -type f -print0)
+  ((checked > 1)) || fail "Found no helpers or frameworks in $app"
+  echo "Checked $checked binaries"
+
   if [[ $SIGN_IDENTITY != - ]]; then
     codesign --verify -R="$requirement" "$app"
     xcrun stapler validate "$app"
@@ -73,7 +112,6 @@ verify_app() {
       sleep 5
       kill -9 "$app_pid" || break
       wait "$app_pid" 2> /dev/null || true
-      app_pid=
       echo "Started $app"
       return
     fi
@@ -87,8 +125,9 @@ requirement="anchor apple generic and certificate leaf[subject.CN] = \"$SIGN_IDE
 
 dmg=MQTTX-$version$suffix.dmg
 zip=MQTTX-$version$suffix-mac.zip
-verify_metadata "$dmg"
-verify_metadata "$zip"
+verify_metadata
+verify_blockmap "$dmg"
+verify_blockmap "$zip"
 
 if [[ $SIGN_IDENTITY != - ]]; then
   codesign --verify --strict -R="$requirement" "$directory/$dmg"
