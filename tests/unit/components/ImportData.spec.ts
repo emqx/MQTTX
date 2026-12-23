@@ -50,6 +50,18 @@ describe('Desktop import form file loading', () => {
     })
   }
 
+  it('rejects a truncated XML backup even after a complete connection', async () => {
+    const first =
+      '<root><oneConnection><name>A</name><clientId>a</clientId><host>localhost</host><port>1883</port></oneConnection>'
+    await load(first + '</root>', 'XML')
+    expect(form.record.fileContent).to.have.lengthOf(1)
+
+    await load(first, 'XML')
+    expect(form.record.fileContent).to.deep.equal([])
+    expect(form.record.filePath).to.equal('')
+    expect(errors).to.have.lengthOf(1)
+  })
+
   it('reports an unreadable Excel file and clears the previous selection', async () => {
     await load(JSON.stringify([group, { ...legacy, parentId: 'group' }]))
     expect(form.record.fileContent).to.have.lengthOf(2)
