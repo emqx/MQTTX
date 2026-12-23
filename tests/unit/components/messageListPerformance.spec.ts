@@ -7,6 +7,7 @@ import MessageList from '@/components/MessageList.vue'
 import ConnectionsDetail from '@/views/connections/ConnectionsDetail.vue'
 import { Container } from 'typedi'
 import { MAX_MESSAGES_COUNT } from '@/utils/constant'
+import { compareMessageOrder } from '@/utils/historyRecordUtils'
 import { tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
 
 const message = (id: string, topic = 'demo/a'): MessageModel => ({
@@ -227,10 +228,16 @@ describe('message batches and pagination', () => {
       stored = []
       commit = Promise.withResolvers<void>()
       ;(Container as any).get = () => ({
-        get: async () => ({ list: stored.slice(), total: stored.length }),
+        get: async (_: string, { limit, msgType }: { limit: number; msgType: MessageType }) => ({
+          list: stored.filter((msg) => msgType === 'all' || msg.out === (msgType === 'publish')).slice(-limit),
+          total: stored.length,
+          publishedTotal: stored.filter((msg) => msg.out).length,
+          receivedTotal: stored.filter((msg) => !msg.out).length,
+        }),
         pushMsgsToConnection: async (batch: MessageModel[]) => {
           await commit.promise
           stored.push(...batch)
+          stored.sort(compareMessageOrder)
         },
         // All rows outside the window fit in one page in either direction.
         loadMore: async (_: string, _at: string, mode: 'before' | 'after', { cursorId }: { cursorId: string }) => ({
@@ -267,6 +274,45 @@ describe('message batches and pagination', () => {
       await context.getMessages()
       return context
     }
+
+    it('keeps a late publish outside a reloaded page until history reaches it', async () => {
+      const context = await openConnection()
+      context.onMessageArrived(client, 'a')
+      context.record = { id: 'a' }
+      context.updateMeta = () => {}
+      context.logSuccessfulPublish = () => {}
+      const sent = { ...incoming[0], out: true }
+      stored.push(...incoming.slice(1, 27))
+      await context.getMessages()
+      const page = stored.slice(-20)
+      const published = context.handleSuccessfulPublish(sent, sent.payload)
+      expect(context.recordMsgs.list).to.deep.equal(page)
+      expect(context.recordMsgs.total).to.equal(27)
+      expect(context.recordMsgs.publishedTotal).to.equal(1)
+
+      // Scrolling may start before the acknowledged publish has committed.
+      const scroll = context.loadMoreMessages('before')
+      commit.resolve()
+      await Promise.all([published, scroll])
+      expect(context.recordMsgs.list.map((msg: MessageModel) => msg.id)).to.deep.equal(
+        incoming.slice(0, 27).map((msg) => msg.id),
+      )
+      expect(context.moreMsgBefore).to.equal(false)
+    })
+
+    it('shows a late publish on a complete filtered page even when the connection has more rows', async () => {
+      const published = incoming.slice(0, 4).map((msg) => ({ ...msg, out: true }))
+      stored.push(published[1], published[3], ...incoming.slice(4))
+      const context = await openConnection()
+      context.msgType = 'publish'
+      await context.getMessages()
+      context.renderMessage('a', published[0], 'publish')
+      expect(context.recordMsgs.list).to.deep.equal([published[0], published[1], published[3]])
+      // A row inside the window is safe to insert even if older pages exist.
+      context.moreMsgBefore = true
+      context.renderMessage('a', published[2], 'publish')
+      expect(context.recordMsgs.list).to.deep.equal(published)
+    })
 
     for (const singleBatch of [true, false]) {
       const delivery = singleBatch ? 'one oversized batch' : 'two batches'

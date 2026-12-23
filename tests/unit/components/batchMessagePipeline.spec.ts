@@ -346,8 +346,12 @@ describe('Desktop batch message pipeline', () => {
       const original = time.getNowDate
       try {
         time.getNowDate = () => start
-        const receive = (topic: string) =>
-          context.batchUpdateMsgs([context.processReceivedMessage(topic, Buffer.from('copy'), { qos, retain: false })])
+        const receive = (topic: string) => {
+          const echo = batch && topic === message.topic ? packet() : { payload: Buffer.from('copy'), retain: false }
+          const row = context.processReceivedMessage(topic, echo.payload, { ...echo, qos })
+          if (batch && topic === message.topic) expect(JSON.parse(row.meta).batch.count).to.equal(2)
+          context.batchUpdateMsgs([row])
+        }
         receive('unrelated')
         await context.publishMessage(message, 'Plaintext')
         if (echoFirst) receive('demo')

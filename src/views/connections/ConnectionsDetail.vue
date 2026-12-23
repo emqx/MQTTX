@@ -1075,7 +1075,8 @@ export default class ConnectionsDetail extends Vue {
     if (version !== this.messageQueryVersion) return
     this.recordMsgs = { ...messages, list: messages.list.map((message) => Object.freeze({ ...message })) }
     this.moreMsgAfter = true
-    this.moreMsgBefore = this.recordMsgs.total > limit
+    // The total includes messages outside the current filter.
+    this.moreMsgBefore = messages.list.length === limit && messages.total > limit
   }
 
   // Load More Messages after and before
@@ -1764,6 +1765,10 @@ export default class ConnectionsDetail extends Vue {
         newMsgsCountIncrement(receivedMsgs.length)
         return
       }
+      // A late ACK can sort before an entire unloaded page. Prepending it would
+      // move the history cursor past that page. Let the next history reads load it.
+      const first = this.recordMsgs.list[0]
+      if (!isReceivedMsg && this.moreMsgBefore && first && compareMessageOrder(msgs[0], first) < 0) return
       this.newMsgsCount = 0
       this.batchUpdateMsgs(msgs)
       this.scrollToBottom()
@@ -1899,7 +1904,7 @@ export default class ConnectionsDetail extends Vue {
    * Sends a message. If a send frequency is defined, it also sets up a timed message.
    */
   private async sendMessage(
-    message: MessageModel,
+    message: PublishDraft,
     type: PayloadType,
     afterpublishMessageCallback?: () => void,
     afterCallback?: () => void,
@@ -1936,7 +1941,7 @@ export default class ConnectionsDetail extends Vue {
   /**
    * Sets up a message to be sent at regular intervals defined by the 'time' parameter.
    */
-  private timedSendMessage(time: number, message: MessageModel, type: PayloadType, input?: BatchInput) {
+  private timedSendMessage(time: number, message: PublishDraft, type: PayloadType, input?: BatchInput) {
     this.stopTimedSend()
     this.sendTimedMessageCount += 1
     let inspectedPayload = message.payload
@@ -1971,7 +1976,7 @@ export default class ConnectionsDetail extends Vue {
    * processes the payload, and handles the publish process.
    */
   private async publishMessage(
-    message: MessageModel,
+    message: PublishDraft,
     type: PayloadType,
     afterSendCallback?: () => void,
     onResult?: (error?: Error) => void,
@@ -2133,7 +2138,13 @@ export default class ConnectionsDetail extends Vue {
 
     if (this.record.id) {
       if (!ignoreQoS0Message(qos)) {
-        this.saveMessage(this.record.id, [publishMessage])
+        const save = this.saveMessage(this.record.id, [publishMessage])
+        // An immediate scroll must wait for the confirmed row as well as buffered echoes.
+        const pending = receiveWrites.get(this.client)?.pending
+        if (pending) {
+          pending.add(save)
+          void save.finally(() => pending.delete(save))
+        }
       }
       this.renderMessage(this.curConnectionId, publishMessage, 'publish')
       this.logSuccessfulPublish(publishMessage)

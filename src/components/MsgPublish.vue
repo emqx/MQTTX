@@ -325,7 +325,6 @@ import { batchPayloadTypeOptions, payloadTypeOptions, payloadTypeToEditorLang } 
 import _ from 'lodash'
 import validFormatJson from '@/utils/validFormatJson'
 import useServices from '@/database/useServices'
-import time from '@/utils/time'
 import { emptyToNull } from '@/utils/handleString'
 import { prepareBatchPublish, formatBatchPublishError, inspectBatchLines } from '@/utils/batchPayload'
 import { setPublishMQTT5Properties } from '@/utils/mqtt5Properties'
@@ -678,9 +677,8 @@ export default class MsgPublish extends Vue {
   ) {
     if (snapshot.batch && this.batchState.error) return
     const { payloadType, properties, ...record } = snapshot
-    const message: MessageModel = {
+    const message: PublishDraft = {
       ...record,
-      createAt: time.getNowDate(),
       out: true,
       batch: Boolean(record.batch),
       properties: _.cloneDeep(properties),
