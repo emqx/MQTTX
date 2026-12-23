@@ -2,9 +2,14 @@ name: build packages
 
 on:
   pull_request:
-  release:
-    types:
-      - published
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
 
 jobs:
   build-linux:
@@ -22,12 +27,16 @@ jobs:
         run: yarn test:build
       - name: Build Linux Package
         run: yarn electron:build-linux
-      - name: Upload Linux Artifacts to GitHub Release
-        if: github.event_name == 'release'
-        uses: softprops/action-gh-release@v1
+      - uses: actions/upload-artifact@v4
+        if: inputs.release
         with:
-          files: dist_electron/*
-          token: ${{ secrets.GITHUB_TOKEN }}
+          name: desktop-linux
+          path: |
+            dist_electron/MQTTX*
+            dist_electron/latest*.yml
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
 
   build-win:
     name: Build Windows Package
@@ -46,55 +55,20 @@ jobs:
         run: yarn test:build
       - name: Build Windows Package
         run: yarn electron:build-win
-      - name: Upload Windows Artifacts to GitHub Release
-        if: github.event_name == 'release'
-        uses: softprops/action-gh-release@v1
+      - uses: actions/upload-artifact@v4
+        if: inputs.release
         with:
-          files: dist_electron/*
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-  publish:
-    name: Check assets and publish to the CDN
-    if: github.event_name == 'release'
-    needs: [build-linux, build-win]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 150
-    permissions:
-      contents: write
-      attestations: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ secrets.AWS_DEFAULT_REGION }}
-      - run: scripts/publish-release.sh "$GITHUB_REF_NAME"
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          AWS_S3_BUCKET: ${{ secrets.AWS_S3_BUCKET }}
-
-  announce:
-    name: Release on emqx.com
-    if: ${{ !github.event.release.prerelease }}
-    needs: publish
-    runs-on: ubuntu-24.04
-    environment: macos-release
-    permissions: {}
-    steps:
-      - name: Call the release API
-        env:
-          TOKEN: ${{ secrets.EMQX_RELEASE_API_TOKEN }}
-        run: |
-          body=$(jq -n --arg repo "$GITHUB_REPOSITORY" --arg tag "$GITHUB_REF_NAME" '{$repo, $tag}')
-          curl -sS --fail-with-body --retry 3 --max-time 120 -H "token: $TOKEN" --json "$body" \
-            https://www.emqx.com/api/v1/github_releases
+          name: desktop-win
+          path: |
+            dist_electron/MQTTX*
+            dist_electron/latest*.yml
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
 
   build-mac:
     name: Build macOS Package (Test Only)
+    if: ${{ !inputs.release }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

@@ -1,0 +1,53 @@
+name: release published
+
+# A manual run brings the Homebrew formula to the latest release, for example after a failure.
+on:
+  release:
+    types:
+      - published
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  emqx-com:
+    name: Release on emqx.com
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ubuntu-24.04
+    environment: release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check that all packages were uploaded
+        run: gh release download "$GITHUB_REF_NAME" --pattern SHA256SUMS
+      - name: Call the release API
+        env:
+          TOKEN: ${{ secrets.EMQX_RELEASE_API_TOKEN }}
+        run: |
+          body=$(jq -n --arg repo "$GH_REPO" --arg tag "$GITHUB_REF_NAME" '{$repo, $tag}')
+          curl -sS --fail-with-body --retry 3 --max-time 120 -H "token: $TOKEN" --json "$body" \
+            https://www.emqx.com/api/v1/github_releases
+
+  homebrew:
+    name: Update the Homebrew formula
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with:
+          app-id: ${{ vars.AUTH_APP_ID }}
+          private-key: ${{ secrets.AUTH_APP_PRIVATE_KEY }}
+          repositories: homebrew-mqttx
+          permission-contents: write
+      - run: scripts/update-homebrew.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAP_TOKEN: ${{ steps.app.outputs.token }}
+          HOMEBREW_NO_AUTO_UPDATE: 1

@@ -51,13 +51,17 @@ An electron-builder `beforePack` hook that installs the keyring binaries for the
 
 Run `yarn test:build` to check dependency preparation and file collection for macOS x64/ARM64, Windows x64/ia32, and Linux x64/ARM64. The tests use local package fixtures and require no registry downloads.
 
-### publish-release.sh
+### release-packages.sh
 
-Runs after a release is published. It waits for all packages, checks them against GitHub's digests, the update metadata and the macOS attestations, copies them to the CDN, reads them back, and uploads `SHA256SUMS`.
+Used by the `release` workflow. It checks that all packages of the version are there and match the update metadata. For a tag it also uploads them to the release draft, copies them to the CDN, reads them back, and adds `SHA256SUMS`.
+
+### update-homebrew.sh
+
+Used by the `release published` workflow. It points the formula in `emqx/homebrew-mqttx` to the latest release, installs and tests it, and pushes it.
 
 ### macos/
 
-Used by the `macOS release packages` workflow (`.github/workflows/release_macos.yaml`), which builds, signs, notarizes and verifies the macOS Desktop and CLI packages, and adds them to the release draft.
+Used by the `macOS release packages` workflow (`.github/workflows/release_macos.yaml`), which builds, signs, notarizes and verifies the macOS Desktop and CLI packages. The `release` workflow calls it.
 
 - `setup-keychain.sh` puts the Developer ID certificate and the notarytool credentials in a temporary keychain.
 - `notarize.js` is the electron-builder `afterSign` hook, and also notarizes the disk images and CLI binaries. The hook does nothing outside the workflow, so other builds are unchanged.
