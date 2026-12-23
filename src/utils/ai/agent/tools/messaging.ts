@@ -1,7 +1,6 @@
 import { z } from 'zod/v4'
 import { tool, ToolSet } from 'ai'
 import { matchTopicMethod } from '@/utils/topicMatch'
-import { getMessageId } from '@/utils/idGenerator'
 import type { ConnectionView } from '../connectionBridge'
 import { AgentToolDeps } from './types'
 import { now, truncatePayload, withTimeout } from './helpers'
@@ -103,7 +102,6 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
       const view = await deps.bridge.open(connectionId)
       assertConnected(view)
       const message = {
-        id: getMessageId(),
         createAt: now(),
         out: true,
         topic,

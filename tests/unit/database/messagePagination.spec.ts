@@ -259,6 +259,21 @@ describe('MessageService history pagination (SQLite)', () => {
     )
   })
 
+  it('exports the original rows once when a late publish lands before the page boundary', async () => {
+    await seed([10001, 20001, 30001])
+    await repository.save(makeMessage(20001, { id: 'tie' }))
+    const pages = service.streamMessagesForExport('connection', 2)
+    const exported: MessageModel[] = []
+    for await (const page of pages) {
+      exported.push(...page)
+      if (exported.length === 2) {
+        await repository.save([makeMessage(10002, { out: true }), makeMessage(40001)])
+      }
+    }
+    expect(messageIds(exported)).to.deep.equal(['message-10001', 'message-20001', 'tie', 'message-30001'])
+    expect(await repository.count()).to.equal(6)
+  })
+
   describe('messages sharing the same createAt', () => {
     const tied = ['a', 'b', 'c', 'd', 'e'].map((key) => makeMessage(30001, { id: `tie-${key}` }))
     const expected = ['message-10001', 'message-20001', ...tied.map((m) => m.id), 'message-40001', 'message-50001']

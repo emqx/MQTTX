@@ -422,7 +422,7 @@ import AgentIcon from '@/components/agent/AgentIcon.vue'
 import sandbox from '@/utils/sandbox'
 import { hasMessagePayloadID, hasMessageHeaderID, compareMessageOrder } from '@/utils/historyRecordUtils'
 import useServices from '@/database/useServices'
-import { getMessageId, getSubscriptionId } from '@/utils/idGenerator'
+import { getOrderedMessageId, getSubscriptionId } from '@/utils/idGenerator'
 import getContextmenuPosition from '@/utils/getContextmenuPosition'
 import { deserializeBufferToProtobuf, printObjectAsString, serializeProtobufToBuffer } from '@/utils/protobuf'
 import { jsonStringify } from '@/utils/jsonUtils'
@@ -1534,7 +1534,7 @@ export default class ConnectionsDetail extends Vue {
       const summary = this.batchStorageMode === 'summary' && !batch.error
       const stored = items ? storeBatchItems(items, summary ? 'summary' : 'full', this.receivedMsgType) : undefined
       const receivedMessage: MessageModel = {
-        id: getMessageId(),
+        id: getOrderedMessageId(),
         out: false,
         createAt: time.getNowDate(),
         topic,
@@ -1612,7 +1612,7 @@ export default class ConnectionsDetail extends Vue {
       }
     }
     const receivedMessage: MessageModel = {
-      id: getMessageId(),
+      id: getOrderedMessageId(),
       out: false,
       createAt: time.getNowDate(),
       topic,
@@ -1945,7 +1945,6 @@ export default class ConnectionsDetail extends Vue {
         input = inspectBatchLines(message.payload, type)
         inspectedPayload = message.payload
       }
-      message.id = getMessageId()
       this.publishMessage({ ...message }, type, undefined, undefined, input)
     }, time * 1000)
   }
@@ -2053,6 +2052,8 @@ export default class ConnectionsDetail extends Vue {
     }
 
     const options = { qos, retain, properties: props as IClientPublishOptions['properties'] }
+    const outgoing = { ...message, id: getOrderedMessageId(), createAt: time.getNowDate() }
+    if (message.batch) outgoing.properties = props
     const onPublish = async (error?: Error) => {
       if (error) {
         this.handleErrorOnPublish(error, Boolean(message.batch))
@@ -2064,13 +2065,14 @@ export default class ConnectionsDetail extends Vue {
        * 1. The finalPayload might be a Buffer, which isn't suitable for storage.
        * 2. To retain a human-readable payload that reflects the original or the user-script processed data.
        */
-      await this.handleSuccessfulPublish(message.batch ? { ...message, properties: props } : message, convertedPayload)
+      await this.handleSuccessfulPublish(outgoing, convertedPayload)
       onResult?.()
     }
     if (message.batch && qos === 1) {
       publishQos1Batch(this.client, wireTopic, finalPayload as Buffer, options, onPublish)
     } else {
-      this.client.publish!(wireTopic, finalPayload, options, onPublish)
+      // MQTT.js can invoke the callback again when removing a rejected packet from its store.
+      this.client.publish!(wireTopic, finalPayload, options, _.once(onPublish))
     }
 
     afterSendCallback?.()
@@ -2115,7 +2117,7 @@ export default class ConnectionsDetail extends Vue {
     const publishMessage: MessageModel = {
       id,
       out: true,
-      createAt: time.getNowDate(),
+      createAt: message.createAt,
       topic,
       payload: publishedPayload.toString(),
       qos,

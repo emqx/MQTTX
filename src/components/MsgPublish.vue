@@ -322,7 +322,6 @@ import type Editor from '@/components/Editor.vue'
 import KeyValueEditor from '@/components/KeyValueEditor.vue'
 import convertPayload from '@/utils/convertPayload'
 import { batchPayloadTypeOptions, payloadTypeOptions, payloadTypeToEditorLang } from '@/utils/payloadEncoder'
-import { getMessageId } from '@/utils/idGenerator'
 import _ from 'lodash'
 import validFormatJson from '@/utils/validFormatJson'
 import useServices from '@/database/useServices'
@@ -681,7 +680,6 @@ export default class MsgPublish extends Vue {
     const { payloadType, properties, ...record } = snapshot
     const message: MessageModel = {
       ...record,
-      id: getMessageId(),
       createAt: time.getNowDate(),
       out: true,
       batch: Boolean(record.batch),
