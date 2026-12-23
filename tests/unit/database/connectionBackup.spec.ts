@@ -19,6 +19,7 @@ import { Container } from 'typedi'
 import { CollectionBackup } from '@/utils/connectionBackup'
 import YAML from 'js-yaml'
 import Excel from 'xlsx'
+import ImportData from '@/components/ImportData.vue'
 
 const connection = (id: string, parentId: string | null = null): ConnectionModel => ({
   id,
@@ -418,6 +419,47 @@ describe('Desktop connection backup (native SQLite)', () => {
     expect(progress[progress.length - 1]).to.equal(1)
     expect(progress.every((value, index) => value >= 0 && value <= 1 && (!index || value >= progress[index - 1]))).to.be
       .true
+  })
+
+  it('restores connections and messages from an XML export', async () => {
+    const payloads = [
+      '{"value": null, "list": [], "text": ""}',
+      '007',
+      '1e3',
+      'true',
+      '',
+      '<a href="?x=1&amp;y=2">&</a>',
+    ]
+    await seed(source, connection('first'))
+    await seed(source, {
+      ...connection('second'),
+      properties: { sessionExpiryInterval: 60, userProperties: { a: '01' } },
+    })
+    await source.getRepository(SubscriptionEntity).save({ id: 'sub', topic: '01', qos: 1, connectionId: 'second' })
+    for (const [index, payload] of payloads.entries()) {
+      const properties = { userProperties: { count: '1', list: ['001', 'true'] }, responseTopic: '10' }
+      const model = { ...message(`message-${index}`), payload, properties }
+      await source
+        .getRepository(MessageEntity)
+        .save(MessageService.modelToEntity(model, index % 2 ? 'second' : 'first') as MessageEntity)
+    }
+
+    const records = await (ImportData as any).options.methods.getXMLData(await exportBackup('XML'))
+    expect(await targetService.import(records)).to.equal('ok')
+
+    const read = async (database: Connection) => {
+      const connections = await database.getRepository(ConnectionEntity).find({
+        relations: ['will', 'subscriptions', 'messages'],
+        order: { id: 'ASC' },
+      })
+      return connections.map(({ updateAt, messages, ...rest }) => ({
+        ...rest,
+        messages: messages.sort((a, b) => a.id!.localeCompare(b.id!)),
+      }))
+    }
+    const restored = await read(target)
+    expect(restored).to.deep.equal(await read(source))
+    expect(restored.flatMap((item) => item.messages.map(({ payload }) => payload))).to.have.members(payloads)
   })
 
   for (const format of ['YAML', 'XML', 'CSV', 'Excel'] as const) {

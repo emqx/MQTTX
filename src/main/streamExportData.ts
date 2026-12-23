@@ -4,7 +4,7 @@ import YAML from 'js-yaml'
 import XMLConvert from 'xml-js'
 import { parse as CSVConvert } from 'json2csv'
 import ExcelConvert from 'xlsx'
-import { replaceSpecialDataTypes } from '@/utils/importExportTypes'
+import { markSpecialDataTypes } from '@/utils/importExportTypes'
 import { JSONStreamWriter } from '@/utils/jsonStreamWriter'
 import useServices from '@/database/useServices'
 import { CollectionBackup } from '@/utils/connectionBackup'
@@ -168,7 +168,8 @@ export class StreamDataExporter {
     for (const connection of connections) {
       const messages = await this.streamMessages(connection.id!, onProgress)
       const connectionWithMessages = { ...connection, messages }
-      const jsonContent = replaceSpecialDataTypes(JSON.stringify(connectionWithMessages))
+      // xml-js writes the text `&amp;` as `&`, so escape it once more.
+      const jsonContent = JSON.stringify(connectionWithMessages, markSpecialDataTypes).replace(/&amp;/g, '&amp;amp;')
       let xmlContent = XMLConvert.json2xml(jsonContent, { compact: true, ignoreComment: true, spaces: 2 })
       xmlContent = xmlContent.replace(/<([0-9]*)>/g, '<oneConnection>').replace(/<(\/[0-9]*)>/g, '</oneConnection>')
 

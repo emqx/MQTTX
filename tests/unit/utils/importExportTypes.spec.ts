@@ -7,7 +7,7 @@ import {
   emptyObject,
   specialDataTypes,
   stringProps,
-  replaceSpecialDataTypes,
+  markSpecialDataTypes,
   recoverSpecialDataTypes,
   recoverSpecialDataTypesFromString,
 } from '@/utils/importExportTypes'
@@ -41,11 +41,18 @@ describe('importExportTypes utility functions', () => {
     })
   })
 
-  describe('replaceSpecialDataTypes', () => {
-    it('should replace special data types in JSON string', () => {
-      const input = '{"a": null, "b": undefined, "c": "", "d": [], "e": {}}'
-      const expected = `{"a": "${typeNull}", "b": "${typeUndefined}", "c": "${emptyString}", "d": "${emptyArray}", "e": "${emptyObject}"}`
-      expect(replaceSpecialDataTypes(input)).to.equal(expected)
+  describe('markSpecialDataTypes', () => {
+    it('should mark empty values and leave similar text unchanged', () => {
+      const input = { a: null, b: undefined, c: '', d: [], e: {}, f: { g: undefined }, h: '{"i": null}', j: [0, false] }
+      expect(JSON.parse(JSON.stringify(input, markSpecialDataTypes))).to.deep.equal({
+        a: typeNull,
+        c: emptyString,
+        d: emptyArray,
+        e: emptyObject,
+        f: emptyObject,
+        h: '{"i": null}',
+        j: [0, false],
+      })
     })
   })
 
