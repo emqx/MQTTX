@@ -42,6 +42,21 @@ on macOS. Restore execute permission on downloaded Unix binaries.
   upgrade, switch back, PATH conflicts and an invalid download. A failure must
   leave the previous executable working.
 
+## Before the first public release
+
+- Confirm the website accepts published GitHub pre-releases for `mqttx-cli-rs`.
+  It must remove the `cli-rs-v` tag prefix, store `0.1.0-preview-rs.1` unchanged
+  and use `mqttx-cli-rs/v0.1.0-preview-rs.1/` for S3 and CDN downloads.
+  Strip only a leading `v` from website versions. Keep the `v` inside `preview`.
+  Index the six filenames and `SHA256SUMS` separately for each version.
+- Check the existing AWS Actions secrets (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
+  `AWS_DEFAULT_REGION`, `AWS_S3_BUCKET`) allow reading and creating objects under
+  the new prefix. Set the Actions variable `MQTTX_RELEASE_SYNC_URL` to the approved
+  HTTPS endpoint ending in `/api/v1/github_releases` on an EMQX subdomain and
+  the secret `MQTTX_RELEASE_SYNC_TOKEN` to the website's release token.
+- Run `bash cli-rs/scripts/test-distribution.sh` from the repository root to
+  exercise upload retries and website registration with local fixtures.
+
 ## Draft, review and publish
 
 1. After approval, confirm the tested commit appears in `git log --first-parent origin/main`.
@@ -54,14 +69,23 @@ on macOS. Restore execute permission on downloaded Unix binaries.
    Verify that pre-release is selected and latest is disabled. Publish manually.
    Confirm the existing stable release is still latest and no other release job
    has added assets. Download the public files and verify the digests again.
-3. Verify the public GitHub releases list exposes the expected tag. Installers
-   choose the highest numeric matching version in the first 100 public releases.
-   Deploy both installer scripts, compare their served contents with the reviewed
-   files and repeat the [installation checks](../INSTALL.md#rust-preview) in
-   disposable environments. Announce the commands only after stable and preview
-   both resolve correctly.
+3. Watch the `distribute` job triggered by publishing the pre-release. It
+   checks the seven public files against the publication event, copies them
+   to S3 under `mqttx-cli-rs/v<version>/` and registers the product, repository
+   and original GitHub tag with the website. A skipped registration fails the job.
+   PRs, manual rehearsals and drafts never write to S3 or the website.
+4. Check the [preview list](https://www.emqx.com/api/v1/all_version?product=mqttx-cli-rs)
+   contains `v<version>` and the [stable list](https://www.emqx.com/api/v1/all_version?product=MQTTX)
+   is unchanged. Fetch all seven files from
+   `https://www.emqx.com/{en,zh}/downloads/mqttx-cli-rs/v<version>/` for both
+   regions. Compare the manifest with the published GitHub file and verify every digest.
+5. Deploy the two installers, compare their served contents with the reviewed
+   scripts and repeat the [installation checks](../INSTALL.md#rust-preview) in
+   disposable environments. Test an unqualified stable install, opt-in, pinning
+   and switching back before announcing either preview command.
 
-If an installer is broken, restore the previously deployed scripts and pause
-the announcement. For a bad preview, direct users to the default installer or
-a known good pinned preview and publish the fix under a new version. Keep
-the stable version API, npm, Homebrew, Docker and mirror feeds unchanged.
+If distribution fails, fix the cause and rerun the failed job on the original
+publication event. Existing S3 objects must match byte for byte. For conflicting
+files or a bad preview, stop, direct users to stable or a known good pinned
+version and publish a new version. Restore the previous installers if needed.
+Leave the stable version feed, npm, Homebrew and Docker unchanged.
