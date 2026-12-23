@@ -37,6 +37,41 @@ For models with adjustable reasoning, choose a level below the model list or in 
 
 When you switch models, MQTTX selects the closest supported level. The level appears next to the model name unless set to **Auto**.
 
+## Quick start walkthrough
+
+This walkthrough uses a free, temporary Zero EMQX broker so you can test the full Agent workflow without setting up your own broker.
+
+### 1. Create a test broker, connect, and subscribe
+
+Type `/` in the chat input, select the **Zero EMQX** Skill, and send:
+
+> Create a temporary Zero EMQX broker, save the connection as Factory Demo, connect to it, and subscribe to `factory/+/telemetry`.
+
+The Agent runs separate tool steps to provision the broker, save the connection, connect, and subscribe. In the default **Ask before actions** mode, each step displays an approval card before running. Once approved, **Factory Demo** appears connected in the left connection list with the active subscription.
+
+### 2. Publish sample telemetry and build a Dashboard
+
+Type `@`, select **Factory Demo**, and send:
+
+> Publish 10 JSON messages with `deviceId`, `temperature`, `humidity`, and `pressure` values to `factory/line-01/telemetry` one by one, then create a Dashboard named Factory Overview showing current temperature, humidity, and pressure readings plus a temperature trend chart.
+
+After approving the publish and Dashboard actions:
+
+- Open **Factory Demo** to inspect the published and received JSON messages.
+- Open **Factory Overview** to view the live readings and temperature trend chart.
+
+### 3. Follow up in the same conversation
+
+Continue in the same chat without repeating the broker or topic details. For example, inspect received data or generate client code:
+
+> Summarize the latest messages on Factory Demo and flag any readings where `temperature` exceeds 28°C.
+
+> Generate a Node.js MQTT client that subscribes to `factory/+/telemetry` and prints each message as JSON.
+
+The Agent reuses the active conversation context and tool results; generated code projects appear as downloadable ZIP cards.
+
+> **Note:** Zero EMQX brokers are isolated and expire after the lifecycle returned by the service. For manual Dashboard configuration, see the [Dashboard guide](./dashboard.md).
+
 ## Give the Agent useful context
 
 - Type `@` to select a connection with `↑`, `↓`, and `Enter`. The current connection appears first. A green dot means connected. MQTTX sends the connection name and ID to the model and asks it to read the connection before using it.
@@ -82,15 +117,16 @@ Both modes always ask before you save credentials, delete data, clear messages o
 
 ### Manage connections and messages
 
-Select a saved connection with `@` or specify the broker, protocol, and port for a [new connection](#configure-connection-credentials).
+- **When to use**: Connecting, subscribing, publishing (Plaintext, JSON, Base64, or Hex), scheduling repeated publishes, managing groups, or adjusting app settings. Select an existing connection with `@`, or provide broker, protocol, and port for a [new connection](#configure-connection-credentials).
+- **Prompt**:
 
 > Connect Factory Demo, subscribe to `factory/+/telemetry`, and show the latest messages.
 
-Check the connection status, subscriptions, and received messages on the connection page. You can also publish Plaintext, JSON, Base64, or Hex messages, schedule repeated publishes, manage connection groups, and change app settings.
+- **Result**: Confirm the connection status, subscription list, and received messages on the connection page.
 
 ### Control a device
 
-Give the Agent your device's MQTT topics and payload formats. For example, subscribe to the temperature and fan state topics below, then select the connection with `@`.
+- **When to use**: Querying telemetry and sending one-shot control commands. Provide the device's MQTT topics and payload formats in chat, subscribe to its telemetry and state topics, and mention the connection with `@`.
 
 | Purpose               | Topic                    | JSON payload               |
 | --------------------- | ------------------------ | -------------------------- |
@@ -98,25 +134,38 @@ Give the Agent your device's MQTT topics and payload formats. For example, subsc
 | Fan control command   | `home/study/fan/set`     | `{"power":"on","speed":2}` |
 | Reported fan state    | `home/study/fan/state`   | `{"power":"on","speed":2}` |
 
+- **Prompt**:
+
 > Check the study temperature. If it exceeds 28°C, set the fan to speed 2 and check the next state report.
 
-Each request executes once and does not configure continuous monitoring. A successful publish only confirms that the broker received the command; verify the actual device state from the subsequent `home/study/fan/state` message.
+- **Result**: Each request executes once and does not configure continuous monitoring. A successful publish only confirms that the broker received the command; verify the actual device state from the subsequent `home/study/fan/state` message.
 
 ### Investigate unexpected behavior
 
+- **When to use**: Checking missing fields, schema drift, missing traffic, or TLS certificate issues.
+- **Prompt**:
+
 > Check recent messages from Factory Demo for missing fields or changes in payload structure.
 
-Compare the results with the original messages and logs. If messages are missing, check the subscription and wait for new data. For TLS issues, ask the Agent to check certificate expiry or key matching. Use the local file picker when available. Only the check results go to the model.
+- **Result**: Compare the findings with original messages and logs. If messages are missing, verify the subscription and wait for new data. For TLS issues, ask the Agent to inspect certificate expiry or key matching; when using the local file picker, only check results go to the model.
 
 ### Generate code and test data
 
+- **When to use**: Creating client projects, sample payloads, Protobuf or Avro schemas, or JavaScript payload transformations.
+- **Prompt**:
+
 > Generate a Node.js MQTT client that subscribes to `factory/+/telemetry` and prints each message as JSON.
 
-Download generated projects from the ZIP card. You can also request test data, Protobuf or Avro schemas, and JavaScript transformations. Test with representative payloads before applying a transformation to **all connections**.
+- **Result**: Download generated projects from the ZIP card. For transformations, test with representative payloads before applying them to **all connections**.
 
 ### Explore and present your data
 
-Ask for a Topic Tree or specify a connection, topic filter, and payload fields for a chart. Compare the readings with received messages. The [Dashboard guide](./dashboard.md) includes a complete example using a free, temporary Zero EMQX broker.
+- **When to use**: Building a Topic Tree or creating Dashboard widgets from received messages.
+- **Prompt**:
+
+> Build a Topic Tree for Factory Demo and add a humidity Gauge widget from `factory/+/telemetry`.
+
+- **Result**: Compare the generated view and readings against received messages. For manual configuration, see the [Dashboard guide](./dashboard.md).
 
 ## Continue a conversation
 
