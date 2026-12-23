@@ -4,6 +4,7 @@ import { encodeBatchPayload, decodeBatch } from '@/utils/batchPublishing'
 import { getBatchNegotiationStatus } from '@/utils/batchPayload'
 import { tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
 import store from '@/store'
+import time from '@/utils/time'
 
 if (typeof document.queryCommandSupported !== 'function') (document as any).queryCommandSupported = () => false
 const ConnectionsDetail = require('@/views/connections/ConnectionsDetail.vue').default
@@ -306,6 +307,89 @@ describe('Desktop batch message pipeline', () => {
     ).to.equal(false)
     expect(events).to.deep.equal(['history', 'error'])
     expect(errors).to.deep.equal(['connections.batchItemsLimit {"count":120,"max":100}'])
+  })
+
+  for (const [batch, qos, echoFirst] of [
+    [false, 0, false],
+    [false, 1, true],
+    [false, 2, true],
+    [false, 2, false],
+    [true, 0, false],
+    [true, 1, true],
+  ] as const) {
+    const label = `${batch ? 'Batch' : 'ordinary'} QoS ${qos}`
+    it(`uses publish start for ${label} when the echo arrives ${echoFirst ? 'before' : 'after'} success`, async () => {
+      const saved: MessageModel[] = []
+      const list: MessageModel[] = []
+      const start = '2026-01-01 00:00:00:475'
+      const message = { id: 'z', topic: 'demo', payload: 'first\nsecond', properties: {}, retain: false, qos, batch }
+      let complete!: (error?: Error) => void
+      const context = publishContext({
+        client: {
+          publish: (_topic: string, _payload: unknown, _options: unknown, done: typeof complete) => {
+            complete = done
+          },
+        },
+        msgType: 'all',
+        searchParams: { topic: '', payload: '' },
+        recordMsgs: { list },
+        convertPayloadByFunction: (payload: string) => payload,
+        handlePayloadBySchemaOrType: (payload: string) => payload,
+        receivedMsgType: 'Plaintext',
+        convertPayloadBySchema: (payload: Buffer) => payload,
+        updateMeta: () => undefined,
+        updateMetaMsgType: () => undefined,
+        logSuccessfulPublish: () => undefined,
+        saveMessage: (_id: string, rows: MessageModel[]) => saved.push(...rows),
+        renderMessage: (_id: string, row: MessageModel) => context.batchUpdateMsgs([row]),
+      })
+      const original = time.getNowDate
+      try {
+        time.getNowDate = () => start
+        const receive = (topic: string) =>
+          context.batchUpdateMsgs([context.processReceivedMessage(topic, Buffer.from('copy'), { qos, retain: false })])
+        receive('unrelated')
+        await context.publishMessage(message, 'Plaintext')
+        if (echoFirst) receive('demo')
+        expect(saved).to.be.empty
+        expect(context.recordMsgs.list).to.have.length(echoFirst ? 2 : 1)
+        time.getNowDate = () => '2026-01-01 00:00:00:479'
+        complete()
+        if (!echoFirst) receive('demo')
+        expect(saved).to.have.length(1)
+        expect(saved[0]).to.include({ createAt: start, out: true })
+        expect(context.recordMsgs.list.map((row: MessageModel) => [row.topic, row.out])).to.deep.equal([
+          ['unrelated', false],
+          ['demo', true],
+          ['demo', false],
+        ])
+      } finally {
+        time.getNowDate = original
+      }
+    })
+  }
+
+  it('reports a failed publish without storing or rendering a sent message', async () => {
+    const error = new Error('Publish failed')
+    const events: (Error | string | undefined)[] = []
+    const context = publishContext({
+      client: {
+        publish: (_topic: string, _payload: unknown, _options: unknown, done: (err?: Error) => void) => {
+          done(error)
+          done()
+        },
+      },
+      handleErrorOnPublish: (err: Error) => events.push(err),
+      saveMessage: () => events.push('saved'),
+      renderMessage: () => events.push('rendered'),
+    })
+    await context.publishMessage(
+      { topic: 'demo', payload: '', qos: 1, properties: {} },
+      'Plaintext',
+      undefined,
+      (err?: Error) => events.push(err),
+    )
+    expect(events).to.deep.equal([error, error])
   })
 
   it('keeps sent Batch text in history and the published bubble', async () => {

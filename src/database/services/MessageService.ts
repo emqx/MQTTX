@@ -383,30 +383,26 @@ export default class MessageService {
     connectionId: string,
     batchSize = 1000,
   ): AsyncGenerator<MessageModel[], void, unknown> {
-    let offset = 0
-
+    // A late ACK can insert a publish before an already exported page. Only export rows
+    // present at the start, without holding a read transaction while writing the file.
+    const { lastRow } = await this.messageRepository
+      .createQueryBuilder('msg')
+      .select('MAX(msg.rowid)', 'lastRow')
+      .getRawOne()
+    let cursor: MessageEntity | undefined
     while (true) {
-      const messages = await this.messageRepository
+      const query = this.messageRepository
         .createQueryBuilder('msg')
         .where('msg.connectionId = :connectionId', { connectionId })
-        .orderBy('msg.createAt', 'ASC')
-        .skip(offset)
-        .take(batchSize)
-        .getMany()
-
-      if (messages.length === 0) {
-        break
+        .andWhere('msg.rowid <= :lastRow', { lastRow })
+      if (cursor) {
+        query.andWhere('(msg.createAt, msg.id) > (:createAt, :id)', { createAt: cursor.createAt, id: cursor.id })
       }
-
-      const messageModels = messages.map((entity) => MessageService.entityToModel(entity))
-      yield messageModels
-
-      offset += batchSize
-
-      // If we got fewer messages than batch size, we've reached the end
-      if (messages.length < batchSize) {
-        break
-      }
+      const messages = await query.orderBy('msg.createAt', 'ASC').addOrderBy('msg.id', 'ASC').take(batchSize).getMany()
+      if (!messages.length) break
+      cursor = messages[messages.length - 1]
+      yield messages.map((entity) => MessageService.entityToModel(entity))
+      if (messages.length < batchSize) break
     }
   }
 
