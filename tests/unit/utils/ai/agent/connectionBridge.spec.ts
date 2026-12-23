@@ -1,9 +1,17 @@
 import { expect } from 'chai'
 import Vue from 'vue'
 import { EventEmitter } from 'events'
+import http from 'http'
+import { AddressInfo } from 'net'
+import path from 'path'
+import { createRequire } from 'module'
+import type { MqttClient } from 'mqtt'
 import { ConnectionView, ConnectionBridge, ConnectionBridgeRouter } from '@/utils/ai/agent/connectionBridge'
 
-type FakeClient = EventEmitter & { connected: boolean }
+// The test bundle would select the browser transport of MQTT.js. The app uses the Node.js one.
+const mqtt = createRequire(path.join(process.cwd(), 'package.json'))('mqtt')
+
+type FakeClient = EventEmitter & { connected: boolean; options: Record<string, unknown> }
 
 describe('ConnectionBridge', () => {
   let bridge: ConnectionBridge
@@ -14,10 +22,15 @@ describe('ConnectionBridge', () => {
   const createClient = (): FakeClient => {
     const client = new EventEmitter() as FakeClient
     client.connected = false
+    client.options = {}
     return client
   }
 
-  const createView = (id: string, client: FakeClient, overrides: Partial<ConnectionView> = {}): ConnectionView =>
+  const createView = (
+    id: string,
+    client: FakeClient | MqttClient,
+    overrides: Partial<ConnectionView> = {},
+  ): ConnectionView =>
     ({
       connectionId: id,
       record: { id, name: `Connection ${id}` } as unknown as ConnectionModel,
@@ -140,6 +153,8 @@ describe('ConnectionBridge', () => {
         [new Error('ECONNREFUSED'), 'ECONNREFUSED'],
         [Object.assign(new Error('broker details'), { code: 134 }), 'MQTT reason code 134'],
         [Object.assign(new Error('/private/key.pem'), { code: 'local details' }), 'Connection failed'],
+        [new Error('Unexpected server response: 404'), 'Unexpected server response: 404'],
+        [new Error('Invalid URL: ws://broker/mqtt?token=secret'), 'Connection failed'],
       ]) {
         const view = createView('c1', createClient(), {
           connect: async () => {
@@ -150,6 +165,24 @@ describe('ConnectionBridge', () => {
         expect(message).to.equal(summary)
       }
     })
+
+    for (const reconnectPeriod of [0, 4000]) {
+      it(`reports why the server refused a WebSocket connection, reconnectPeriod ${reconnectPeriod}`, async () => {
+        const server = http.createServer((_, response) => response.writeHead(404).end())
+        await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+        const { port } = server.address() as AddressInfo
+        const client: MqttClient = mqtt.connect(`ws://127.0.0.1:${port}/wrong`, { reconnectPeriod })
+        try {
+          const view = createView('c1', client, { isConnecting: () => true })
+          const message = await bridge.connect(view, 1500).catch((error: Error) => error.message)
+          expect(message).to.equal('Unexpected server response: 404')
+          expect(client.disconnecting).to.equal(false)
+        } finally {
+          client.end(true)
+          await new Promise((resolve) => server.close(resolve))
+        }
+      })
+    }
 
     it('should cancel the connect attempt on timeout', async () => {
       const client = createClient()
