@@ -95,6 +95,9 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ github.event.release.tag_name }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Wait for CLI release assets
         id: wait
         run: |
@@ -102,12 +105,8 @@ jobs:
                     mqttx-cli-macos-{x64,arm64}.tar.gz mqttx-cli.tar.gz)
           for attempt in {1..120}; do
             if gh api "repos/$GH_REPO/releases/tags/$TAG" > release.json; then
-              # Draft uploads may have the same timestamp as publication. Exclude their original IDs too.
-              jq -r --slurpfile event "$GITHUB_EVENT_PATH" '
-                ($event[0].release.assets // [] | map(.id)) as $draft |
-                .published_at as $published | .assets[] |
-                select(.state == "uploaded" and .digest and .created_at >= $published) |
-                select(.id as $id | $draft | index($id) == null) | .name' release.json > cli-assets
+              node scripts/cli-release-assets.js release.json > verified-cli
+              awk '{print $2}' verified-cli > cli-assets
               missing=()
               for asset in "${expected[@]}"; do
                 grep -Fxq "$asset" cli-assets || missing+=("$asset")
@@ -140,11 +139,16 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ github.event.release.tag_name }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Generate SHA256SUMS from release asset digests
         env:
           CLI_IDS: ${{ needs.wait-for-cli.outputs.asset_ids }}
         run: |
           gh api "repos/$GH_REPO/releases/tags/$TAG" > release.json
+          node scripts/cli-release-assets.js release.json > verified-cli
+          test "$(wc -l < verified-cli)" -eq 11
           if ! jq -e --argjson ids "$CLI_IDS" '[.assets[] | select(.name | startswith("mqttx-cli")) | .id] | sort == $ids' release.json; then
             echo "::error::CLI assets changed after the wait. Re-run wait-for-cli and its dependent jobs."
             exit 1
