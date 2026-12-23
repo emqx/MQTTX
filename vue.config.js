@@ -165,7 +165,6 @@ module.exports = {
       },
       builderOptions: {
         beforePack: require('./scripts/prepare-keyring'),
-        // Notarizes the app before it is packaged, only when CI has set up its signing keychain.
         afterSign: require('./scripts/macos/notarize'),
         productName: 'MQTTX',
         publish: [

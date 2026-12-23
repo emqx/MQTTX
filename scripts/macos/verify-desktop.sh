@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Verify the Desktop packages for this machine's CPU: verify-desktop.sh <directory> <arm64|x64>
-# With SIGN_IDENTITY=- (pull requests) only the Apple signature and notarization checks are skipped.
 set -euo pipefail
 
 directory=$1
@@ -31,7 +30,6 @@ sha512() {
   openssl dgst -sha512 -binary "$directory/$1" | openssl base64 -A
 }
 
-# Write the only valid latest-mac.yml for these packages, and compare the whole file with it.
 verify_metadata() {
   local name intel=MQTTX-$version-mac.zip
   {
@@ -39,14 +37,12 @@ verify_metadata() {
     for name in "$intel" "MQTTX-$version-arm64-mac.zip" "MQTTX-$version.dmg" "MQTTX-$version-arm64.dmg"; do
       printf '  - url: %s\n    sha512: %s\n    size: %s\n' "$name" "$(sha512 "$name")" "$(stat -f %z "$directory/$name")"
     done
-    # Older clients only read these two fields.
     printf 'path: %s\nsha512: %s\n' "$intel" "$(sha512 "$intel")"
     grep -xE "releaseDate: '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z'" "$directory/latest-mac.yml" || echo 'a valid releaseDate'
   } > "$work/latest-mac.yml"
   diff "$work/latest-mac.yml" "$directory/latest-mac.yml" || fail 'latest-mac.yml does not describe these packages'
 }
 
-# A blockmap lists the size and BLAKE2b checksum of every chunk of its package.
 verify_blockmap() {
   python3 - "$directory/$1" << 'EOF' || fail "$1.blockmap does not match its package"
 import base64, gzip, hashlib, json, sys
@@ -73,8 +69,6 @@ verify_app() {
     fail "$app is not version $version"
 
   codesign --verify --deep --strict "$app"
-  # The helpers, frameworks and libraries each have their own signature. The native modules are
-  # inside app.asar, which the app's signature seals, and are loaded below.
   while IFS= read -r -d '' file; do
     [[ $(file -b "$file") == Mach-O* ]] || continue
     [[ $(lipo -archs "$file") == "${arch/x64/x86_64}" ]] || fail "$file is not built for $arch"
@@ -102,13 +96,11 @@ verify_app() {
       console.log("Loaded sqlite3 and keyring on " + process.arch)
     })' "$app/Contents/Resources/app.asar" "$arch"
 
-  # The page and its database only appear when the main and renderer processes both start.
   "$executable" --user-data-dir="$profile" --remote-debugging-port=9222 --use-mock-keychain > "$profile.log" 2>&1 &
   app_pid=$!
   for _ in {1..60}; do
     kill -0 "$app_pid" 2> /dev/null || break
     if [[ $(curl -fs http://127.0.0.1:9222/json/list) == *'"url": "app://'* && -n $(find "$profile" -name MQTTX.db -size +0) ]]; then
-      # Catch crashes right after startup.
       sleep 5
       kill -9 "$app_pid" || break
       wait "$app_pid" 2> /dev/null || true

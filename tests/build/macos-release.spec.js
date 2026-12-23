@@ -22,7 +22,6 @@ describe('macOS release scripts', function () {
     const names = ['mac.zip', 'arm64-mac.zip'].map((suffix) => `MQTTX-${version}-${suffix}`)
     names.push(`MQTTX-${version}.dmg`, `MQTTX-${version}-arm64.dmg`)
     names.forEach((name) => fs.writeFileSync(path.join(directory, name), `final ${name}`))
-    // electron-builder may finish the arm64 packages first.
     const files = [...names].reverse().map((url) => ({ url, sha512: 'stale', size: 1 }))
     const manifest = path.join(directory, 'latest-mac.yml')
     const releaseDate = '2026-12-23T04:03:57.597Z'
@@ -44,7 +43,6 @@ describe('macOS release scripts', function () {
     })
   })
 
-  // Replaces the Apple tools with a stub that records its arguments.
   const notarize = (name, status, exitCode = 0) => {
     const calls = path.join(directory, 'calls')
     const stub = `#!/bin/sh\necho "$(basename "$0") $1 $2" >> "${calls}"\n[ "$2" != submit ] || { echo '{"id":"1","status":"${status}"}'; exit ${exitCode}; }\n`
