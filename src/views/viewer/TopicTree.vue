@@ -25,14 +25,11 @@ import { Component, Vue } from 'vue-property-decorator'
 import { globalEventBus } from '@/utils/globalEventBus'
 import { AGENT_DATA_CHANGED, AgentDataChangedPayload } from '@/utils/ai/agent/agentEvents'
 import TreeView from '@/widgets/TreeView.vue'
-import { updateSubTopicCounts, updateTopicTreeNode } from '@/utils/topicTree'
+import { getSavedTopicNodes, updateSubTopicCounts, updateTopicTreeNode } from '@/utils/topicTree'
 import { Packet } from 'mqtt-packet/types'
 import TreeNodeInfo from '@/widgets/TreeNodeInfo.vue'
-import { MessageQueue } from '@/utils/messageQueue'
 import useServices from '@/database/useServices'
-import { Subscription } from 'rxjs'
 import SyncTopicTreeDialog from '@/widgets/SyncTopicTreeDialog.vue'
-import { ignoreQoS0Message } from '@/utils/mqttUtils'
 import { trackDrag } from '@/utils/trackDrag'
 
 const MIN_INFO_PANE_RATIO = 0.2
@@ -54,8 +51,6 @@ export default class TopicTree extends Vue {
   private data: TopicTreeNode[] = []
 
   private selectedNode: TopicTreeNode | null = null
-  private subscription: Subscription | null = null
-  private messageQueue: MessageQueue<TopicTreeNode[]> | null = null
   private pendingTopicNodes: TopicTreeNode[] = []
   private isSavingTopicNodes = false
 
@@ -88,7 +83,7 @@ export default class TopicTree extends Vue {
 
   private handlePacketReceive(packet: Packet, connectionInfo: ConnectionModel) {
     if (packet.cmd !== 'publish') return
-    const { updatedNodes, newNodeParentId } = updateTopicTreeNode(this.data, {
+    const { newNodeParentId } = updateTopicTreeNode(this.data, {
       packet,
       connectionInfo,
     })
@@ -102,8 +97,12 @@ export default class TopicTree extends Vue {
         packet.topic
       }, QoS: ${packet.qos}${packet.payload ? `, Payload: ${packet.payload.toString()}` : ''}`,
     )
-    if (ignoreQoS0Message(packet.qos)) return
-    this.messageQueue?.queueMessage(updatedNodes)
+  }
+
+  /** The connection saves the messages; the tree only links its nodes to them. */
+  private handleMessagesSaved(connectionId: string, messages: MessageModel[]) {
+    this.pendingTopicNodes.push(...getSavedTopicNodes(this.data, connectionId, messages))
+    this.flushTopicNodes()
   }
 
   private async loadTopicTree() {
@@ -128,26 +127,15 @@ export default class TopicTree extends Vue {
         const topicNodes = this.pendingTopicNodes
         this.pendingTopicNodes = []
         try {
-          const { savedEntitiesCount, savedMessagesCount } = await topicNodeService.saveTopicNodesWithMessages(
-            topicNodes,
-          )
-          this.$log.info(
-            `Topic Tree: Successfully saved ${savedEntitiesCount} topic nodes and ${savedMessagesCount} messages`,
-          )
+          const savedCount = await topicNodeService.saveTopicNodes(topicNodes)
+          this.$log.info(`Topic Tree: Successfully saved ${savedCount} topic nodes`)
         } catch (error) {
-          this.$log.error(`Topic Tree: Failed to save topic nodes or messages: ${(error as Error).toString()}`)
+          this.$log.error(`Topic Tree: Failed to save topic nodes: ${(error as Error).toString()}`)
         }
       }
     } finally {
       this.isSavingTopicNodes = false
     }
-  }
-
-  private async subscribeMessageQueue() {
-    this.subscription = this.messageQueue?.getMessageObservable().subscribe((updatedNodes) => {
-      this.pendingTopicNodes.push(...updatedNodes.flat())
-      this.flushTopicNodes()
-    }) as Subscription | null
   }
 
   public async handleClearTree() {
@@ -191,12 +179,9 @@ export default class TopicTree extends Vue {
       this.infoPaneRatio = clampRatio(storedRatio)
     }
     await this.loadTopicTree()
-    this.messageQueue = new MessageQueue<TopicTreeNode[]>()
     globalEventBus.on('packetReceive', this.handlePacketReceive)
+    globalEventBus.on('messagesSaved', this.handleMessagesSaved)
     globalEventBus.on(AGENT_DATA_CHANGED, this.onAgentDataChanged)
-    if (!this.subscription) {
-      this.subscribeMessageQueue()
-    }
   }
 
   /** The agent synced or cleared the tree: reload it */
@@ -206,11 +191,8 @@ export default class TopicTree extends Vue {
 
   private beforeDestroy() {
     globalEventBus.off('packetReceive', this.handlePacketReceive)
+    globalEventBus.off('messagesSaved', this.handleMessagesSaved)
     globalEventBus.off(AGENT_DATA_CHANGED, this.onAgentDataChanged)
-    if (this.subscription) {
-      this.subscription.unsubscribe()
-      this.subscription = null
-    }
     this.stopResizing?.()
   }
 }

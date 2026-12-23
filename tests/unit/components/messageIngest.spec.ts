@@ -136,6 +136,51 @@ describe('Desktop message ingest', () => {
     }
   })
 
+  describe('while no connection page is mounted', () => {
+    const connect = (reconnectPeriod: number) => {
+      const saved: string[] = []
+      const context: any = {
+        ...contextFor(),
+        onClose: () => {},
+        saveMessage: (_: string, messages: MessageModel[]) => saved.push(...messages.map(({ payload }) => payload)),
+      }
+      const client: any = new EventEmitter()
+      client.options = { protocolVersion: 5, reconnectPeriod }
+      methods.onMessageArrived.call(context, client, 'conn')
+      const receive = (payload: string) => client.emit('message', 'topic', Buffer.from(payload), { qos: 1 })
+      return { client, receive, saved }
+    }
+
+    it('keeps saving messages after MQTT.js reconnects', async function () {
+      this.timeout(5000)
+      const { client, receive, saved } = connect(4000)
+      try {
+        receive('before')
+        client.emit('close')
+        receive('after')
+        await new Promise((resolve) => setTimeout(resolve, 1050))
+        expect(saved).to.deep.equal(['before', 'after'])
+      } finally {
+        tearDownMessagePipeline(client)
+      }
+    })
+
+    it('saves buffered messages and stops when the client will not reconnect', () => {
+      const closed = connect(0)
+      closed.receive('before')
+      closed.client.emit('close')
+      closed.receive('after')
+      expect(closed.saved).to.deep.equal(['before'])
+
+      const ended = connect(4000)
+      ended.receive('before')
+      ended.client.emit('close')
+      ended.client.emit('end')
+      ended.receive('after')
+      expect(ended.saved).to.deep.equal(['before'])
+    })
+  })
+
   it('does no packet serialization when debug is disabled', () => {
     const context = contextFor()
     const stringify = JSON.stringify

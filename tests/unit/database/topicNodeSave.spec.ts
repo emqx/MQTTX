@@ -3,6 +3,7 @@ import { expect } from 'chai'
 import { Connection, createConnection, Repository, TreeRepository } from 'typeorm'
 import TopicNodeService from '@/database/services/TopicNodeService'
 import MessageService from '@/database/services/MessageService'
+import { getSavedTopicNodes, updateTopicTreeNode } from '@/utils/topicTree'
 import TopicNodeEntity from '@/database/models/TopicNodeEntity'
 import MessageEntity from '@/database/models/MessageEntity'
 import ConnectionEntity from '@/database/models/ConnectionEntity'
@@ -14,41 +15,16 @@ const entities = [ConnectionEntity, CollectionEntity, WillEntity, MessageEntity,
 
 const CONNECTION_ID = 'conn1'
 
-const makeSnapshot = (count: number, payload: string): TopicTreeNode[] => [
-  { id: CONNECTION_ID, label: 'broker', messageCount: count, subTopicCount: 3, children: [] },
-  {
-    id: `${CONNECTION_ID}_0`,
-    label: 'uns',
-    messageCount: count,
-    subTopicCount: 2,
-    parentId: CONNECTION_ID,
-    children: [],
-  },
-  {
-    id: `${CONNECTION_ID}_0_0`,
-    label: 'site1',
-    messageCount: count,
-    subTopicCount: 1,
-    parentId: `${CONNECTION_ID}_0`,
-    children: [],
-  },
-  {
-    id: `${CONNECTION_ID}_0_0_0`,
-    label: 'line1',
-    messageCount: count,
-    subTopicCount: 0,
-    parentId: `${CONNECTION_ID}_0_0`,
-    children: [],
-    message: {
-      createAt: `2026-01-01T00:00:0${count}.000Z`,
-      out: false,
-      payload,
-      qos: 0,
-      retain: false,
-      topic: 'uns/site1/line1',
-    },
-  },
-]
+let messageCount = 0
+const received = (topic: string, payload: string): MessageModel => ({
+  id: `message-${messageCount++}`,
+  createAt: '2026-01-01 00:00:00:000',
+  out: false,
+  payload,
+  qos: 1,
+  retain: false,
+  topic,
+})
 
 describe('TopicNodeService batch save (SQLite)', () => {
   let database: Connection
@@ -69,7 +45,7 @@ describe('TopicNodeService batch save (SQLite)', () => {
     messageRepository = database.getRepository(MessageEntity)
     const connectionRepository = database.getRepository(ConnectionEntity)
     messageService = new MessageService(messageRepository, connectionRepository)
-    service = new TopicNodeService(topicNodeRepository, connectionRepository, messageService)
+    service = new TopicNodeService(topicNodeRepository, connectionRepository)
 
     await connectionRepository.save({
       id: CONNECTION_ID,
@@ -101,29 +77,83 @@ describe('TopicNodeService batch save (SQLite)', () => {
     if (database?.isConnected) await database.close()
   })
 
-  it('keeps one row per node with the last snapshot and stores every message', async () => {
-    const first = makeSnapshot(1, 'first')
-    const second = makeSnapshot(2, 'second')
-    const third = makeSnapshot(3, 'third')
+  /** Mirrors the page: the packet updates the tree, then the connection saves the message. */
+  const receive = async (tree: TopicTreeNode[], ...messages: MessageModel[]) => {
+    for (const { topic, payload, qos, retain } of messages) {
+      const packet: any = { cmd: 'publish', topic, payload: Buffer.from(payload), qos, retain, dup: false }
+      updateTopicTreeNode(tree, { packet, connectionInfo: { id: CONNECTION_ID, host: 'broker' } as ConnectionModel })
+    }
+    await messageService.pushMsgsToConnection(messages, CONNECTION_ID)
+    return getSavedTopicNodes(tree, CONNECTION_ID, messages)
+  }
 
-    const result = await service.saveTopicNodesWithMessages([...first, ...second, ...third])
+  const findNode = (topic: string) => {
+    const label = topic.split('/').pop()
+    return topicNodeRepository.findOneOrFail({ where: { label }, relations: ['message', 'parent'] })
+  }
 
-    expect(result).to.deep.equal({ savedEntitiesCount: 4, savedMessagesCount: 3 })
+  it('links each node to the saved message without storing another copy', async () => {
+    const tree: TopicTreeNode[] = []
+    const topic = 'uns/site1/line1'
+    const nodes = [
+      ...(await receive(tree, received(topic, 'first'), received(topic, 'second'))),
+      ...(await receive(tree, received(topic, 'third'))),
+    ]
+
+    expect(await service.saveTopicNodes(nodes)).to.equal(4)
     expect(await topicNodeRepository.count()).to.equal(4)
+    expect((await messageRepository.find()).map((message) => message.payload).sort()).to.deep.equal([
+      'first',
+      'second',
+      'third',
+    ])
+
+    expect((await findNode('uns')).messageCount).to.equal(3)
+    const leaf = await findNode(topic)
+    expect(leaf).to.include({ messageCount: 3, subTopicCount: 0 })
+    expect(leaf.message!.payload).to.equal('third')
+    expect(leaf.parent!.id).to.equal(`${CONNECTION_ID}_0_0`)
+  })
+
+  it('keeps the message of a parent topic when only its subtopic receives messages', async () => {
+    const tree: TopicTreeNode[] = []
+    const nodes = [
+      ...(await receive(tree, received('plant', 'parent'))),
+      ...(await receive(tree, received('plant/line', 'child 1'))),
+    ]
+    await service.saveTopicNodes(nodes)
+    await service.saveTopicNodes(await receive(tree, received('plant/line', 'child 2')))
+
     expect(await messageRepository.count()).to.equal(3)
+    expect((await findNode('plant')).message!.payload).to.equal('parent')
+    expect((await findNode('plant')).messageCount).to.equal(3)
+    expect((await findNode('plant/line')).message!.payload).to.equal('child 2')
+  })
 
-    const uns = await topicNodeRepository.findOne(`${CONNECTION_ID}_0`)
-    expect(uns!.messageCount).to.equal(3)
+  it('keeps updating nodes after the tree is loaded again', async () => {
+    const tree: TopicTreeNode[] = []
+    await service.saveTopicNodes(await receive(tree, received('plant/line', 'before')))
 
-    const leaf = await topicNodeRepository.findOne(`${CONNECTION_ID}_0_0_0`, { relations: ['message', 'parent'] })
-    expect(leaf).to.exist
-    expect(leaf!.messageCount).to.equal(3)
-    expect(leaf!.subTopicCount).to.equal(0)
-    expect(leaf!.message!.payload).to.equal('third')
-    expect(leaf!.parent!.id).to.equal(`${CONNECTION_ID}_0_0`)
+    const reloaded = await service.getTree()
+    await service.saveTopicNodes(await receive(reloaded, received('plant/line', 'after'), received('plant/new', 'new')))
 
-    const payloads = (await messageRepository.find()).map((message) => message.payload).sort()
-    expect(payloads).to.deep.equal(['first', 'second', 'third'])
+    const [host] = await service.getTree()
+    expect(host.children!.map((node) => node.label)).to.deep.equal(['plant'])
+    expect(
+      host.children![0].children!.map((node) => [node.label, node.messageCount, node.message!.payload]),
+    ).to.deep.equal([
+      ['line', 2, 'after'],
+      ['new', 1, 'new'],
+    ])
+    expect(await messageRepository.count()).to.equal(3)
+  })
+
+  it('skips sent messages and topics missing from the tree', async () => {
+    const tree: TopicTreeNode[] = []
+    await receive(tree, received('plant', 'known'))
+    expect(getSavedTopicNodes(tree, CONNECTION_ID, [{ ...received('plant', 'sent'), out: true }])).to.deep.equal([])
+    expect(getSavedTopicNodes(tree, CONNECTION_ID, [received('plant/unknown', 'x')])).to.deep.equal([])
+    expect(getSavedTopicNodes(tree, 'other', [received('plant', 'x')])).to.deep.equal([])
   })
 
   describe('MessageService inserts', () => {
