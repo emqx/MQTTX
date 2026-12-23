@@ -177,6 +177,28 @@ describe('pending and established client lifecycle', () => {
     expect(context.clientConnected).to.equal(true)
   }
 
+  it('retires the automatic retry before a manual connection replaces it', async () => {
+    await establish()
+    const old = fake
+    Object.assign(old, { connected: false, reconnecting: true })
+    old.options.reconnectPeriod = 4000
+    old.emit('close')
+    expect(old.listenerCount('message')).to.equal(1)
+    fake = Object.assign(client(), { options: { protocol: 'mqtt' } })
+    try {
+      await context.connect()
+      fake.connected = true
+      fake.emit('connect', { properties: {} })
+      old.emit('connect', { properties: {} })
+      expect(old.disconnecting).to.equal(true)
+      expect(old.listenerCount('message')).to.equal(0)
+      expect(fake.listenerCount('message')).to.equal(1)
+      expect(state.activeConnection.a.client).to.equal(fake)
+    } finally {
+      tearDownMessagePipeline(old)
+    }
+  })
+
   it('keeps a pending client available to cancel and the Agent bridge without creating an active entry', async () => {
     await context.connect()
     expect(state.activeConnection).not.to.have.property('a')

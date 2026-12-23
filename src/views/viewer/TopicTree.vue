@@ -22,6 +22,8 @@
 
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator'
+import { Getter } from 'vuex-class'
+import { flushReceivedMessages } from '@/utils/connectionMessagePipeline'
 import { globalEventBus } from '@/utils/globalEventBus'
 import { AGENT_DATA_CHANGED, AgentDataChangedPayload } from '@/utils/ai/agent/agentEvents'
 import TreeView from '@/widgets/TreeView.vue'
@@ -48,6 +50,8 @@ function clampRatio(ratio: number): number {
   },
 })
 export default class TopicTree extends Vue {
+  @Getter('activeConnection') private activeConnection!: ActiveConnection
+  private disposed = false
   private data: TopicTreeNode[] = []
 
   private selectedNode: TopicTreeNode | null = null
@@ -179,6 +183,7 @@ export default class TopicTree extends Vue {
       this.infoPaneRatio = clampRatio(storedRatio)
     }
     await this.loadTopicTree()
+    if (this.disposed) return
     globalEventBus.on('packetReceive', this.handlePacketReceive)
     globalEventBus.on('messagesSaved', this.handleMessagesSaved)
     globalEventBus.on(AGENT_DATA_CHANGED, this.onAgentDataChanged)
@@ -189,11 +194,18 @@ export default class TopicTree extends Vue {
     if (domain === 'topic-tree') this.loadTopicTree()
   }
 
-  private beforeDestroy() {
+  private async beforeDestroy() {
+    this.disposed = true
     globalEventBus.off('packetReceive', this.handlePacketReceive)
-    globalEventBus.off('messagesSaved', this.handleMessagesSaved)
     globalEventBus.off(AGENT_DATA_CHANGED, this.onAgentDataChanged)
     this.stopResizing?.()
+    // Keep linking packets already shown in this tree until their message rows exist.
+    const pending = Object.values(this.activeConnection).flatMap(({ client }) => flushReceivedMessages(client))
+    try {
+      if (pending.length) await Promise.all(pending)
+    } finally {
+      globalEventBus.off('messagesSaved', this.handleMessagesSaved)
+    }
   }
 }
 </script>

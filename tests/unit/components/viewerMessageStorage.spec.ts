@@ -1,4 +1,7 @@
 import '../mocks/browserStorage'
+import { EventEmitter } from 'events'
+import type { MqttClient } from 'mqtt'
+import { tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
 import { expect } from 'chai'
 import { shallowMount, Wrapper } from '@vue/test-utils'
 import { globalEventBus } from '@/utils/globalEventBus'
@@ -9,7 +12,7 @@ import { Container } from 'typedi'
 import MessageService from '@/database/services/MessageService'
 import TopicNodeService from '@/database/services/TopicNodeService'
 
-const { saveMessage } = (ConnectionsDetail as any).options.methods
+const { saveMessage, onMessageArrived } = (ConnectionsDetail as any).options.methods
 const connection = { id: 'conn', host: 'broker', name: 'broker' } as ConnectionModel
 const log = { info: () => {}, debug: () => {}, error: () => {} }
 
@@ -39,10 +42,10 @@ describe('Viewer message storage', () => {
     Container.get = originalGet
   })
 
-  const open = async (page: any): Promise<Wrapper<any>> => {
+  const open = async (page: any, activeConnection = {}): Promise<Wrapper<any>> => {
     const wrapper = shallowMount(page, {
       mocks: { $t: (key: string) => key, $tc: (key: string) => key, $log: log },
-      computed: { theme: () => 'light' },
+      computed: { theme: () => 'light', activeConnection: () => activeConnection },
       stubs: {
         'el-tooltip': true,
         TrafficStatistics: { render: (h: any) => h('div'), methods: { updateChart: () => {} } },
@@ -75,6 +78,33 @@ describe('Viewer message storage', () => {
     }
     await receive('row-3', 'lab/temperature', '23')
     expect(savedNodes.some((node) => node.message?.id === 'row-3')).to.equal(false)
+  })
+
+  it('links the last buffered message when leaving before the next batch', async () => {
+    const client = new EventEmitter() as MqttClient
+    const wrapper = await open(TopicTree, { conn: { client } })
+    const packet = { cmd: 'publish', topic: 'lab/temperature', payload: Buffer.from('22'), qos: 1, retain: false }
+    const page = {
+      $log: log,
+      processReceivedMessage: () => ({ id: 'last', topic: packet.topic, payload: '22', qos: 1, out: false }),
+      printMessageLog: () => {},
+      renderMessage: () => {},
+      saveMessage,
+    }
+    const listeners = globalEventBus.listenerCount('messagesSaved')
+    try {
+      onMessageArrived.call(page, client, 'conn')
+      globalEventBus.emit('packetReceive', packet, connection)
+      client.emit('message', packet.topic, packet.payload, packet)
+      expect(inserted).to.be.empty
+      wrapper.destroy()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(inserted.map(({ id }) => id)).to.deep.equal(['last'])
+      expect(savedNodes.find((node) => node.message)?.message?.id).to.equal('last')
+      expect(globalEventBus.listenerCount('messagesSaved')).to.equal(listeners - 1)
+    } finally {
+      tearDownMessagePipeline(client)
+    }
   })
 
   it('shows traffic without saving the messages again', async function () {
