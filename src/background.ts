@@ -1,6 +1,6 @@
 import 'reflect-metadata' // Required by TypoORM.
 ;('use strict')
-import { app, protocol, BrowserWindow, ipcMain, shell, Menu } from 'electron'
+import { app, protocol, BrowserWindow, ipcMain, shell, Menu, nativeImage } from 'electron'
 import { createProtocol } from 'vue-cli-plugin-electron-builder/lib'
 import { quitAndRenameLogger } from './utils/logger'
 import { defaultWindowSize, restoreWindowState, saveWindowState } from './utils/windowStateManager'
@@ -36,6 +36,7 @@ let theme: Theme = 'light'
 let autoCheckUpdate = true
 const isDevelopment: boolean = process.env.NODE_ENV !== 'production'
 const isMac: boolean = process.platform === 'darwin'
+const appIconPath = `${__static}/icons/${process.platform === 'win32' ? 'app.ico' : '512x512.png'}`
 
 const getHardwareAccelerationSetting = (): boolean => {
   return getEnableHardwareAccelerationSetting(electronStore)
@@ -279,7 +280,7 @@ async function createWindow() {
     },
     titleBarStyle: isMac ? 'hidden' : 'default',
     backgroundColor: getBackgroundColor(),
-    icon: `${__static}/icons/${process.platform === 'win32' ? 'app.ico' : '512x512.png'}`,
+    icon: appIconPath,
   })
 
   initialize()
@@ -351,6 +352,17 @@ async function createWindow() {
 app.on('ready', async () => {
   dbReady = initializeDatabase()
   handleIpcMessages()
+
+  // macOS can keep the previous Dock icon after an in-place upgrade.
+  if (app.isPackaged && app.dock) {
+    try {
+      const icon = nativeImage.createFromPath(appIconPath)
+      if (!icon.isEmpty()) app.dock.setIcon(icon)
+    } catch (error) {
+      console.warn('Failed to refresh the Dock icon', error)
+    }
+  }
+
   // Install Vue Devtools on development mode
   if (isDevelopment && !process.env.IS_TEST) {
     try {
