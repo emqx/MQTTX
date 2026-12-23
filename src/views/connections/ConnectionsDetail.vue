@@ -2371,7 +2371,8 @@ export default class ConnectionsDetail extends Vue {
     Object.keys(this.activeConnection).forEach((connectionID: string) => {
       const $connection = this.activeConnection[connectionID]
       const { client } = $connection
-      if (client.connected) {
+      const isReconnecting = client.reconnecting && !client.disconnecting
+      if (client.connected || isReconnecting) {
         // The client outlives the page, so it may still hold the previous page's pipeline; onMessageArrived
         // replaces it, which keeps exactly one message listener bound to the page that is currently mounted
         this.onMessageArrived(client, connectionID)

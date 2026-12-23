@@ -165,6 +165,28 @@ describe('Desktop message ingest', () => {
       }
     })
 
+    it('hands a reconnecting client over to the page that opens', () => {
+      const { client, receive, saved } = connect(4000)
+      const savedByPage: string[] = []
+      const page: any = {
+        ...contextFor(),
+        onClose: () => {},
+        changeActiveConnection: () => {},
+        activeConnection: { conn: { client } },
+        saveMessage: (_: string, messages: MessageModel[]) =>
+          savedByPage.push(...messages.map(({ payload }) => payload)),
+      }
+      client.emit('close')
+      Object.assign(client, { connected: false, reconnecting: true, disconnecting: false })
+      methods.setClientsMessageListener.call(page)
+      receive('after')
+      client.disconnecting = true
+      methods.setClientsMessageListener.call(page)
+      receive('stopped')
+      expect(savedByPage).to.deep.equal(['after'])
+      expect(saved).to.deep.equal([])
+    })
+
     it('saves buffered messages and stops when the client will not reconnect', () => {
       const closed = connect(0)
       closed.receive('before')
