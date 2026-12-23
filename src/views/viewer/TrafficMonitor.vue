@@ -50,7 +50,6 @@ import { calculateTrafficRates, transformTrafficMessages } from '@/utils/systemT
 import useServices from '@/database/useServices'
 import time from '@/utils/time'
 import { MessageQueue } from '@/utils/messageQueue'
-import { getMessageId } from '@/utils/idGenerator'
 import TimeRangeSelect from '@/components/TimeRangeSelect.vue'
 
 interface StoreMessageModel extends MessageModel {
@@ -257,7 +256,6 @@ export default class TrafficMonitor extends Vue {
    */
   private createMessage(packet: IPublishPacket): MessageModel {
     return {
-      id: getMessageId(),
       topic: packet.topic,
       payload: packet.payload.toString(),
       createAt: time.getNowDate(),
