@@ -26,7 +26,7 @@
 
 当需要下载文件安装时，我们建议您优先选择下载 `dmg` 格式的安装包。同时，您也可以选择下载 `mac.zip` 的压缩包，解压后即可使用。
 
-**MQTTX 1.13.2 系统要求**：macOS 12 或更高版本。请根据 Mac 的处理器选择 Intel 或 Apple Silicon 安装包。
+**系统要求**：macOS 12 或更高版本。请根据 Mac 的处理器选择 Intel 或 Apple Silicon 安装包。
 
 对于习惯使用命令行的 macOS 用户，您可以选择使用 [brew cask](https://formulae.brew.sh/cask/mqttx) 来安装 MQTTX：
 

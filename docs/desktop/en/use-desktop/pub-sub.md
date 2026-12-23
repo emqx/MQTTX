@@ -52,8 +52,6 @@ From v1.14.0, MQTTX can send several messages on one topic as a single MQTT pack
 
 MQTTX prefixes each message with its byte length using the shortest MQTT Variable Byte Integer (VBI). Check that your broker and subscribers support this format before publishing.
 
-> **Upgrading from an earlier build?** The earlier format used a fixed two-byte length prefix and the same `v1` label. Negotiation cannot tell the formats apart, and the same bytes can decode into different messages. Before switching to VBI, end sessions that used the earlier format and isolate their queued and retained batches.
-
 ### Send a batch
 
 1. Open **Settings > Advanced** and turn on **Enable Batch publishing**.
@@ -69,8 +67,6 @@ MQTTX prefixes each message with its byte length using the shortest MQTT Variabl
 The line below the editor shows the message count and payload size. The three lines above take 33 bytes, including three one-byte length prefixes. If the batch exceeds the limits, MQTTX Desktop blocks the entire batch.
 
 ![Batch publishing and received message](./assets/batch-publish.png)
-
-The screenshots show an earlier build. The seven sensor readings shown as 243 bytes take 236 bytes with VBI.
 
 `Plaintext`, `JSON`, `Hex` and `Base64` are supported, and each line is encoded in the selected format: one complete JSON value per line, Hex as bytes such as `01 FF`, Base64 as encoded text such as `QQ==`. An empty line is an empty message; the final newline does not add one. If a line is invalid, MQTTX shows which line and does not send.
 
