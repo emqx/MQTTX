@@ -81,6 +81,7 @@
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import { Getter } from 'vuex-class'
 import fs from 'fs'
+import _ from 'lodash'
 import { dialog } from '@electron/remote'
 import MyDialog from './MyDialog.vue'
 import useServices from '@/database/useServices'
@@ -100,10 +101,6 @@ interface ImportForm {
   filePath: string
   fileName: string
   fileContent: ConnectionBackupRecord[]
-}
-
-interface XMLParentElement {
-  [propName: string]: any
 }
 
 @Component({
@@ -307,15 +304,14 @@ export default class ImportData extends Vue {
       ignoreAttributes: true,
       ignoreCdata: true,
       ignoreDoctype: true,
-    }) as XMLParentElement
+    }) as any
     // { root: { oneConnection: {} or [] } }, or { root: {} } for a single connection
     const connections = recoverXMLElement('root', root.oneConnection ?? root)
-    const toArray = (value: any): any[] => (value == null ? [] : [value].flat())
-    return toArray(connections).map((connection) => ({
+    return _.castArray(connections ?? []).map((connection) => ({
       ...connection,
-      // An empty list is missing from older exports, and a list with one item is not an array.
-      messages: toArray(connection.messages),
-      subscriptions: toArray(connection.subscriptions),
+      // An empty list is null in older exports, and a list with one item is not an array.
+      messages: _.castArray(connection.messages ?? []),
+      subscriptions: _.castArray(connection.subscriptions ?? []),
     }))
   }
 
