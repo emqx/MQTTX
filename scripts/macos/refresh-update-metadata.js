@@ -16,15 +16,16 @@ const packages = ['mac.zip', 'arm64-mac.zip'].map((suffix) => `MQTTX-${version}-
 packages.push(`MQTTX-${version}.dmg`, `MQTTX-${version}-arm64.dmg`)
 assert.strictEqual(feed.version, version)
 assert.deepStrictEqual(feed.files.map(({ url }) => url).sort(), [...packages].sort())
-// Older clients read the top-level fields, which must stay on the Intel ZIP.
-assert.strictEqual(feed.path, packages[0])
 
-for (const entry of feed.files) {
-  const file = path.join(directory, entry.url)
+// electron-builder lists whichever ZIP it finishes first. Use a fixed order instead.
+feed.files = packages.map((url) => {
+  const file = path.join(directory, url)
   const args = ['blockmap', '--input', file, '--output', `${file}.blockmap`]
   const { sha512, size } = JSON.parse(execFileSync(appBuilderPath, args, { encoding: 'utf8' }))
-  Object.assign(entry, { sha512, size })
-  if (entry.url === feed.path) feed.sha512 = sha512
-}
+  return { url, sha512, size }
+})
+// Older clients only read these two fields, which must describe the Intel ZIP.
+feed.path = feed.files[0].url
+feed.sha512 = feed.files[0].sha512
 fs.writeFileSync(manifest, yaml.dump(feed, { lineWidth: -1 }))
 console.log(fs.readFileSync(manifest, 'utf8'))

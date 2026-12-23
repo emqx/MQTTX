@@ -222,12 +222,36 @@ jobs:
             codesign --verify --strict --check-notarization -R=notarized "$binary"
             codesign -dvv "$binary" 2>&1 | grep -xF "Authority=$SIGN_IDENTITY"
           fi
-      - name: Smoke-test the CLI
+      # Uses the published formula, and only replaces its download with this run's archive.
+      - name: Install the CLI with Homebrew
+        working-directory: cli/release
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: |
+          brew tap emqx/mqttx
+          archive=$PWD/mqttx-cli-macos-$ARCH.tar.gz
+          sha256=$(shasum -a 256 "$archive" | cut -d' ' -f1)
+          version=$(jq -r .version ../package.json)
+          sed -i '' -E -e "s|^( *url) .*|\1 \"file://$archive\"|" \
+            -e "s|^( *sha256) .*|\1 \"$sha256\"; version \"$version\"|" \
+            "$(brew --repository emqx/mqttx)/Formula/mqttx-cli.rb"
+          brew install emqx/mqttx/mqttx-cli
+          brew test emqx/mqttx/mqttx-cli
+          # Homebrew must not change the signed binary.
+          cmp "mqttx-cli-macos-$ARCH" "$(brew --prefix mqttx-cli)/bin/mqttx"
+      - name: Smoke-test the installed CLI
         working-directory: cli
         run: |
           command -v yarn >/dev/null 2>&1 || npm install -g yarn@1
           yarn install --frozen-lockfile
           yarn build
-          node --input-type=module - "release/mqttx-cli-macos-$ARCH" < ../scripts/smoke-test-cli.mjs
+          node --input-type=module - "$(command -v mqttx)" < ../scripts/smoke-test-cli.mjs
+      # Desktop and the manual download instructions install the raw binary like this.
+      - name: Install the raw CLI binary
+        working-directory: cli/release
+        run: |
+          brew uninstall mqttx-cli
+          sudo install "mqttx-cli-macos-$ARCH" /usr/local/bin/mqttx
+          test "$(cd / && /usr/local/bin/mqttx --version | head -1)" = "$(jq -r .version ../package.json)"
       - name: Verify and start Desktop
         run: scripts/macos/verify-desktop.sh dist_electron "$ARCH"
