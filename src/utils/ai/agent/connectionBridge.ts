@@ -1,5 +1,6 @@
 import Vue from 'vue'
 import type { MqttClient } from 'mqtt'
+import { onWebSocketRefused } from '@/utils/webSocketErrors'
 
 const CONNECTION_ERROR_CODES = new Set([
   'ECONNREFUSED',
@@ -19,11 +20,17 @@ const CONNECTION_ERROR_CODES = new Set([
   'ERR_TLS_CERT_ALTNAME_INVALID',
 ])
 
-/** TLS errors can contain local paths and certificate data. Only share known codes with the Agent. */
+const WEBSOCKET_STATUS_ERROR = /^Unexpected server response: \d{3}$/
+
+/**
+ * TLS errors can contain local paths and certificate data. Only share known codes, and the HTTP status of
+ * a refused WebSocket connection, with the Agent.
+ */
 export const connectionErrorSummary = (error: unknown): string => {
   const code = (error as { code?: unknown })?.code ?? (error instanceof Error ? error.message : undefined)
   if (typeof code === 'number' && Number.isInteger(code) && code >= 0 && code <= 255) return `MQTT reason code ${code}`
-  return typeof code === 'string' && CONNECTION_ERROR_CODES.has(code) ? code : 'Connection failed'
+  if (typeof code !== 'string') return 'Connection failed'
+  return CONNECTION_ERROR_CODES.has(code) || WEBSOCKET_STATUS_ERROR.test(code) ? code : 'Connection failed'
 }
 
 /**
@@ -163,6 +170,8 @@ export class ConnectionBridge {
 
       client.once!('connect', onConnect)
       client.once!('error', onError)
+      // MQTT.js closes a refused WebSocket connection without an error event
+      onWebSocketRefused(client as MqttClient, (reason) => onError(new Error(reason)))
     })
   }
 
