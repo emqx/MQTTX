@@ -12,13 +12,12 @@ const mqtt = createRequire(path.join(process.cwd(), 'package.json'))('mqtt')
 describe('WebSocket connection errors', () => {
   let server: net.Server
   let client: MqttClient
-  const sockets: net.Socket[] = []
 
-  const connect = async (options: IClientOptions, protocol = 'ws') => {
+  const connect = async (options: IClientOptions) => {
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     const reasons: string[] = []
     const { port } = server.address() as AddressInfo
-    client = mqtt.connect(`${protocol}://127.0.0.1:${port}/wrong`, options)
+    client = mqtt.connect(`ws://127.0.0.1:${port}/wrong`, options)
     client.on('error', () => {})
     onWebSocketRefused(client, (reason) => reasons.push(reason))
     return reasons
@@ -27,7 +26,6 @@ describe('WebSocket connection errors', () => {
 
   afterEach(async () => {
     await new Promise<void>((resolve) => client.end(true, {}, () => resolve()))
-    sockets.splice(0).forEach((socket) => socket.destroy())
     await new Promise((resolve) => server.close(resolve))
   })
 
@@ -47,7 +45,7 @@ describe('WebSocket connection errors', () => {
   })
 
   it('stays silent when the connection times out or is cancelled', async () => {
-    server = net.createServer((socket) => sockets.push(socket.on('error', () => {})))
+    server = net.createServer((socket) => socket.on('error', () => {}).resume())
     const reasons = await connect({ reconnectPeriod: 5, connectTimeout: 30 })
     await next('reconnect')
     client.end(true)
