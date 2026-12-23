@@ -165,6 +165,8 @@ module.exports = {
       },
       builderOptions: {
         beforePack: require('./scripts/prepare-keyring'),
+        // Notarizes the app before it is packaged, only when CI has set up its signing keychain.
+        afterSign: require('./scripts/macos/notarize'),
         productName: 'MQTTX',
         publish: [
           {
@@ -202,6 +204,7 @@ module.exports = {
           ],
         },
         mac: {
+          forceCodeSigning: Boolean(process.env.MACOS_KEYCHAIN),
           files: ['!node_modules/@napi-rs/keyring-!(darwin-${arch})/**/*'],
           icon: './public/icons/mac/Icon.icns',
           target: [
