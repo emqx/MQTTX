@@ -6,29 +6,8 @@ const emptyObject = 'EMPTY_OBJECT'
 
 const specialDataTypes = [typeNull, typeUndefined, emptyString, emptyArray, emptyObject]
 
-// properties with string values may be 'number'
-const stringProps = [
-  'clientId',
-  'name',
-  'mqttVersion',
-  'password',
-  'topic',
-  'username',
-  'lastWillPayload',
-  'lastWillTopic',
-  'contentType',
-  'host',
-  'path',
-  'ca',
-  'cert',
-  'key',
-  'payload',
-  'alias',
-  'responseTopic',
-  'correlationData',
-  'authenticationMethod',
-  'authenticationData',
-]
+// Stands for every MQTT user property, because its own name can match one of the fields below.
+const userProperty = 'userProperty'
 
 // Text that cannot be null. Desktop v1.12.1 to v1.14.0 exported it as an empty XML element.
 const requiredStringProps = [
@@ -42,6 +21,23 @@ const requiredStringProps = [
   'payload',
   'lastWillTopic',
   'lastWillPayload',
+  userProperty,
+]
+
+// properties with string values may be 'number'
+const stringProps = [
+  ...requiredStringProps,
+  'clientId',
+  'name',
+  'mqttVersion',
+  'topic',
+  'contentType',
+  'host',
+  'alias',
+  'responseTopic',
+  'correlationData',
+  'authenticationMethod',
+  'authenticationData',
 ]
 
 /** `JSON.stringify` replacer that marks the values an XML element cannot tell apart when it is empty. */
@@ -79,9 +75,9 @@ const recoverSpecialDataTypesFromString = (jsonString: string) => {
     .replace(new RegExp(`"${emptyObject}"`, 'g'), '{}')
 }
 
-const recoverXMLText = (key: string, text: string, isUserProperty: boolean) => {
+const recoverXMLText = (key: string, text: string) => {
   if (specialDataTypes.includes(text)) return recoverSpecialDataTypes(text)
-  if (isUserProperty || stringProps.includes(key)) return text
+  if (stringProps.includes(key)) return text
   const lowerText = text.toLowerCase()
   if (lowerText === 'true' || lowerText === 'false') return lowerText === 'true'
   // Keep the trailing zero of values such as a version number.
@@ -91,20 +87,22 @@ const recoverXMLText = (key: string, text: string, isUserProperty: boolean) => {
 }
 
 const recoverEmptyXMLElement = (key: string) => {
-  if (key === 'messages' || key === 'subscriptions') return []
   if (key === 'properties' || key === 'userProperties') return {}
   return requiredStringProps.includes(key) ? '' : null
 }
 
 /** Recover the exported value of an element parsed by xml-js in compact mode. */
-const recoverXMLElement = (key: string, element: any, isUserProperty = false): any => {
-  if (Array.isArray(element)) return element.map((item) => recoverXMLElement(key, item, isUserProperty))
+const recoverXMLElement = (key: string, element: any): any => {
+  if (Array.isArray(element)) return element.map((item) => recoverXMLElement(key, item))
   // Comments split the text of an element into several parts.
-  if ('_text' in element) return recoverXMLText(key, [].concat(element._text).join(''), isUserProperty)
+  if ('_text' in element) return recoverXMLText(key, [].concat(element._text).join(''))
   const children = Object.keys(element)
-  if (!children.length) return isUserProperty ? '' : recoverEmptyXMLElement(key)
+  if (!children.length) return recoverEmptyXMLElement(key)
   return Object.fromEntries(
-    children.map((child) => [child, recoverXMLElement(child, element[child], key === 'userProperties')]),
+    children.map((child) => [
+      child,
+      recoverXMLElement(key === 'userProperties' ? userProperty : child, element[child]),
+    ]),
   )
 }
 
