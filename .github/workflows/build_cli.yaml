@@ -9,14 +9,18 @@ on:
     types:
       - published
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
-  attestations: read
 
 jobs:
   build_packages:
-    if: github.event_name != 'workflow_dispatch'
+    if: inputs.release || github.event_name == 'pull_request'
     name: Build and smoke-test ${{ matrix.target }}
     strategy:
       fail-fast: false
@@ -68,25 +72,14 @@ jobs:
           yarn install --frozen-lockfile
           yarn build
       - name: Package binary
-        if: runner.os != 'macOS' || github.event_name != 'release'
         run: |
           node_major=$(tr -d '[:space:]' < .nvmrc)
           yarn package --targets "node$node_major-$TARGET" --output "$BINARY"
       - name: Ad-hoc sign macOS binary
-        if: runner.os == 'macOS' && github.event_name != 'release'
+        if: runner.os == 'macOS'
         run: |
           codesign --sign - --force "$BINARY"
           codesign -v "$BINARY"
-      - name: Download the notarized macOS binary
-        if: runner.os == 'macOS' && github.event_name == 'release'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download "$GITHUB_REF_NAME" --pattern "mqttx-cli-$TARGET" --dir release
-          gh attestation verify "$BINARY" --repo "$GITHUB_REPOSITORY" --source-ref "$GITHUB_REF" \
-            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release_macos.yaml"
-          chmod 755 "$BINARY"
-          codesign --verify --strict --check-notarization -R=notarized "$BINARY"
       - name: Smoke-test binary
         timeout-minutes: 5
         run: |
@@ -96,45 +89,13 @@ jobs:
           fi
           "${runner[@]}" scripts/smoke-test.mjs "$BINARY"
       - uses: actions/upload-artifact@v4
-        if: runner.os != 'macOS' || github.event_name != 'release'
+        # Releases use the notarized macOS binaries from release_macos.yaml.
+        if: runner.os != 'macOS' || !inputs.release
         with:
           name: mqttx-cli-${{ matrix.target }}
           path: cli/release/mqttx-cli*
           if-no-files-found: error
           retention-days: 3
-
-  publish_binaries:
-    if: github.event_name == 'release'
-    needs: build_packages
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: mqttx-cli-*
-          path: release
-          merge-multiple: true
-      - name: Upload CLI binaries
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.event.release.tag_name }}
-        run: |
-          cd release
-          # Keep successful uploads on retry. Rebuilds need not be byte-identical.
-          uploaded=$(gh release view "$TAG" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')
-          pending=()
-          for file in mqttx-cli-{linux,alpine}-{x64,arm64} mqttx-cli-win-{x64,arm64}.exe; do
-            test -s "$file"
-            grep -Fxq "$file" <<< "$uploaded" || pending+=("$file")
-          done
-          (( ${#pending[@]} )) || exit 0
-          if grep -Fxq SHA256SUMS <<< "$uploaded"; then
-            echo "::error::SHA256SUMS is already published, but ${pending[*]} are missing. Restore the original files."
-            exit 1
-          fi
-          gh release upload "$TAG" "${pending[@]}"
 
   publish_docker:
     if: github.event_name == 'release' && !github.event.release.prerelease
@@ -172,7 +133,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
 
   publish_npm:
-    if: (github.event_name == 'release' && !github.event.release.prerelease) || github.event_name == 'workflow_dispatch'
+    if: (github.event_name == 'release' && !github.event.release.prerelease) || (github.event_name == 'workflow_dispatch' && !inputs.release)
     runs-on: ubuntu-22.04
     permissions:
       contents: read

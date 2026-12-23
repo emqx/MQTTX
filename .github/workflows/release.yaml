@@ -1,0 +1,100 @@
+name: release
+
+# A v* tag builds every package and uploads them to the release draft and the CDN.
+# A manual run is a rehearsal: it builds, signs and checks the same packages, but uploads nothing.
+# Pull requests do the same with an ad-hoc signature and no credentials.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/release.yaml'
+      - '.github/workflows/release_macos.yaml'
+      - 'scripts/release-packages.sh'
+      - 'scripts/macos/**'
+      - 'cli/scripts/**'
+      - 'vue.config.js'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Check the version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          desktop=$(jq -r .version package.json)
+          cli=$(jq -r .version cli/package.json)
+          if [[ $cli != "$desktop" ]]; then
+            echo "::error::The CLI is version $cli, but Desktop is version $desktop."
+            exit 1
+          fi
+          [[ $GITHUB_REF_TYPE == tag ]] || exit 0
+          if [[ $GITHUB_REF_NAME != "v$desktop" ]]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but the packages are version $desktop."
+            exit 1
+          fi
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+          if [[ $status != behind && $status != identical ]]; then
+            echo "::error::The tagged commit is not on main."
+            exit 1
+          fi
+
+  desktop:
+    name: Desktop
+    needs: check
+    uses: ./.github/workflows/build_packages.yaml
+
+  cli:
+    name: CLI
+    needs: check
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/build_cli.yaml
+
+  macos:
+    name: macOS
+    needs: check
+    uses: ./.github/workflows/release_macos.yaml
+    secrets: inherit
+
+  upload:
+    name: Check and upload all packages
+    needs: [desktop, cli, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '{desktop-*,mqttx-cli-*,macos-*}'
+          path: packages
+          merge-multiple: true
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: github.ref_type == 'tag'
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_DEFAULT_REGION }}
+      - run: scripts/release-packages.sh packages ${{ github.ref_type == 'tag' && 'upload' || '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          AWS_S3_BUCKET: ${{ secrets.AWS_S3_BUCKET }}

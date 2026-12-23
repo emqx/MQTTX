@@ -1,26 +1,13 @@
 name: macOS release packages
 
-# Run it from a release tag to add the macOS packages to that release's draft. A run from main is
-# a rehearsal. Pull requests run the same steps with an ad-hoc signature and no credentials.
 on:
-  workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/release_macos.yaml'
-      - 'scripts/macos/**'
-      - 'cli/scripts/**'
-      - 'vue.config.js'
+  workflow_call:
 
 permissions:
   contents: read
 
-concurrency:
-  group: macos-release-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 env:
   SIGN_IDENTITY: "${{ github.event_name == 'pull_request' && '-' || 'Developer ID Application: EMQ Sweden AB (26N6HYJLZA)' }}"
-  ARTIFACT_SUFFIX: ${{ github.ref_type != 'tag' && '-test' || '' }}
 
 jobs:
   build-cli:
@@ -39,26 +26,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Check the version and the release tag
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cli=$(jq -r .version package.json)
-          desktop=$(jq -r .version ../package.json)
-          if [[ $cli != "$desktop" ]]; then
-            echo "::error::The CLI is version $cli, but Desktop is version $desktop."
-            exit 1
-          fi
-          [[ $GITHUB_REF_TYPE == tag ]] || exit 0
-          if [[ $GITHUB_REF_NAME != "v$cli" ]]; then
-            echo "::error::The tag is $GITHUB_REF_NAME, but the packages are version $cli."
-            exit 1
-          fi
-          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
-          if [[ $status != behind && $status != identical ]]; then
-            echo "::error::The tagged commit is not on main."
-            exit 1
-          fi
       - uses: actions/setup-node@v4
         with:
           node-version-file: cli/.nvmrc
@@ -126,7 +93,7 @@ jobs:
           cp release/mqttx-cli-macos-x64.tar.gz release/mqttx-cli.tar.gz
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-cli${{ env.ARTIFACT_SUFFIX }}
+          name: macos-cli
           path: release/mqttx-cli*
           if-no-files-found: error
           compression-level: 0
@@ -166,7 +133,7 @@ jobs:
         run: node scripts/macos/refresh-update-metadata.js dist_electron
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-desktop${{ env.ARTIFACT_SUFFIX }}
+          name: macos-desktop
           path: |
             dist_electron/MQTTX-*.dmg
             dist_electron/MQTTX-*.zip
@@ -202,7 +169,7 @@ jobs:
           node-version-file: cli/.nvmrc
       - uses: actions/download-artifact@v4
         with:
-          name: macos-cli${{ env.ARTIFACT_SUFFIX }}
+          name: macos-cli
           path: cli/release
       - name: Check the signature
         env:
@@ -247,51 +214,6 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: macos-desktop${{ env.ARTIFACT_SUFFIX }}
+          name: macos-desktop
           path: dist_electron
       - run: scripts/macos/verify-desktop.sh dist_electron ${{ matrix.arch }}
-
-  draft:
-    name: Add to the release draft
-    if: github.event_name != 'pull_request'
-    needs: [verify-cli, verify-desktop]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: macos-*
-          path: release
-          merge-multiple: true
-      - uses: actions/attest-build-provenance@v4
-        with:
-          subject-path: release/*
-      - name: Check the attestations
-        run: |
-          for file in release/*; do
-            gh attestation verify "$file" --repo "$GH_REPO" --source-ref "$GITHUB_REF" \
-              --signer-workflow "$GH_REPO/.github/workflows/release_macos.yaml"
-          done
-      - name: Upload
-        if: github.ref_type == 'tag'
-        run: |
-          tag=$GITHUB_REF_NAME
-          gh release view "$tag" > /dev/null || gh release create "$tag" --draft --verify-tag --title "$tag" --notes ''
-          options=()
-          # Only a draft may get new files for old names.
-          if [[ $(gh release view "$tag" --json isDraft --jq .isDraft) == true ]]; then options=(--clobber); fi
-          gh release upload "$tag" release/* "${options[@]}"
-          (cd release && sha256sum -- *) | sort > built
-          gh release view "$tag" --json assets --jq '.assets[] | "\(.digest | ltrimstr("sha256:"))  \(.name)"' | sort > uploaded
-          missing=$(comm -23 built uploaded)
-          if [[ -n $missing ]]; then
-            echo "::error::The draft does not have these files: $missing"
-            exit 1
-          fi
