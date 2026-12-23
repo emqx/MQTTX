@@ -63,14 +63,30 @@ jobs:
       id-token: write
     uses: ./.github/workflows/build_cli.yaml
 
+  macos-pr:
+    name: macOS checks
+    needs: check
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/release_macos.yaml
+
   macos:
     name: macOS
     needs: check
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/release_macos.yaml
+    # The called jobs still require approval in macos-release. Without inheritance
+    # GitHub resolves even their environment secrets to empty strings (actions/runner#4453).
+    secrets: inherit
 
   upload:
     name: Check and upload all packages
-    needs: [check, desktop, cli, macos]
+    needs: [check, desktop, cli, macos-pr, macos]
+    # One macOS job is intentionally skipped. Require the selected job to succeed.
+    if: >-
+      !cancelled() && needs.check.result == 'success' &&
+      needs.desktop.result == 'success' && needs.cli.result == 'success' &&
+      ((github.event_name == 'pull_request' && needs.macos-pr.result == 'success' && needs.macos.result == 'skipped') ||
+       (github.event_name != 'pull_request' && needs.macos.result == 'success' && needs.macos-pr.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
