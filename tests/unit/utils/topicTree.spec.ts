@@ -45,7 +45,7 @@ const connectionInfo: ConnectionModel = {
 }
 
 describe('Topic Tree Functions', () => {
-  it('should update topic tree data with IDs and return updated nodes', () => {
+  it('should update topic tree data with IDs', () => {
     const currentTree: TopicTreeNode[] = []
     const packet: IPublishPacket = {
       cmd: 'publish',
@@ -56,12 +56,11 @@ describe('Topic Tree Functions', () => {
       retain: false,
     }
 
-    const result = updateTopicTreeNode(currentTree, { packet, connectionInfo })
+    updateTopicTreeNode(currentTree, { packet, connectionInfo })
 
     expect(currentTree).to.have.lengthOf(1)
-    expect(result.updatedNodes).to.have.lengthOf(4) // Host + sensors + temperature + living-room
-
-    const updatedNodes = result.updatedNodes
+    const updatedNodes = flattenTopicTree(currentTree[0])
+    expect(updatedNodes).to.have.lengthOf(4) // Host + sensors + temperature + living-room
 
     // Check tree structure
     expect(currentTree[0].id).to.equal('test-connection-id')
@@ -89,7 +88,7 @@ describe('Topic Tree Functions', () => {
     })
   })
 
-  it('should correctly update complex tree structure and return accurate updatedNodes', () => {
+  it('should correctly update complex tree structure', () => {
     // 初始树结构
     const initialTree: TopicTreeNode[] = [
       {
@@ -128,7 +127,6 @@ describe('Topic Tree Functions', () => {
           qos: 1,
           retain: false,
         } as IPublishPacket,
-        expectedUpdatedNodesCount: 3,
         expectedUpdatedNodeIds: ['test-connection-id_0_0', 'test-connection-id_0', 'test-connection-id'],
       },
       {
@@ -140,7 +138,6 @@ describe('Topic Tree Functions', () => {
           qos: 1,
           retain: false,
         } as IPublishPacket,
-        expectedUpdatedNodesCount: 3,
         expectedUpdatedNodeIds: ['test-connection-id_0_1', 'test-connection-id_0', 'test-connection-id'],
       },
       {
@@ -152,7 +149,6 @@ describe('Topic Tree Functions', () => {
           qos: 1,
           retain: false,
         } as IPublishPacket,
-        expectedUpdatedNodesCount: 4,
         expectedUpdatedNodeIds: [
           'test-connection-id_1_0_0',
           'test-connection-id_1_0',
@@ -165,17 +161,17 @@ describe('Topic Tree Functions', () => {
     const currentTree = initialTree
 
     testCases.forEach((testCase) => {
-      const result = updateTopicTreeNode(currentTree, { packet: testCase.packet, connectionInfo })
+      const countsBefore = new Map(flattenTopicTree(currentTree[0]).map((node) => [node.id, node.messageCount]))
+      updateTopicTreeNode(currentTree, { packet: testCase.packet, connectionInfo })
 
-      expect(result.updatedNodes.length, `${testCase.description}: Incorrect number of updated nodes`).to.equal(
-        testCase.expectedUpdatedNodesCount,
+      const updatedNodes = flattenTopicTree(currentTree[0]).filter(
+        (node) => node.messageCount !== (countsBefore.get(node.id) ?? 0),
       )
-
-      const updatedNodeIds = result.updatedNodes.map((node) => node.id)
+      const updatedNodeIds = updatedNodes.map((node) => node.id)
       expect(updatedNodeIds, `${testCase.description}: Incorrect updated node IDs`).to.have.members(
         testCase.expectedUpdatedNodeIds,
       )
-      result.updatedNodes.forEach((node) => {
+      updatedNodes.forEach((node) => {
         if (node.id === testCase.expectedUpdatedNodeIds[0]) {
           expect(node.message?.payload, `${testCase.description}: Incorrect leaf node payload`).to.equal(
             testCase.packet.payload.toString(),
@@ -198,7 +194,7 @@ describe('Topic Tree Functions', () => {
     })
   })
 
-  it('should update existing tree node and return only changed nodes', () => {
+  it('should update existing tree node', () => {
     const currentTree: TopicTreeNode[] = [
       {
         id: 'test-connection-id',
@@ -219,11 +215,11 @@ describe('Topic Tree Functions', () => {
       retain: false,
     }
 
-    const result = updateTopicTreeNode(currentTree, { packet, connectionInfo })
+    updateTopicTreeNode(currentTree, { packet, connectionInfo })
 
-    expect(result.updatedNodes).to.have.lengthOf(3) // Host + sensors + temperature
-    expect(result.updatedNodes[2].id).to.equal('test-connection-id')
-    expect(result.updatedNodes[2].messageCount).to.equal(1)
+    expect(flattenTopicTree(currentTree[0])).to.have.lengthOf(3) // Host + sensors + temperature
+    expect(currentTree[0].id).to.equal('test-connection-id')
+    expect(currentTree[0].messageCount).to.equal(1)
   })
 
   it('should update subTopicCounts correctly', () => {
@@ -524,27 +520,19 @@ describe('Topic Tree In-Place Updates', () => {
     expect(tree[0].children![0].children![1].label).to.equal('c')
   })
 
-  it('keeps updatedNodes order, ids, payload and parentId unchanged', () => {
+  it('sets the ids, payload and parentId of new nodes', () => {
     const tree: TopicTreeNode[] = []
-    const result = updateTopicTreeNode(tree, {
-      packet: makePublishPacket('sensors/temperature/living-room'),
-      connectionInfo,
-    })
+    updateTopicTreeNode(tree, { packet: makePublishPacket('sensors/temperature/living-room'), connectionInfo })
 
-    expect(result.updatedNodes.map((node) => node.id)).to.deep.equal([
-      'test-connection-id_0',
-      'test-connection-id_0_0',
-      'test-connection-id_0_0_0',
-      'test-connection-id',
+    const [sensors] = tree[0].children!
+    const [temperature] = sensors.children!
+    const [livingRoom] = temperature.children!
+    expect([sensors, temperature, livingRoom].map(({ id, parentId }) => [id, parentId])).to.deep.equal([
+      ['test-connection-id_0', 'test-connection-id'],
+      ['test-connection-id_0_0', 'test-connection-id_0'],
+      ['test-connection-id_0_0_0', 'test-connection-id_0_0'],
     ])
-    expect(result.updatedNodes.map((node) => node.parentId)).to.deep.equal([
-      'test-connection-id',
-      'test-connection-id_0',
-      'test-connection-id_0_0',
-      undefined,
-    ])
-    expect(result.updatedNodes[2].message?.payload).to.equal('payload')
-    expect(result.updatedNodes[3].messageCount).to.equal(1)
+    expect(livingRoom.message?.payload).to.equal('payload')
   })
 
   it('reports newNodeParentId only when new nodes attach below an existing node', () => {

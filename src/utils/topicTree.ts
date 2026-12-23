@@ -26,7 +26,7 @@ function getChildIndex(node: TopicTreeNode): Map<string, TopicTreeNode> {
  *
  * @param currentTree - The current state of the topic tree.
  * @param rawData - An object containing the MQTT packet and connection information.
- * @returns The updated nodes and `newNodeParentId`.
+ * @returns `newNodeParentId`, the existing node that new nodes were added below, if any.
  */
 export function updateTopicTreeNode(
   currentTree: TopicTreeNode[],
@@ -34,10 +34,7 @@ export function updateTopicTreeNode(
     packet: IPublishPacket
     connectionInfo: ConnectionModel
   },
-): {
-  updatedNodes: TopicTreeNode[]
-  newNodeParentId?: string
-} {
+): { newNodeParentId?: string } {
   const { packet, connectionInfo } = rawData
   const { topic, payload, qos, retain, properties } = packet
   const payloadString = Buffer.from(payload).toString()
@@ -46,7 +43,6 @@ export function updateTopicTreeNode(
   const currentProperties = properties ?? {}
 
   let hostNode = currentTree.find((node) => node.id === connectionInfo.id)
-  const updatedNodes: TopicTreeNode[] = []
   let isNewHost = false
 
   if (!hostNode) {
@@ -118,8 +114,6 @@ export function updateTopicTreeNode(
       }
     }
 
-    updatedNodes.push(childNode)
-
     pathNodes.push(childNode)
     currentNode = childNode
   }
@@ -133,20 +127,7 @@ export function updateTopicTreeNode(
     }
   }
 
-  updatedNodes.push(hostNode)
-
-  // Updated nodes are now flattened data; including children here would be redundant
-  const simplifiedUpdatedNodes = updatedNodes.map((node) => ({
-    id: node.id,
-    label: node.label,
-    message: node.message,
-    messageCount: node.messageCount,
-    subTopicCount: node.subTopicCount,
-    parentId: node.parentId,
-    connectionInfo: node.connectionInfo,
-  }))
-
-  return { updatedNodes: simplifiedUpdatedNodes, newNodeParentId }
+  return { newNodeParentId }
 }
 
 /**
@@ -157,7 +138,7 @@ export function updateTopicTreeNode(
  * @param currentTree - The current state of the topic tree.
  * @param connectionId - The connection that received the messages.
  * @param messages - The saved messages, oldest first.
- * @returns The flattened nodes, parents before children.
+ * @returns The flattened nodes of each path, parents before children. Shared parents repeat.
  */
 export function getSavedTopicNodes(
   currentTree: TopicTreeNode[],
@@ -168,7 +149,7 @@ export function getSavedTopicNodes(
   if (!hostNode) return []
 
   const latestMessages = new Map(messages.filter((message) => !message.out).map((message) => [message.topic, message]))
-  const savedNodes = new Map<string, TopicTreeNode>()
+  const savedNodes: TopicTreeNode[] = []
   for (const [topic, message] of latestMessages) {
     const pathNodes: TopicTreeNode[] = [hostNode]
     let leafNode: TopicTreeNode | undefined = hostNode
@@ -181,18 +162,10 @@ export function getSavedTopicNodes(
     if (!leafNode) continue
 
     for (const node of pathNodes) {
-      savedNodes.set(node.id, {
-        id: node.id,
-        label: node.label,
-        message: node === leafNode ? message : savedNodes.get(node.id)?.message,
-        messageCount: node.messageCount,
-        subTopicCount: node.subTopicCount,
-        parentId: node.parentId,
-        connectionInfo: node.connectionInfo,
-      })
+      savedNodes.push({ ...node, children: [], message: node === leafNode ? message : undefined })
     }
   }
-  return Array.from(savedNodes.values())
+  return savedNodes
 }
 
 /**
