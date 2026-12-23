@@ -150,6 +150,52 @@ export function updateTopicTreeNode(
 }
 
 /**
+ * Collects the nodes on the topic paths of saved messages, with their current counts.
+ *
+ * Only the node of a saved topic carries a message, so a parent keeps the message it already has.
+ *
+ * @param currentTree - The current state of the topic tree.
+ * @param connectionId - The connection that received the messages.
+ * @param messages - The saved messages, oldest first.
+ * @returns The flattened nodes, parents before children.
+ */
+export function getSavedTopicNodes(
+  currentTree: TopicTreeNode[],
+  connectionId: string,
+  messages: MessageModel[],
+): TopicTreeNode[] {
+  const hostNode = currentTree.find((node) => node.id === connectionId)
+  if (!hostNode) return []
+
+  const latestMessages = new Map(messages.filter((message) => !message.out).map((message) => [message.topic, message]))
+  const savedNodes = new Map<string, TopicTreeNode>()
+  for (const [topic, message] of latestMessages) {
+    const pathNodes: TopicTreeNode[] = [hostNode]
+    let leafNode: TopicTreeNode | undefined = hostNode
+    for (const level of topic.split('/')) {
+      leafNode = getChildIndex(leafNode).get(level)
+      if (!leafNode) break
+      pathNodes.push(leafNode)
+    }
+    // The tree was cleared, or opened after this message arrived.
+    if (!leafNode) continue
+
+    for (const node of pathNodes) {
+      savedNodes.set(node.id, {
+        id: node.id,
+        label: node.label,
+        message: node === leafNode ? message : savedNodes.get(node.id)?.message,
+        messageCount: node.messageCount,
+        subTopicCount: node.subTopicCount,
+        parentId: node.parentId,
+        connectionInfo: node.connectionInfo,
+      })
+    }
+  }
+  return Array.from(savedNodes.values())
+}
+
+/**
  * Recursively updates the subTopicCount for each node in the topic tree.
  *
  * @param node - The current node in the topic tree to update.

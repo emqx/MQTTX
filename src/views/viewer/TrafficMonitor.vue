@@ -52,7 +52,6 @@ import time from '@/utils/time'
 import { MessageQueue } from '@/utils/messageQueue'
 import { getMessageId } from '@/utils/idGenerator'
 import TimeRangeSelect from '@/components/TimeRangeSelect.vue'
-import { ignoreQoS0Message } from '@/utils/mqttUtils'
 
 interface StoreMessageModel extends MessageModel {
   connectionId: string
@@ -269,37 +268,10 @@ export default class TrafficMonitor extends Vue {
   }
 
   /**
-   * Store messages to database
-   */
-  private async storeMessages(storeMessages: StoreMessageModel[]) {
-    const { messageService } = useServices()
-    const messagesByConnection = new Map<string, MessageModel[]>()
-
-    const filterQos0Messages = storeMessages.filter((msg) => !ignoreQoS0Message(msg.qos))
-
-    filterQos0Messages.forEach((msg) => {
-      const { connectionId, ...message } = msg
-      const list = messagesByConnection.get(connectionId) || []
-      list.push(message)
-      messagesByConnection.set(connectionId, list)
-    })
-
-    for (const [connectionId, messages] of messagesByConnection) {
-      try {
-        await messageService.pushMsgsToConnection(messages, connectionId)
-        this.$log.info(`Traffic Monitor: Saved ${messages.length} messages for connection ${connectionId}`)
-      } catch (error) {
-        this.$log.error(`Traffic Monitor: Failed to save messages for connection ${connectionId}: ${error}`)
-      }
-    }
-  }
-
-  /**
    * Subscribe to message queue
    */
   private async subscribeMessageQueue() {
-    this.subscription = this.messageQueue?.getMessageObservable().subscribe(async (messages) => {
-      await this.storeMessages(messages)
+    this.subscription = this.messageQueue?.getMessageObservable().subscribe((messages) => {
       this.handleMetricsUpdate(messages)
     }) as Subscription | null
   }

@@ -6,7 +6,6 @@ import ConnectionEntity from '../models/ConnectionEntity'
 import ConnectionService from './ConnectionService'
 import { flattenTopicTree } from '@/utils/topicTree'
 import MessageService from './MessageService'
-import { getMessageId } from '@/utils/idGenerator'
 
 @Service()
 export default class TopicNodeService {
@@ -17,7 +16,6 @@ export default class TopicNodeService {
     // @ts-ignore - InjectRepository decorator typing from typeorm-typedi-extensions
     @InjectRepository(ConnectionEntity)
     private connectionRepository: Repository<ConnectionEntity>,
-    private messageService: MessageService,
   ) {}
 
   /**
@@ -112,29 +110,6 @@ export default class TopicNodeService {
   }
 
   /**
-   * Groups messages from TopicTreeNode models by connection ID.
-   *
-   * @param updatedNodes - An array of TopicTreeNode models
-   * @returns A Map of connection IDs to arrays of MessageModel objects
-   */
-  private groupedMessagesByConnectionID(updatedNodes: TopicTreeNode[]): Map<string, MessageModel[]> {
-    const messagesByConnection = new Map<string, MessageModel[]>()
-    updatedNodes.forEach((node) => {
-      if (node.message) {
-        const connectionId = node.id.split('_')[0]
-        if (!messagesByConnection.has(connectionId)) {
-          messagesByConnection.set(connectionId, [])
-        }
-        node.message.id = getMessageId()
-        messagesByConnection.get(connectionId)!.push({
-          ...node.message,
-        })
-      }
-    })
-    return messagesByConnection
-  }
-
-  /**
    * Groups TopicNodeEntity objects by connection ID.
    *
    * @param updatedNodes - An array of TopicTreeNode models to be grouped
@@ -154,45 +129,27 @@ export default class TopicNodeService {
   }
 
   /**
-   * Saves TopicTreeNode models and messages to the database.
+   * Saves TopicTreeNode models and links them to their messages, which must already be saved.
    *
    * @param topicNodes - An array of TopicTreeNode models to be saved
-   * @returns A promise that resolves to an object containing:
-   *          - savedEntitiesCount: The number of TopicNodeEntity objects saved
-   *          - savedMessagesCount: The number of MessageModel objects saved
+   * @returns The number of TopicNodeEntity objects saved
    */
-  async saveTopicNodesWithMessages(topicNodes: TopicTreeNode[]): Promise<{
-    savedEntitiesCount: number
-    savedMessagesCount: number
-  }> {
-    const groupedMessages = this.groupedMessagesByConnectionID(topicNodes)
-    // Keep the last snapshot of each node; Map preserves first-seen (parent-first) order.
-    const dedupedNodes = Array.from(new Map(topicNodes.map((node) => [node.id, node])).values())
+  async saveTopicNodes(topicNodes: TopicTreeNode[]): Promise<number> {
+    // Keep the last snapshot and the last message of each node; Map preserves first-seen (parent-first) order.
+    const nodesById = new Map<string, TopicTreeNode>()
+    for (const node of topicNodes) {
+      nodesById.set(node.id, { ...node, message: node.message ?? nodesById.get(node.id)?.message })
+    }
+    const dedupedNodes = Array.from(nodesById.values())
     const groupedEntities = this.groupedEntitiesByConnectionID(dedupedNodes)
     this.establishNodeEntityRelationships(dedupedNodes, Array.from(groupedEntities.values()).flat())
 
-    const savedEntities: TopicNodeEntity[] = []
-    const savedMessages: MessageModel[] = []
-
-    for (const [connectionId, entities] of groupedEntities) {
-      const messages = groupedMessages.get(connectionId)
-      // If there are messages for this connection, push them to the connection and add to savedMessages
-      if (messages && messages.length > 0) {
-        await this.messageService.pushMsgsToConnection(messages, connectionId)
-        savedMessages.push(...messages)
-      }
-      const rootEntities = entities.filter((entity) => !entity.parent)
-      await this.topicNodeRepository.save(rootEntities)
-      savedEntities.push(...rootEntities)
-      const otherEntities = entities.filter((entity) => entity.parent)
-      await this.topicNodeRepository.save(otherEntities)
-      savedEntities.push(...otherEntities)
+    for (const entities of groupedEntities.values()) {
+      await this.topicNodeRepository.save(entities.filter((entity) => !entity.parent))
+      await this.topicNodeRepository.save(entities.filter((entity) => entity.parent))
     }
 
-    return {
-      savedEntitiesCount: savedEntities.length,
-      savedMessagesCount: savedMessages.length,
-    }
+    return dedupedNodes.length
   }
 
   /**

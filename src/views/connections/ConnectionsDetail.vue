@@ -1645,6 +1645,7 @@ export default class ConnectionsDetail extends Vue {
       if (messages.length) {
         const { messageService } = useServices()
         await messageService.pushMsgsToConnection(messages, id)
+        globalEventBus.emit('messagesSaved', id, messages)
       }
     } catch (error) {
       this.$log.error((error as Error).toString())
@@ -1782,14 +1783,21 @@ export default class ConnectionsDetail extends Vue {
     let receivedBytes = 0
     const receivedTopics = new Set<string>()
 
-    // Add close event handler; it is part of `subscriptions`, so a rebind removes only our own listener
+    const stopReceiving = () => {
+      unsubscribe$.next()
+      unsubscribe$.complete()
+    }
+
+    // These handlers are part of `subscriptions`, so a rebind removes only our own listeners
     subscriptions.add(
       fromEvent(client, 'close').subscribe(() => {
-        unsubscribe$.next()
-        unsubscribe$.complete()
+        // MQTT.js reconnects the same client. No page may be mounted to rebind it, so keep receiving.
+        if (client.disconnecting || !client.options?.reconnectPeriod) stopReceiving()
         this.onClose()
       }),
     )
+    // Giving up while waiting to reconnect ends the client without another close event
+    subscriptions.add(fromEvent(client, 'end').subscribe(stopReceiving))
 
     // Process message stream
     const messageSubject$ = fromEvent(client, 'message').pipe(
@@ -1884,8 +1892,7 @@ export default class ConnectionsDetail extends Vue {
 
     // Rebinding on another page tears this down first, so the client always keeps a single pipeline
     bindMessagePipeline(client, () => {
-      unsubscribe$.next()
-      unsubscribe$.complete()
+      stopReceiving()
       subscriptions.unsubscribe()
     })
   }
