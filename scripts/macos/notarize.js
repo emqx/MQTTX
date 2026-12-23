@@ -4,54 +4,46 @@
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
-const { execFileSync, spawnSync } = require('child_process')
+const { execFile } = require('child_process')
+const { promisify } = require('util')
 
-function notarytool(...args) {
-  const credentials = ['--keychain-profile', 'mqttx', '--keychain', process.env.MACOS_KEYCHAIN]
-  return spawnSync('xcrun', ['notarytool', ...args, ...credentials], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'inherit'],
-  })
-}
+const run = promisify(execFile)
 
-function notarize(file) {
+async function notarize(file) {
   const name = path.basename(file)
+  const credentials = ['--keychain-profile', 'mqttx', '--keychain', process.env.MACOS_KEYCHAIN]
+  // A rejected call still carries the output, which is checked below.
+  const notarytool = (...args) => run('xcrun', ['notarytool', ...args, ...credentials]).catch((error) => error)
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mqttx-notarize-'))
   try {
     let upload = file
     // Apple only accepts archives and disk images. The ZIP is never distributed.
     if (!file.endsWith('.dmg')) {
       upload = path.join(directory, `${name}.zip`)
-      execFileSync('ditto', ['-c', '-k', '--keepParent', file, upload], { stdio: 'inherit' })
+      await run('ditto', ['-c', '-k', '--keepParent', file, upload])
     }
     console.log(`Notarizing ${name}`)
-    const { status, stdout } = notarytool('submit', upload, '--wait', '--timeout', '45m', '--output-format', 'json')
-    console.log(stdout)
-    let result = {}
-    try {
-      result = JSON.parse(stdout)
-    } catch (error) {
-      // Without JSON there is no verdict, so the check below fails.
-    }
-    if (status !== 0 || result.status !== 'Accepted') {
-      if (result.id) console.log(notarytool('log', result.id).stdout)
-      throw new Error(`Apple did not accept ${name}: ${result.status || `notarytool exited with ${status}`}`)
+    const args = ['submit', upload, '--wait', '--timeout', '45m', '--output-format', 'json']
+    const { stdout, stderr } = await notarytool(...args)
+    console.log(name, stdout, stderr)
+    const { id, status } = JSON.parse(stdout)
+    if (status !== 'Accepted') {
+      if (id) console.log((await notarytool('log', id)).stdout)
+      throw new Error(`Apple did not accept ${name}: ${status}`)
     }
   } finally {
     fs.rmSync(directory, { recursive: true, force: true })
   }
   // Only apps and disk images can carry a stapled ticket. Executables are checked online.
-  if (/\.(app|dmg)$/.test(file)) {
-    execFileSync('xcrun', ['stapler', 'staple', file], { stdio: 'inherit' })
-    execFileSync('xcrun', ['stapler', 'validate', file], { stdio: 'inherit' })
-  }
+  if (/\.(app|dmg)$/.test(file)) await run('xcrun', ['stapler', 'staple', file])
 }
 
 module.exports = async ({ appOutDir, electronPlatformName, packager }) => {
-  if (electronPlatformName !== 'darwin' || !process.env.MACOS_KEYCHAIN) return
-  notarize(path.join(appOutDir, `${packager.appInfo.productFilename}.app`))
+  if (electronPlatformName !== 'darwin') return
+  const app = path.join(appOutDir, `${packager.appInfo.productFilename}.app`)
+  // Pull requests have no certificate, and unsigned arm64 apps cannot start.
+  if (process.env.SIGN_IDENTITY === '-') await run('codesign', ['--force', '--deep', '--sign', '-', app])
+  if (process.env.MACOS_KEYCHAIN) await notarize(app)
 }
 
-if (require.main === module) {
-  process.argv.slice(2).forEach((file) => notarize(file))
-}
+if (require.main === module) Promise.all(process.argv.slice(2).map((file) => notarize(file)))

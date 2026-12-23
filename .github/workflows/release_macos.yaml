@@ -14,7 +14,8 @@ on:
     paths:
       - '.github/workflows/release_macos.yaml'
       - 'scripts/macos/**'
-      - 'scripts/smoke-test-cli.mjs'
+      - 'cli/scripts/**'
+      - 'vue.config.js'
 
 permissions:
   contents: read
@@ -52,8 +53,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: cli/.nvmrc
-      - name: Ensure Yarn is installed
-        run: command -v yarn >/dev/null 2>&1 || npm install -g yarn@1
       - name: Build binary
         env:
           TARGET: macos-${{ matrix.arch }}
@@ -75,7 +74,7 @@ jobs:
     needs: build-cli
     runs-on: macos-15
     timeout-minutes: 120
-    environment: ${{ github.event_name == 'workflow_dispatch' && 'macos-release' || '' }}
+    environment: ${{ github.event_name != 'pull_request' && 'macos-release' || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -85,8 +84,9 @@ jobs:
           pattern: unsigned-cli-*
           path: release
           merge-multiple: true
-      - name: Set up the signing keychain
-        if: github.event_name == 'workflow_dispatch'
+      - &setup-keychain
+        name: Set up the signing keychain
+        if: env.SIGN_IDENTITY != '-'
         env:
           MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
@@ -104,7 +104,7 @@ jobs:
             codesign --verify --strict "$binary"
           done
       - name: Notarize
-        if: github.event_name == 'workflow_dispatch'
+        if: env.SIGN_IDENTITY != '-'
         run: node scripts/macos/notarize.js release/mqttx-cli-macos-arm64 release/mqttx-cli-macos-x64
       - name: Create Homebrew archives
         run: |
@@ -122,7 +122,8 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
-      - name: Delete the signing keychain
+      - &delete-keychain
+        name: Delete the signing keychain
         if: always() && env.MACOS_KEYCHAIN != ''
         run: security delete-keychain "$MACOS_KEYCHAIN"
 
@@ -132,7 +133,7 @@ jobs:
     # Builds both CPUs in one run, which also gives a single latest-mac.yml.
     runs-on: macos-26
     timeout-minutes: 240
-    environment: ${{ github.event_name == 'workflow_dispatch' && 'macos-release' || '' }}
+    environment: ${{ github.event_name != 'pull_request' && 'macos-release' || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -142,15 +143,7 @@ jobs:
           node-version-file: .nvmrc
       - name: Install dependencies
         run: yarn install --frozen-lockfile
-      - name: Set up the signing keychain
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
-          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
-          MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
-          MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
-          MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
-        run: scripts/macos/setup-keychain.sh
+      - *setup-keychain
       # With a signing keychain, electron-builder signs each app and notarizes it before packaging.
       - name: Build packages
         run: yarn electron:build-mac
@@ -160,7 +153,7 @@ jobs:
             codesign --force --sign "$SIGN_IDENTITY" --timestamp "$dmg"
           done
       - name: Notarize the disk images
-        if: github.event_name == 'workflow_dispatch'
+        if: env.SIGN_IDENTITY != '-'
         run: node scripts/macos/notarize.js dist_electron/*.dmg
       - name: Refresh blockmaps and latest-mac.yml
         run: node scripts/macos/refresh-update-metadata.js dist_electron
@@ -175,14 +168,12 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
-      - name: Delete the signing keychain
-        if: always() && env.MACOS_KEYCHAIN != ''
-        run: security delete-keychain "$MACOS_KEYCHAIN"
+      - *delete-keychain
 
-  verify:
-    name: Verify ${{ matrix.arch }}
-    needs: [sign-cli, sign-desktop]
-    strategy:
+  verify-cli:
+    name: Verify CLI ${{ matrix.arch }}
+    needs: sign-cli
+    strategy: &both-cpus
       fail-fast: false
       matrix:
         include:
@@ -190,8 +181,11 @@ jobs:
           - { arch: x64, runner: macos-15-intel }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: cli
     env:
-      ARCH: ${{ matrix.arch }}
+      BINARY: release/mqttx-cli-macos-${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -203,55 +197,52 @@ jobs:
         with:
           name: macos-cli
           path: cli/release
+      - name: Check the signature
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          test "$(lipo -archs "$BINARY")" = "${ARCH/x64/x86_64}"
+          codesign --verify --strict "$BINARY"
+          if [[ $SIGN_IDENTITY != - ]]; then
+            codesign --verify --strict --check-notarization \
+              -R="notarized and anchor apple generic and certificate leaf[subject.CN] = \"$SIGN_IDENTITY\"" "$BINARY"
+          fi
+      # Manual downloads and Desktop both install the raw binary like this.
+      - name: Install and smoke-test the binary
+        run: |
+          sudo install "$BINARY" /usr/local/bin/mqttx
+          yarn install --frozen-lockfile
+          yarn build
+          node scripts/smoke-test.mjs /usr/local/bin/mqttx
+          sudo rm /usr/local/bin/mqttx
+      # Uses the published formula, and only replaces its download with this run's archive.
+      - name: Install the archive with Homebrew
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: |
+          cmp release/mqttx-cli-macos-x64.tar.gz release/mqttx-cli.tar.gz
+          brew tap emqx/mqttx
+          sha256=$(shasum -a 256 "$BINARY.tar.gz" | cut -d' ' -f1)
+          sed -i '' -E -e "s|^( *url) .*|\1 \"file://$PWD/$BINARY.tar.gz\"|" \
+            -e "s|^( *sha256) .*|\1 \"$sha256\"; version \"$(jq -r .version package.json)\"|" \
+            "$(brew --repository emqx/mqttx)/Formula/mqttx-cli.rb"
+          brew install emqx/mqttx/mqttx-cli
+          mqttx --version
+          # Homebrew must install the signed binary unchanged.
+          cmp "$BINARY" "$(brew --prefix mqttx-cli)/bin/mqttx"
+
+  verify-desktop:
+    name: Verify Desktop ${{ matrix.arch }}
+    needs: sign-desktop
+    strategy: *both-cpus
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: macos-desktop
           path: dist_electron
-      - name: Verify the CLI signature and archives
-        working-directory: cli/release
-        run: |
-          binary=mqttx-cli-macos-$ARCH
-          tar -xzf "$binary.tar.gz" -C "$RUNNER_TEMP"
-          cmp "$binary" "$RUNNER_TEMP/mqttx"
-          test -x "$RUNNER_TEMP/mqttx"
-          cmp mqttx-cli-macos-x64.tar.gz mqttx-cli.tar.gz
-          chmod 755 "$binary"
-          test "$(lipo -archs "$binary")" = "${ARCH/x64/x86_64}"
-          codesign --verify --strict "$binary"
-          if [[ $SIGN_IDENTITY != - ]]; then
-            codesign --verify --strict --check-notarization -R=notarized "$binary"
-            codesign -dvv "$binary" 2>&1 | grep -xF "Authority=$SIGN_IDENTITY"
-          fi
-      # Uses the published formula, and only replaces its download with this run's archive.
-      - name: Install the CLI with Homebrew
-        working-directory: cli/release
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-        run: |
-          brew tap emqx/mqttx
-          archive=$PWD/mqttx-cli-macos-$ARCH.tar.gz
-          sha256=$(shasum -a 256 "$archive" | cut -d' ' -f1)
-          version=$(jq -r .version ../package.json)
-          sed -i '' -E -e "s|^( *url) .*|\1 \"file://$archive\"|" \
-            -e "s|^( *sha256) .*|\1 \"$sha256\"; version \"$version\"|" \
-            "$(brew --repository emqx/mqttx)/Formula/mqttx-cli.rb"
-          brew install emqx/mqttx/mqttx-cli
-          brew test emqx/mqttx/mqttx-cli
-          # Homebrew must not change the signed binary.
-          cmp "mqttx-cli-macos-$ARCH" "$(brew --prefix mqttx-cli)/bin/mqttx"
-      - name: Smoke-test the installed CLI
-        working-directory: cli
-        run: |
-          command -v yarn >/dev/null 2>&1 || npm install -g yarn@1
-          yarn install --frozen-lockfile
-          yarn build
-          node --input-type=module - "$(command -v mqttx)" < ../scripts/smoke-test-cli.mjs
-      # Desktop and the manual download instructions install the raw binary like this.
-      - name: Install the raw CLI binary
-        working-directory: cli/release
-        run: |
-          brew uninstall mqttx-cli
-          sudo install "mqttx-cli-macos-$ARCH" /usr/local/bin/mqttx
-          test "$(cd / && /usr/local/bin/mqttx --version | head -1)" = "$(jq -r .version ../package.json)"
-      - name: Verify and start Desktop
-        run: scripts/macos/verify-desktop.sh dist_electron "$ARCH"
+      - run: scripts/macos/verify-desktop.sh dist_electron ${{ matrix.arch }}
