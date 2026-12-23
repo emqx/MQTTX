@@ -11,20 +11,27 @@ on:
   workflow_dispatch:
   push:
     tags: ['cli-rs-v*']
+  release:
+    types: [published]
 
 permissions:
   contents: read
 
 jobs:
   version:
-    if: github.event_name != 'push' || !github.event.deleted
+    if: >-
+      (github.event_name != 'push' || !github.event.deleted) &&
+      (github.event_name != 'release' ||
+        (github.repository == 'emqx/MQTTX' && github.event.release.prerelease &&
+         startsWith(github.event.release.tag_name, 'cli-rs-v')))
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.crate.outputs.version }}
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
+          fetch-depth: ${{ (github.event_name == 'push' || github.event_name == 'release') && '0' || '1' }}
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: 1.94.0
@@ -33,7 +40,7 @@ jobs:
         run: |
           version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "mqttx-cli-rs").version')
           [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+-preview-rs\.[0-9]+$ ]]
-          if [[ $GITHUB_EVENT_NAME == push ]]; then
+          if [[ $GITHUB_EVENT_NAME == push || $GITHUB_EVENT_NAME == release ]]; then
             if [[ $GITHUB_REF_NAME != "cli-rs-v$version" ]]; then
               echo "::error::Expected cli-rs-v$version for this commit"
               exit 1
@@ -45,9 +52,12 @@ jobs:
             fi
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Test distribution with local fixtures
+        run: bash cli-rs/scripts/test-distribution.sh
 
   build:
     needs: version
+    if: github.event_name != 'release'
     name: Package ${{ matrix.platform }}
     timeout-minutes: 30
     strategy:
@@ -183,3 +193,40 @@ jobs:
           gh release download "$TAG" --dir ../uploaded
           cmp SHA256SUMS ../uploaded/SHA256SUMS
           (cd ../uploaded && sha256sum --check --strict SHA256SUMS)
+
+  distribute:
+    needs: version
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency: rust-preview-${{ github.ref }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify the published pre-release without rebuilding it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="cli-rs-v$VERSION"
+          test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+          gh api "repos/$GH_REPO/releases/tags/$tag" > release.json
+          jq -e --arg tag "$tag" --slurpfile event "$GITHUB_EVENT_PATH" '
+            .id == $event[0].release.id and .tag_name == $tag and
+            .draft == false and .prerelease == true and .published_at != null
+          ' release.json
+          gh release download "$tag" --dir dist
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_DEFAULT_REGION }}
+      - name: Upload verified files and register the preview on the website
+        env:
+          AWS_S3_BUCKET: ${{ secrets.AWS_S3_BUCKET }}
+          MQTTX_RELEASE_SYNC_URL: ${{ vars.MQTTX_RELEASE_SYNC_URL }}
+          MQTTX_RELEASE_SYNC_TOKEN: ${{ secrets.MQTTX_RELEASE_SYNC_TOKEN }}
+        run: bash cli-rs/scripts/distribute-preview.sh
