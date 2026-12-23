@@ -33,7 +33,9 @@ entry before running the file, using `arm64` for Windows on Arm.
 Check for the release version and `MQTTX CLI (Rust preview)` in help.
 
 For the regular `mqttx` command, see [installation and switching](../INSTALL.md#rust-preview).
-The installer replaces its own edition in place. Both editions read
+The installer queries the EMQX website for `mqttx-cli-rs` versions and replaces
+its own edition in place. A manual GitHub download can be available before
+the website and installers are ready. Both editions read
 `~/.mqttx-cli/config`. The preview leaves that file unchanged. Check your
 broker settings before trying the examples or starting a benchmark.
 

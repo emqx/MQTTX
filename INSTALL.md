@@ -85,7 +85,7 @@ sh mqttx-install.sh
 
 Both editions use `mqttx`. The [Rust preview](cli-rs/README.md) covers `conn`, `pub`, `sub` and all three benchmark commands on Linux (glibc 2.34 or later), macOS and Windows. It reads the existing configuration. Check command help before relying on a Node option or output format.
 
-Check for a published `cli-rs-v` [pre-release](https://github.com/emqx/MQTTX/releases) and confirmation that the installers support preview selection. Older installers can ignore the selector and install stable. Until the scripts are available, use the [manual download instructions](cli-rs/README.md#try-a-published-preview). Keep npm and Homebrew installations under their original package manager.
+Confirm the [preview version list](https://www.emqx.com/api/v1/all_version?product=mqttx-cli-rs) includes the release and the public installers support preview selection. Older installers can ignore the selector and install stable. Until both are ready, use the [manual GitHub download instructions](cli-rs/README.md#try-a-published-preview). Keep npm and Homebrew installations under their original package manager.
 
 To opt in or upgrade an installer-managed preview, use the command for your platform.
 
@@ -105,7 +105,7 @@ curl -fsSL https://emqx.sh/mqttx | sh -s -- --preview-rs
 }
 ```
 
-Clear an existing `MQTTX_VERSION` override for the latest preview, or set it to the exact preview version, for example `0.1.0-preview-rs.1`. The installer downloads from GitHub, verifies the SHA256 checksum and checks the version before replacing its current binary.
+Clear an existing `MQTTX_VERSION` override for the latest preview, or set it to the exact preview version, for example `0.1.0-preview-rs.1`. Preview installs use the EMQX download service for `mqttx-cli-rs`. Set `MQTTX_REGION=cn` for the China mirror. The installer verifies the binary against `SHA256SUMS` from the same version directory and checks `--version` before replacing the current binary. If the preview is unavailable, installation stops and the current edition stays in place.
 
 To switch back, clear `MQTTX_VERSION` and `MQTTX_CHANNEL` and rerun the [default installer](#install-script) with the same install directories. After each switch, [verify the active path and edition](#3-verify-and-report). The Rust version contains `-preview-rs.` and its help identifies the Rust preview. Built-in `check` and `update` are unavailable in this preview.
 
