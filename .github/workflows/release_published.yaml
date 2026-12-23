@@ -15,7 +15,7 @@ jobs:
     name: Release on emqx.com
     if: github.event_name == 'release' && !github.event.release.prerelease
     runs-on: ubuntu-24.04
-    environment: release
+    environment: macos-release
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
