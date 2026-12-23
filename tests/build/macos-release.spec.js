@@ -22,10 +22,11 @@ describe('macOS release scripts', function () {
     const names = ['mac.zip', 'arm64-mac.zip'].map((suffix) => `MQTTX-${version}-${suffix}`)
     names.push(`MQTTX-${version}.dmg`, `MQTTX-${version}-arm64.dmg`)
     names.forEach((name) => fs.writeFileSync(path.join(directory, name), `final ${name}`))
-    const files = names.map((url) => ({ url, sha512: 'stale', size: 1 }))
+    // electron-builder may finish the arm64 packages first.
+    const files = [...names].reverse().map((url) => ({ url, sha512: 'stale', size: 1 }))
     const manifest = path.join(directory, 'latest-mac.yml')
     const releaseDate = '2026-12-23T04:03:57.597Z'
-    fs.writeFileSync(manifest, yaml.dump({ version, files, path: names[0], sha512: 'stale', releaseDate }))
+    fs.writeFileSync(manifest, yaml.dump({ version, files, path: names[1], sha512: 'stale', releaseDate }))
 
     execFileSync('node', [path.join(scripts, 'refresh-update-metadata.js'), directory])
 
