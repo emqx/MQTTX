@@ -41,7 +41,9 @@ const stringProps = [
 ]
 
 /** `JSON.stringify` replacer that marks the values an XML element cannot tell apart when it is empty. */
-const markSpecialDataTypes = (_key: string, value: unknown) => {
+const markSpecialDataTypes = (key: string, value: unknown) => {
+  // Reserve plain text markers for legacy values. CDATA preserves their literal spelling.
+  if (key !== '_cdata' && typeof value === 'string' && specialDataTypes.includes(value)) return { _cdata: value }
   if (value === null) return typeNull
   if (value === '') return emptyString
   if (typeof value !== 'object') return value
@@ -94,6 +96,7 @@ const recoverEmptyXMLElement = (key: string) => {
 /** Recover the exported value of an element parsed by xml-js in compact mode. */
 const recoverXMLElement = (key: string, element: any): any => {
   if (Array.isArray(element)) return element.map((item) => recoverXMLElement(key, item))
+  if ('_cdata' in element) return element._cdata
   // Comments split the text of an element into several parts.
   if ('_text' in element) return recoverXMLText(key, [].concat(element._text).join(''))
   const children = Object.keys(element)

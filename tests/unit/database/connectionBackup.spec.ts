@@ -429,11 +429,18 @@ describe('Desktop connection backup (native SQLite)', () => {
       'true',
       '',
       '<a href="?x=1&amp;y=2">&</a>',
+      'EMPTY_STRING',
+      'EMPTY_ARRAY',
+      'EMPTY_OBJECT',
+      'TYPE_NULL',
+      'TYPE_UNDEFINED',
+      'MQTTX:EMPTY_STRING',
+      '<![CDATA[EMPTY_STRING]]>',
     ]
     await seed(source, connection('first'))
     await seed(source, {
       ...connection('second'),
-      properties: { sessionExpiryInterval: 60, userProperties: { a: '01' } },
+      properties: { sessionExpiryInterval: 60, userProperties: { a: '01', parsererror: 'EMPTY_STRING' } },
     })
     await source.getRepository(SubscriptionEntity).save({ id: 'sub', topic: '01', qos: 1, connectionId: 'second' })
     for (const [index, payload] of payloads.entries()) {
