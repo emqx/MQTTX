@@ -8,7 +8,7 @@ const yaml = require('js-yaml')
 
 const directory = path.resolve(process.argv[2])
 const { version } = require('../../package.json')
-const manifest = path.join(directory, 'latest-mac.yml')
+const manifest = path.join(directory, version.endsWith('-test') ? 'test-mac.yml' : 'latest-mac.yml')
 const feed = yaml.load(fs.readFileSync(manifest, 'utf8'))
 
 const packages = ['mac.zip', 'arm64-mac.zip'].map((suffix) => `MQTTX-${version}-${suffix}`)

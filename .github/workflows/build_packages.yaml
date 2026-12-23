@@ -21,12 +21,14 @@ jobs:
         uses: actions/setup-node@v3
         with:
           node-version-file: '.nvmrc'
+      - if: inputs.release
+        run: node scripts/release-version.js
       - name: Install Dependencies
         run: yarn install
       - name: Test Native Dependency Packaging
         run: yarn test:build
       - name: Build Linux Package
-        run: yarn electron:build-linux
+        run: yarn electron:build-linux --publish never
       - uses: actions/upload-artifact@v4
         if: inputs.release
         with:
@@ -34,6 +36,7 @@ jobs:
           path: |
             dist_electron/MQTTX*
             dist_electron/latest*.yml
+            dist_electron/test*.yml
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -49,12 +52,14 @@ jobs:
         uses: actions/setup-node@v3
         with:
           node-version-file: '.nvmrc'
+      - if: inputs.release
+        run: node scripts/release-version.js
       - name: Install Dependencies
         run: yarn install --network-timeout 1000000
       - name: Test Native Dependency Packaging
         run: yarn test:build
       - name: Build Windows Package
-        run: yarn electron:build-win
+        run: yarn electron:build-win --publish never
       - uses: actions/upload-artifact@v4
         if: inputs.release
         with:
@@ -62,6 +67,7 @@ jobs:
           path: |
             dist_electron/MQTTX*
             dist_electron/latest*.yml
+            dist_electron/test*.yml
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -81,4 +87,4 @@ jobs:
       - name: Test Native Dependency Packaging
         run: yarn test:build
       - name: Build macOS Package
-        run: yarn electron:build-mac
+        run: PATH="$PWD/scripts/macos/bin:$PATH" yarn electron:build-mac --publish never

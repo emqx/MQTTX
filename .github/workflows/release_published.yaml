@@ -11,17 +11,24 @@ permissions:
   contents: read
 
 jobs:
+  ready:
+    if: github.event_name == 'release' && !github.event.release.prerelease && !contains(github.event.release.tag_name, '-')
+    uses: ./.github/workflows/release_ready.yaml
+
   emqx-com:
     name: Release on emqx.com
-    if: github.event_name == 'release' && !github.event.release.prerelease
+    needs: ready
     runs-on: ubuntu-24.04
     environment: macos-release
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - name: Check that all packages were uploaded
-        run: gh release download "$GITHUB_REF_NAME" --pattern SHA256SUMS
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Recheck the release after approval
+        run: scripts/release-packages.sh "$RUNNER_TEMP" published
       - name: Call the release API
         env:
           TOKEN: ${{ secrets.EMQX_RELEASE_API_TOKEN }}
@@ -32,7 +39,10 @@ jobs:
 
   homebrew:
     name: Update the Homebrew formula
-    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    needs: ready
+    if: >-
+      !cancelled() && (needs.ready.result == 'success' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -51,3 +61,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAP_TOKEN: ${{ steps.app.outputs.token }}
           HOMEBREW_NO_AUTO_UPDATE: 1
+
+  verify-homebrew:
+    name: Verify the published formula on ${{ matrix.arch }}
+    needs: homebrew
+    strategy:
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-15 }
+          - { arch: x64, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      HOMEBREW_NO_AUTO_UPDATE: 1
+    steps:
+      - name: Install the unmodified tap and compare the installed CLI
+        run: |
+          tag=$(gh release view --json tagName --jq .tagName)
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          file=mqttx-cli-macos-${{ matrix.arch }}
+          gh release download "$tag" --pattern "$file" --pattern SHA256SUMS
+          awk -v name="$file" '$2 == name' SHA256SUMS | shasum -a 256 -c -
+          brew install emqx/mqttx/mqttx-cli
+          brew test emqx/mqttx/mqttx-cli
+          cmp "$file" "$(brew --prefix mqttx-cli)/bin/mqttx"

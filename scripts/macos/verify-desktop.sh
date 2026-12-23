@@ -6,12 +6,18 @@ directory=$1
 arch=$2
 version=$(node -p "require('./package.json').version")
 suffix=$([[ $arch == arm64 ]] && echo -arm64 || true)
+feed=latest-mac.yml
+if [[ $version == *-test ]]; then feed=test-mac.yml; fi
 work=$(mktemp -d)
 mount=
 
 cleanup() {
   # The helper processes outlive the app for a moment, and still write to its profile.
   pkill -9 -f "$work/" || true
+  for _ in {1..10}; do
+    pgrep -f "$work/" > /dev/null || break
+    sleep 1
+  done
   [[ -z $mount ]] || hdiutil detach -quiet -force "$mount" || true
   for _ in {1..10}; do
     rm -rf "$work" 2> /dev/null && return
@@ -38,9 +44,9 @@ verify_metadata() {
       printf '  - url: %s\n    sha512: %s\n    size: %s\n' "$name" "$(sha512 "$name")" "$(stat -f %z "$directory/$name")"
     done
     printf 'path: %s\nsha512: %s\n' "$intel" "$(sha512 "$intel")"
-    grep -xE "releaseDate: '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z'" "$directory/latest-mac.yml" || echo 'a valid releaseDate'
-  } > "$work/latest-mac.yml"
-  diff "$work/latest-mac.yml" "$directory/latest-mac.yml" || fail 'latest-mac.yml does not describe these packages'
+    grep -xE "releaseDate: '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z'" "$directory/$feed" || echo 'a valid releaseDate'
+  } > "$work/$feed"
+  diff "$work/$feed" "$directory/$feed" || fail "$feed does not describe these packages"
 }
 
 verify_blockmap() {
@@ -84,17 +90,7 @@ verify_app() {
     verify_gatekeeper --type execute "$app"
   fi
 
-  ELECTRON_RUN_AS_NODE=1 "$executable" -e '
-    const assert = require("assert")
-    const [root, arch] = process.argv.slice(1)
-    assert.strictEqual(process.arch, arch)
-    assert.strictEqual(typeof require(root + "/node_modules/@napi-rs/keyring").Entry, "function")
-    const { Database } = require(root + "/node_modules/sqlite3")
-    new Database(":memory:").get("SELECT 1 AS ok", (error, row) => {
-      assert.ifError(error)
-      assert.strictEqual(row.ok, 1)
-      console.log("Loaded sqlite3 and keyring on " + process.arch)
-    })' "$app/Contents/Resources/app.asar" "$arch"
+  ELECTRON_RUN_AS_NODE=1 "$executable" scripts/macos/verify-native.js "$app/Contents/Resources/app.asar" "$arch"
 
   "$executable" --user-data-dir="$profile" --remote-debugging-port=9222 --use-mock-keychain > "$profile.log" 2>&1 &
   app_pid=$!

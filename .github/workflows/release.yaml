@@ -1,6 +1,6 @@
 name: release
 
-# A v* tag builds every package and uploads them to the release draft and the CDN.
+# Stable tags stage a draft and CDN files. vX.Y.Z-test stages only a prerelease draft.
 # A manual run is a rehearsal: it builds, signs and checks the same packages, but uploads nothing.
 # Pull requests do the same with an ad-hoc signature and no credentials.
 on:
@@ -10,9 +10,13 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - '.github/workflows/release.yaml'
-      - '.github/workflows/release_macos.yaml'
+      - '.github/workflows/release*.yaml'
+      - '.github/workflows/build_*.yaml'
+      - 'scripts/release-version.js'
+      - 'tests/build/**'
       - 'scripts/release-packages.sh'
+      - 'scripts/stage-release.js'
+      - 'scripts/update-homebrew.sh'
       - 'scripts/macos/**'
       - 'cli/scripts/**'
       - 'vue.config.js'
@@ -27,30 +31,24 @@ concurrency:
 jobs:
   check:
     name: Check the version
+    if: github.event_name == 'pull_request' || (github.repository == 'emqx/MQTTX' && !github.event.deleted)
+    outputs:
+      mode: ${{ steps.version.outputs.mode }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - env:
-          GH_TOKEN: ${{ github.token }}
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
+      - name: Check the first-parent history of main
+        if: github.event_name == 'push'
         run: |
-          desktop=$(jq -r .version package.json)
-          cli=$(jq -r .version cli/package.json)
-          if [[ $cli != "$desktop" ]]; then
-            echo "::error::The CLI is version $cli, but Desktop is version $desktop."
+          git rev-list --first-parent origin/main | grep -Fx "$GITHUB_SHA" > /dev/null || {
+            echo "::error::The tagged commit is not on the first-parent history of main"
             exit 1
-          fi
-          [[ $GITHUB_REF_TYPE == tag ]] || exit 0
-          if [[ $GITHUB_REF_NAME != "v$desktop" ]]; then
-            echo "::error::The tag is $GITHUB_REF_NAME, but the packages are version $desktop."
-            exit 1
-          fi
-          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
-          if [[ $status != behind && $status != identical ]]; then
-            echo "::error::The tagged commit is not on main."
-            exit 1
-          fi
+          }
+      - id: version
+        run: node scripts/release-version.js check
 
   desktop:
     name: Desktop
@@ -69,11 +67,10 @@ jobs:
     name: macOS
     needs: check
     uses: ./.github/workflows/release_macos.yaml
-    secrets: inherit
 
   upload:
     name: Check and upload all packages
-    needs: [desktop, cli, macos]
+    needs: [check, desktop, cli, macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
@@ -82,19 +79,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - run: node scripts/release-version.js
       - uses: actions/download-artifact@v4
         with:
           pattern: '{desktop-*,mqttx-cli-*,macos-*}'
           path: packages
           merge-multiple: true
       - uses: aws-actions/configure-aws-credentials@v4
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push' && needs.check.outputs.mode == 'stable'
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ secrets.AWS_DEFAULT_REGION }}
-      - run: scripts/release-packages.sh packages ${{ github.ref_type == 'tag' && 'upload' || '' }}
+      - run: scripts/release-packages.sh packages "$RELEASE_MODE"
         env:
-          GH_TOKEN: ${{ github.token }}
+          RELEASE_MODE: ${{ needs.check.outputs.mode }}
+          GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
           GH_REPO: ${{ github.repository }}
-          AWS_S3_BUCKET: ${{ secrets.AWS_S3_BUCKET }}
+          AWS_S3_BUCKET: ${{ github.event_name == 'push' && needs.check.outputs.mode == 'stable' && secrets.AWS_S3_BUCKET || '' }}

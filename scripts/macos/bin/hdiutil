@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# dmg-builder 23 retries a busy detach just once after one second. Give the
+# runner a little longer without repeating the build or any signing steps.
+if [[ $1 != detach ]]; then
+  exec /usr/bin/hdiutil "$@"
+fi
+for delay in 1 2 4; do
+  /usr/bin/hdiutil "$@" && exit 0
+  status=$?
+  [[ $status == 16 ]] || exit "$status"
+  sleep "$delay"
+done
+exec /usr/bin/hdiutil "$@"

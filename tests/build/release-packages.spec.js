@@ -4,7 +4,7 @@ const os = require('os')
 const path = require('path')
 const { createHash } = require('crypto')
 const { spawnSync } = require('child_process')
-const { version } = require('../../package.json')
+const version = '1.14.0'
 
 const root = path.join(__dirname, '../..')
 const feeds = ['latest.yml', 'latest-linux.yml', 'latest-linux-arm64.yml', 'latest-mac.yml']
@@ -24,18 +24,58 @@ packages.push('mqttx-cli.tar.gz')
 
 const stubs = {
   gh: `case "$*" in
-    *isDraft*) cat "$ROOT/draft" ;;
-    *assets*) cd "$ROOT/github" && sha256sum * ;;
-    "release view"*) [ -f "$ROOT/draft" ] ;;
-    "release create"*) echo "$*" >> "$ROOT/log"; echo true > "$ROOT/draft" ;;
-    "release upload"*) shift 4; echo "github $#" >> "$ROOT/log"; cp "$@" "$ROOT/github/"; [ -z "$LOST" ] || rm "$ROOT/github/$LOST" ;;
+    "api "*/commits/*) echo "$GITHUB_SHA" ;;
+    "api "*/releases/assets/*)
+      name=$(cat "$ROOT/ids/\${2##*/}")
+      echo "$name" >> "$ROOT/reads"
+      if [ "$name" = "$CORRUPT" ]; then echo broken; else cat "$ROOT/github/$name"; fi ;;
+    "release view --json"*) echo "\${GITHUB_REF##*/}" ;;
+    "release view "*" --json"*)
+      node - "$3" <<'JS'
+const fs = require('fs')
+const { createHash } = require('crypto')
+const { ROOT } = process.env
+const assets = fs.readdirSync(ROOT + '/github').map((name) => {
+  const file = ROOT + '/github/' + name
+  const id = fs.statSync(file).ino + (process.env.REPLACED === name && fs.existsSync(ROOT + '/reads') ? 1 : 0)
+  fs.writeFileSync(ROOT + '/ids/' + id, name)
+  return { name, id, state: 'uploaded', apiUrl: 'assets/' + id, digest: 'sha256:' + createHash('sha256').update(fs.readFileSync(file)).digest('hex') }
+})
+console.log(JSON.stringify({ assets, databaseId: 1, tagName: process.argv[2],
+  isDraft: fs.readFileSync(ROOT + '/draft', 'utf8').trim() === 'true', isPrerelease: fs.existsSync(ROOT + '/prerelease') }))
+JS
+      ;;
+    "release view"*) [ -f "$ROOT/draft" ] || { echo "release not found" >&2; exit 1; } ;;
+    "release create"*)
+      echo "$*" >> "$ROOT/log"
+      echo true > "$ROOT/draft"
+      case "$*" in *--prerelease*) touch "$ROOT/prerelease" ;; esac ;;
+    "release upload"*)
+      shift 3
+      echo "github $#" >> "$ROOT/log"
+      for name; do
+        [ ! -f "$ROOT/github/$name" ] || exit 2
+        [ "$name" = "$LOST" ] || cp "$name" "$ROOT/github/"
+      done ;;
+    "release download"*) cp "$ROOT/github/SHA256SUMS" SHA256SUMS ;;
+    *) exit 3 ;;
   esac`,
-  aws: 'echo "s3 $4" >> "$ROOT/log"; cp "$4" "$ROOT/cdn/$4"',
-  curl: `for url; do :; done; name=\${url##*/}; echo "cdn $name" >> "$ROOT/log"
-    if [ "$name" = "$STALE" ]; then echo stale > ../from-cdn; else cp "$ROOT/cdn/$name" ../from-cdn; fi`,
+  aws: `name=\${6##*/}
+    case "$2" in
+      head-object) [ -f "$ROOT/cdn/$name" ] || { echo "(404)" >&2; exit 1; } ;;
+      get-object) cp "$ROOT/cdn/$name" "$7" ;;
+      put-object)
+        [ "$9" = --if-none-match ] && [ "\${10}" = '*' ] && [ ! -f "$ROOT/cdn/$name" ] || exit 2
+        echo "s3 $name" >> "$ROOT/log"
+        cp "$8" "$ROOT/cdn/$name"
+        if [ "$PUBLISH" = "$name" ]; then echo false > "$ROOT/draft"; fi ;;
+      *) exit 3 ;;
+    esac`,
+  curl: `name=\${7##*/}; echo "cdn $name" >> "$ROOT/log"
+    if [ "$name" = "$STALE" ]; then echo stale > "$6"; else cp "$ROOT/cdn/$name" "$6"; fi`,
 }
 
-if (process.platform === 'linux') {
+if (process.platform !== 'win32') {
   describe('release-packages.sh', function () {
     this.timeout(30000)
     let work
@@ -51,7 +91,7 @@ if (process.platform === 'linux') {
 
     beforeEach(() => {
       work = fs.mkdtempSync(path.join(os.tmpdir(), 'mqttx-release-'))
-      for (const directory of ['bin', 'packages', 'github', 'cdn']) fs.mkdirSync(path.join(work, directory))
+      for (const directory of ['bin', 'packages', 'github', 'cdn', 'ids']) fs.mkdirSync(path.join(work, directory))
       for (const [name, body] of Object.entries(stubs)) {
         fs.writeFileSync(path.join(work, 'bin', name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
       }
@@ -60,22 +100,37 @@ if (process.platform === 'linux') {
       fs.writeFileSync(file('latest-linux.yml'), feed([`MQTTX-${version}.AppImage`]))
       fs.writeFileSync(file('latest-linux-arm64.yml'), feed([`MQTTX-${version}-arm64.AppImage`]))
       fs.writeFileSync(file('latest-mac.yml'), feed([`MQTTX-${version}-mac.zip`, `MQTTX-${version}-arm64-mac.zip`]))
-      fs.writeFileSync(path.join(work, 'log'), '')
+      fs.writeJsonSync(path.join(work, 'package.json'), { version })
     })
     afterEach(() => fs.removeSync(work))
 
-    const release = (mode = 'upload', env = {}) => {
-      const { status, stdout, stderr } = spawnSync('scripts/release-packages.sh', [path.join(work, 'packages'), mode], {
-        cwd: root,
-        encoding: 'utf8',
-        env: { ...process.env, PATH: `${work}/bin:${process.env.PATH}`, ROOT: work, AWS_S3_BUCKET: 'bucket', ...env },
-      })
+    const release = (mode = 'stable', env = {}) => {
+      fs.removeSync(file('SHA256SUMS'))
+      fs.writeFileSync(path.join(work, 'log'), '')
+      const { status, stdout, stderr } = spawnSync(
+        path.join(root, 'scripts/release-packages.sh'),
+        [path.join(work, 'packages'), mode],
+        {
+          cwd: work,
+          encoding: 'utf8',
+          env: {
+            PATH: `${work}/bin:${process.env.PATH}`,
+            ROOT: work,
+            AWS_S3_BUCKET: 'bucket',
+            GH_REPO: 'emqx/MQTTX',
+            GITHUB_EVENT_NAME: mode === 'published' ? 'release' : 'push',
+            GITHUB_REF: `refs/tags/v${version}`,
+            GITHUB_SHA: 'abc123',
+            ...env,
+          },
+        },
+      )
       const log = fs.readFileSync(path.join(work, 'log'), 'utf8').split('\n').filter(Boolean)
       return { status, log, output: stdout + stderr }
     }
 
     it('only checks the packages in a rehearsal', () => {
-      const { status, log, output } = release('')
+      const { status, log, output } = release('check')
       assert.deepStrictEqual([status, log], [0, []], output)
       assert.strictEqual(output.trim().split('\n').length, 38)
     })
@@ -109,10 +164,8 @@ if (process.platform === 'linux') {
       fs.writeFileSync(path.join(work, 'draft'), 'true')
       assert.strictEqual(release().log[0], 'github 38')
       fs.writeFileSync(path.join(work, 'draft'), 'false')
-      fs.writeFileSync(path.join(work, 'log'), '')
-      fs.removeSync(file('SHA256SUMS'))
       const { status, log, output } = release()
-      assert.match(output, /already published/)
+      assert.match(output, /Unexpected draft state/)
       assert.deepStrictEqual([status, log], [1, []])
     })
 
@@ -139,14 +192,105 @@ if (process.platform === 'linux') {
     }
 
     it('stops when the draft or the CDN has another file', () => {
-      const lost = release('upload', { LOST: 'mqttx-cli.tar.gz' })
-      assert.match(lost.output, /The draft does not have these files: \w+ {2}mqttx-cli.tar.gz/)
+      const lost = release('stable', { LOST: 'mqttx-cli.tar.gz' })
+      assert.match(lost.output, /Missing release asset mqttx-cli.tar.gz/)
       assert.strictEqual(lost.status, 1)
-      fs.removeSync(file('SHA256SUMS'))
-      const stale = release('upload', { STALE: `MQTTX-${version}.dmg` })
+      const stale = release('stable', { STALE: `MQTTX-${version}.dmg` })
       assert.match(stale.output, /The CDN has a different MQTTX-.*\.dmg/)
       assert.strictEqual(stale.status, 1)
       assert(!stale.log.some((line) => /latest|SHA256SUMS/.test(line)))
+    })
+
+    it('uploads a test draft with its own metadata and no CDN writes', () => {
+      const test = '1.14.1-test'
+      for (const name of fs.readdirSync(file(''))) {
+        fs.renameSync(file(name), file(name.replace(version, test).replace('latest', 'test')))
+      }
+      for (const [feedName, suffix] of [
+        ['test-mac', '-mac.zip'],
+        ['test-linux', '.AppImage'],
+        ['test-linux-arm64', '-arm64.AppImage'],
+        ['test', '-x64-win.zip'],
+      ]) {
+        fs.writeFileSync(file(feedName + '.yml'), feed([`MQTTX-${test}${suffix}`], test))
+      }
+      fs.writeJsonSync(path.join(work, 'package.json'), { version: test })
+      const { status, log, output } = release('test', { GITHUB_REF: `refs/tags/v${test}` })
+      assert.strictEqual(status, 0, output)
+      assert.match(log[0], /--prerelease --latest=false/)
+      assert.deepStrictEqual(log.slice(1), ['github 38', 'github 1'])
+      assert(fs.existsSync(path.join(work, 'github/test-mac.yml')))
+      assert.strictEqual(release('stable', { GITHUB_REF: `refs/tags/v${test}` }).status, 1)
+      assert.strictEqual(release('published', { GITHUB_REF: `refs/tags/v${test}` }).status, 1)
+    })
+
+    it('never stages a manual run or a mismatched tag', () => {
+      for (const env of [{ GITHUB_EVENT_NAME: 'workflow_dispatch' }, { GITHUB_REF: 'refs/tags/v1.14.1-test' }]) {
+        const { status, log } = release('stable', env)
+        assert.deepStrictEqual([status, log], [1, []])
+      }
+    })
+
+    it('reads back every asset, skips an identical retry and rejects changed files', () => {
+      const first = release()
+      assert.strictEqual(first.status, 0, first.output)
+      assert.strictEqual(fs.readFileSync(path.join(work, 'reads'), 'utf8').trim().split('\n').length, 39)
+      const retry = release()
+      assert.strictEqual(retry.status, 0, retry.output)
+      assert(!retry.log.some((line) => line.startsWith('github') || line.startsWith('s3')))
+      const name = 'mqttx-cli-macos-arm64'
+      fs.writeFileSync(file(name), 'changed')
+      const changed = release()
+      assert.match(changed.output, /Release digest mismatch/)
+      assert.deepStrictEqual([changed.status, changed.log], [1, []])
+      assert.strictEqual(fs.readFileSync(path.join(work, 'github', name), 'utf8'), `content of ${name}`)
+    })
+
+    it('rejects a corrupt readback and an extra draft asset before writing to S3', () => {
+      const corrupt = release('stable', { CORRUPT: 'mqttx-cli.tar.gz' })
+      assert.strictEqual(corrupt.status, 1)
+      assert(!corrupt.log.some((line) => line.startsWith('s3')))
+      fs.writeFileSync(path.join(work, 'github', 'extra.zip'), 'extra')
+      assert.match(release().output, /Unexpected asset extra.zip/)
+    })
+
+    it('resumes a partial upload without replacing an existing S3 object', () => {
+      const name = packages[0]
+      fs.writeFileSync(path.join(work, 'cdn', name), 'different')
+      const result = release()
+      assert.strictEqual(result.status, 1)
+      assert.strictEqual(fs.readFileSync(path.join(work, 'cdn', name), 'utf8'), 'different')
+      assert(!fs.existsSync(path.join(work, 'github', 'SHA256SUMS')))
+      fs.copyFileSync(file(name), path.join(work, 'cdn', name))
+      const retry = release()
+      assert.strictEqual(retry.status, 0, retry.output)
+      assert(!retry.log.includes(`s3 ${name}`))
+      assert(!retry.log.includes('github 38'))
+    })
+
+    it('rejects a replaced asset even when the digest is unchanged', () => {
+      const { status, log, output } = release('stable', { REPLACED: 'mqttx-cli.tar.gz' })
+      assert.strictEqual(status, 1)
+      assert.match(output, /was replaced or removed/)
+      assert(!log.some((line) => line.startsWith('s3')))
+    })
+
+    it('rejects a draft published while staging before switching feeds', () => {
+      const { status, log } = release('stable', { PUBLISH: packages[0] })
+      assert.strictEqual(status, 1)
+      assert(!log.some((line) => /latest|SHA256SUMS/.test(line)))
+    })
+
+    it('gates publication on matching GitHub assets and CDN checksums', () => {
+      const first = release()
+      assert.strictEqual(first.status, 0, first.output)
+      fs.writeFileSync(path.join(work, 'draft'), 'false')
+      const published = release('published')
+      assert.strictEqual(published.status, 0, published.output)
+      assert.deepStrictEqual(published.log, ['cdn SHA256SUMS'])
+      assert.strictEqual(release('published', { STALE: 'SHA256SUMS' }).status, 1)
+      fs.removeSync(path.join(work, 'github', 'mqttx-cli.tar.gz'))
+      assert.strictEqual(release('published').status, 1)
     })
   })
 }

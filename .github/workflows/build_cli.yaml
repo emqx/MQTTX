@@ -19,6 +19,10 @@ permissions:
   contents: read
 
 jobs:
+  ready:
+    if: github.event_name == 'release' && !github.event.release.prerelease && !contains(github.event.release.tag_name, '-')
+    uses: ./.github/workflows/release_ready.yaml
+
   build_packages:
     if: inputs.release || github.event_name == 'pull_request'
     name: Build and smoke-test ${{ matrix.target }}
@@ -67,6 +71,8 @@ jobs:
           key: ${{ runner.os }}-${{ matrix.target }}-yarn-${{ hashFiles('cli/yarn.lock') }}
           restore-keys: |
             ${{ runner.os }}-${{ matrix.target }}-yarn-
+      - if: inputs.release
+        run: node ../scripts/release-version.js
       - name: Build CLI
         run: |
           yarn install --frozen-lockfile
@@ -98,7 +104,7 @@ jobs:
           retention-days: 3
 
   publish_docker:
-    if: github.event_name == 'release' && !github.event.release.prerelease
+    needs: ready
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -133,7 +139,10 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
 
   publish_npm:
-    if: (github.event_name == 'release' && !github.event.release.prerelease) || (github.event_name == 'workflow_dispatch' && !inputs.release)
+    needs: ready
+    if: >-
+      !cancelled() && (needs.ready.result == 'success' ||
+      (github.event_name == 'workflow_dispatch' && !inputs.release))
     runs-on: ubuntu-22.04
     permissions:
       contents: read

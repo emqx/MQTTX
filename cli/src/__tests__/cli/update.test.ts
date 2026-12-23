@@ -233,11 +233,17 @@ describe('binary installation', () => {
 
 describe('update command', () => {
   beforeEach(() => mockLatest())
-  it.each([version, '1.0.0'])('never changes an installation when latest is %s', async (remote) => {
+  it.each([version, '1.0.0', '99.0.0-test'])('never changes an installation when latest is %s', async (remote) => {
     mockLatest(remote)
     const spawn = jest.spyOn(childProcess, 'spawnSync')
     await update()
-    expect(spinner.succeed).toHaveBeenCalledWith(`MQTTX CLI is already up to date (${version}).`)
+    if (remote.endsWith('-test')) {
+      expect(spinner.fail).toHaveBeenCalledWith('Invalid version received from the update service.')
+      expect(process.exitCode).toBe(1)
+    } else {
+      expect(spinner.succeed).toHaveBeenCalledWith(`MQTTX CLI is already up to date (${version}).`)
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(spawn).not.toHaveBeenCalled()
   })
   it('reports the path and installation guide for unmanaged copies', async () => {
