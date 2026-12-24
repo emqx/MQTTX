@@ -1,4 +1,4 @@
-// Invoked by release-packages.sh with its complete list of expected files.
+// Each caller supplies the complete set of files for its release channel.
 const assert = require('assert')
 const { execFileSync, spawnSync } = require('child_process')
 const { createHash } = require('crypto')
@@ -7,18 +7,21 @@ const os = require('os')
 const path = require('path')
 
 const [mode, version, ...files] = process.argv.slice(2)
-const tag = `v${version}`
+const preview = mode === 'preview'
+const tag = preview ? `cli-rs-v${version}` : `v${version}`
 const test = mode === 'test'
+const prerelease = test || preview
 const published = mode === 'published'
 const sums = 'SHA256SUMS'
-const { GITHUB_EVENT_NAME, GITHUB_REF, GITHUB_SHA, GH_REPO, AWS_S3_BUCKET } = process.env
+const { GITHUB_EVENT_NAME, GITHUB_REF, GITHUB_SHA, GH_REPO } = process.env
 const repo = `repos/${GH_REPO}`
 const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8' }).trim()
 const readRelease = () =>
   JSON.parse(gh('release', 'view', tag, '--json', 'databaseId,tagName,isDraft,isPrerelease,assets'))
 
-assert(['stable', 'test', 'published'].includes(mode))
-assert.match(version, test ? /^\d+\.\d+\.\d+-test$/ : /^\d+\.\d+\.\d+$/)
+assert(['stable', 'test', 'published', 'preview'].includes(mode))
+if (preview) assert.match(version, /^\d+\.\d+\.\d+-preview-rs\.\d+$/)
+else assert.match(version, test ? /^\d+\.\d+\.\d+-test$/ : /^\d+\.\d+\.\d+$/)
 assert.strictEqual(GITHUB_EVENT_NAME, published ? 'release' : 'push')
 assert.strictEqual(GITHUB_REF, `refs/tags/${tag}`)
 assert.strictEqual(GH_REPO, 'emqx/MQTTX')
@@ -27,10 +30,14 @@ if (published) {
   assert.strictEqual(gh('release', 'view', '--json', 'tagName', '--jq', '.tagName'), tag, 'Not the latest release')
 } else {
   const lookup = spawnSync('gh', ['release', 'view', tag], { encoding: 'utf8' })
+  // Preview drafts require manual inspection on retry. Never resume them with a rebuilt binary.
+  if (preview) assert.notStrictEqual(lookup.status, 0, `A release already exists for ${tag}`)
   if (lookup.status !== 0) {
     assert.strictEqual(lookup.stderr?.trim(), 'release not found', 'Could not look up the release')
-    const options = test ? ['--prerelease', '--latest=false'] : []
-    gh('release', 'create', tag, '--draft', '--verify-tag', '--title', tag, '--notes', '', ...options)
+    const options = prerelease ? ['--prerelease', '--latest=false'] : []
+    const title = preview ? `MQTTX CLI Rust preview ${version}` : tag
+    const notes = preview ? ['--notes-file', '../notes.md'] : ['--notes', '']
+    gh('release', 'create', tag, '--draft', '--verify-tag', '--title', title, ...notes, ...options)
   }
 }
 
@@ -43,7 +50,7 @@ function snapshot() {
   const release = readRelease()
   assert.strictEqual(release.tagName, tag)
   assert.strictEqual(release.isDraft, !published, `Unexpected draft state for ${tag}`)
-  assert.strictEqual(release.isPrerelease, test, `Unexpected prerelease state for ${tag}`)
+  assert.strictEqual(release.isPrerelease, prerelease, `Unexpected prerelease state for ${tag}`)
   releaseId ??= release.databaseId
   assert(releaseId && release.databaseId === releaseId, 'Release was replaced')
   const assets = new Map(release.assets.map((asset) => [asset.name, asset]))
@@ -88,20 +95,9 @@ function checkCDN(name) {
   assert.strictEqual(spawnSync('cmp', ['-s', name, download]).status, 0, `The CDN has a different ${name}`)
 }
 
-// Conditional PUT also protects against a concurrent writer after HEAD.
 function copyToCDN(names) {
   snapshot()
-  for (const name of names) {
-    const object = ['--bucket', AWS_S3_BUCKET, '--key', `MQTTX/${tag}/${name}`]
-    const head = spawnSync('aws', ['s3api', 'head-object', ...object], { encoding: 'utf8' })
-    if (head.status === 0) {
-      execFileSync('aws', ['s3api', 'get-object', ...object, download])
-      execFileSync('cmp', [name, download])
-    } else {
-      assert(head.stderr?.includes('(404)'), `Could not check ${name} in S3`)
-      execFileSync('aws', ['s3api', 'put-object', ...object, '--body', name, '--if-none-match', '*'])
-    }
-  }
+  execFileSync('bash', [path.join(__dirname, 'release-upload.sh'), `MQTTX/${tag}`, ...names], { stdio: 'inherit' })
   for (const name of names) checkCDN(name)
 }
 
@@ -121,14 +117,19 @@ function stage() {
       return [match[2], match[1]]
     }),
   )
-  assert.deepStrictEqual([...digests.keys()], [...files].sort(), 'Incomplete or unordered checksum manifest')
+  // Keep the preview's platform order, including x64 before arm64.
+  assert.deepStrictEqual(
+    [...digests.keys()],
+    preview ? files : [...files].sort(),
+    'Incomplete or unordered checksum manifest',
+  )
   digests.set(sums, createHash('sha256').update(contents).digest('hex'))
   verify(assets, digests)
   const missing = files.filter((name) => !assets.has(name))
   if (published || assets.has(sums)) {
     assert.strictEqual(missing.length, 0, 'Incomplete release with published checksums')
     assert(assets.has(sums), 'Missing checksums')
-    if (!test && !published) {
+    if (!prerelease && !published) {
       for (const name of digests.keys()) checkCDN(name)
     }
     snapshot()
@@ -140,7 +141,7 @@ function stage() {
     verify(snapshot(), digests)
   }
   for (const name of files) assert(verified.has(name), `Missing release asset ${name}`)
-  if (!test) {
+  if (!prerelease) {
     copyToCDN(files.filter((name) => !name.endsWith('.yml')))
     copyToCDN(files.filter((name) => name.endsWith('.yml')))
     copyToCDN([sums])
