@@ -149,7 +149,17 @@ export async function broker(
   const address = server.address()
   if (!address || typeof address === 'string') throw Error('Expected TCP port')
   const args = ['-h', '127.0.0.1', '-p', String(address.port), '-V', version === 5 ? '5.0' : '3.1.1']
-  return { args, packets, connectedWithoutData: () => connections === 1 && bytes === 0 }
+  // A process exit can reset a socket on Windows without emitting 'end'.
+  // The socket set tracks 'close' for both resets and orderly shutdowns.
+  async function waitForDisconnects() {
+    const deadline = Date.now() + 3000
+    while (sockets.size) {
+      if (Date.now() >= deadline) throw Error(`Timed out waiting for ${sockets.size} peer sockets to close`)
+      await delay(10)
+    }
+    return connections
+  }
+  return { args, packets, waitForDisconnects, connectedWithoutData: () => connections === 1 && bytes === 0 }
 }
 
 // Mark only a verified outcome after running the case. A different error,
