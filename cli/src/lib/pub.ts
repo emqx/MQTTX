@@ -100,7 +100,12 @@ const processPublishMessage = (
 }
 
 const exitWithPublishError = (client: mqtt.MqttClient, err: Error) => {
-  basicLog.error(err)
+  // MQTT.js reports a lost session without a dedicated error code.
+  if (err.message.startsWith('Session lost (Session Present 0)')) {
+    basicLog.error(new Error(`Publish outcome unknown: ${err.message}`))
+  } else {
+    basicLog.error(err)
+  }
   process.exitCode = 1
   // Do not wait for queued QoS messages or open stdin after a terminal failure.
   client.end(true, {}, () => process.exit(1))

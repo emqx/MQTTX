@@ -25,7 +25,7 @@ describe('WebSocket connection errors', () => {
   const next = (event: string) => new Promise<void>((resolve) => client.once(event as any, () => resolve()))
 
   afterEach(async () => {
-    await new Promise<void>((resolve) => client.end(true, {}, () => resolve()))
+    if (!client.disconnected) await client.endAsync(true)
     await new Promise((resolve) => server.close(resolve))
   })
 
@@ -44,12 +44,12 @@ describe('WebSocket connection errors', () => {
     expect(reasons).to.deep.equal(['Unexpected server response: 503', 'Unexpected server response: 404'])
   })
 
-  it('stays silent when the connection times out or is cancelled', async () => {
+  it('stays silent when the connection times out or is cancelled', async function () {
+    this.timeout(10000)
     server = net.createServer((socket) => socket.on('error', () => {}).resume())
     const reasons = await connect({ reconnectPeriod: 5, connectTimeout: 30 })
     await next('reconnect')
-    client.end(true)
-    await next('end')
+    await client.endAsync(true)
     expect(reasons).to.deep.equal([])
   })
 

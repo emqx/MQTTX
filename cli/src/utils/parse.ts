@@ -411,6 +411,11 @@ const parseConnectOptions = (
     willUserProperties,
   } = options
 
+  // mqtt-packet requires a username to encode a password, even for MQTT 5.
+  if (password != null && username == null) {
+    fail('MQTTX CLI requires a username when a password is provided.')
+  }
+
   const connectOptions: IClientOptions = {
     protocolVersion: mqttVersion,
     hostname,
