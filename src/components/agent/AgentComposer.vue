@@ -461,9 +461,7 @@ export default class AgentComposer extends Vue {
   }
 
   get placeholder(): string {
-    return this.suggestionText
-      ? (this.$t('agent.composerSuggestion', { suggestion: this.suggestionText }) as string)
-      : (this.$t('agent.composerPlaceholder') as string)
+    return this.suggestionText ? `${this.suggestionText} [Tab]` : (this.$t('agent.composerPlaceholder') as string)
   }
 
   get reasoningEfforts() {

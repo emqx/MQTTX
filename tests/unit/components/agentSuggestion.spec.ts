@@ -38,14 +38,14 @@ describe('Agent suggestion in the input', () => {
       localVue: createLocalVue(),
       sync: false,
       propsData: { model: 'deepseek-flash' },
-      mocks: { $t: (key: string, values?: { suggestion: string }) => [key, values?.suggestion].join(' ').trim() },
+      mocks: { $t: (key: string) => key },
     })
     const placeholder = () => wrapper.find('textarea').attributes('placeholder')
     expect(placeholder()).to.equal('agent.composerPlaceholder')
 
     wrapper.setProps({ suggestion: 'inspectTopics' })
     await wrapper.vm.$nextTick()
-    expect(placeholder()).to.equal('agent.composerSuggestion agent.followUps.inspectTopics')
+    expect(placeholder()).to.equal('agent.followUps.inspectTopics [Tab]')
 
     wrapper.setProps({ disabled: true })
     await wrapper.vm.$nextTick()

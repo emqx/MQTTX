@@ -940,6 +940,11 @@
   .msg-actions .icon-btn.copied {
     color: var(--color-main-green);
   }
+  /* Opens upward: below the last reply the composer would cover it */
+  .msg-actions .icon-btn[data-tip]:hover::after {
+    top: auto;
+    bottom: 30px;
+  }
 
   /* Inline activity and results: as tall as the avatar, so the two centre on each other; so is .reasoning-trigger */
   .thinking,
@@ -2751,18 +2756,21 @@
   .icon-btn i {
     line-height: 1;
   }
-  /* Title bar: one drawn set, plus the sidebar toggle shared with the connection list */
-  .agent-header .header-icon {
-    width: 16px;
-    height: 16px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.4;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
+  /* Title bar: ~14px ink. Element only, except the sidebar toggle shared with the connection list. */
   .agent-header .icon-btn .iconfont {
     font-size: 16px; /* icon-show/hide-connections: 14.1x12.1 */
+  }
+  /* Sized by eye rather than equal ink boxes: close sizes keep the stroke weights alike, a circle
+     needs a little more room than a square, and corner marks look larger than their ink */
+  .agent-header .icon-btn .el-icon-download {
+    font-size: 17px;
+  }
+  .agent-header .icon-btn .el-icon-time,
+  .agent-header .icon-btn .el-icon-circle-plus-outline {
+    font-size: 18px; /* 15.8x15.8 */
+  }
+  .agent-header .icon-btn .el-icon-close {
+    font-size: 20px; /* 12.1x12.1; larger makes the X heavier than its neighbours */
   }
   /* Message actions: ~13px ink, both from the iconfont */
   .msg-actions .icon-copy {

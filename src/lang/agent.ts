@@ -1031,15 +1031,6 @@ export default {
     hu: 'Kérdezzen, / készségek, @ kapcsolat',
     ko: '질문을 입력하세요, / 스킬, @ 연결',
   },
-  /** Shown in place of the placeholder after a reply */
-  composerSuggestion: {
-    zh: '试试：{suggestion}（按 Tab 填入）',
-    en: 'Try: {suggestion} (Tab to fill in)',
-    tr: 'Örneğin: {suggestion} (doldurmak için Tab)',
-    ja: '例：{suggestion}（Tab で入力）',
-    hu: 'Például: {suggestion} (kitöltés: Tab)',
-    ko: '예: {suggestion} (Tab으로 입력)',
-  },
   followUps: {
     diagnoseLogs: {
       zh: '查看日志并定位原因',
