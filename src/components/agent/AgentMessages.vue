@@ -116,6 +116,33 @@
                 <i class="iconfont icon-refresh"></i>
               </button>
             </div>
+            <div
+              v-if="message === lastAssistant && followUps.length"
+              class="follow-ups"
+              role="list"
+              data-test="follow-ups"
+            >
+              <button
+                v-for="item in followUps"
+                :key="item.id"
+                type="button"
+                class="follow-up-pill"
+                role="listitem"
+                @click="$emit('suggest', $t(item.promptKey))"
+              >
+                <i :class="item.icon" aria-hidden="true"></i>
+                <span>{{ $t(item.labelKey) }}</span>
+              </button>
+              <button
+                type="button"
+                class="follow-up-dismiss"
+                :title="$t('agent.close')"
+                :aria-label="$t('agent.close')"
+                @click="$emit('dismiss-follow-ups')"
+              >
+                <i class="el-icon-close"></i>
+              </button>
+            </div>
           </div>
         </div>
         <div v-else-if="compactionOf(message)" :key="message.id" class="compaction" data-test="compaction">
@@ -213,6 +240,7 @@ import { resolveArchiveSync } from '@/utils/ai/agent/files'
 import { AgentSkillName, SKILL_ICONS, renderSkillChip } from '@/utils/ai/agent/skills'
 import { isConnectionConnected } from '@/utils/ai/agent/mentions'
 import { compactionPartOf, getPartsText } from '@/utils/ai/agent/messageParts'
+import type { FollowUpSuggestion } from '@/utils/ai/agent/followUps'
 import AgentWelcome from './AgentWelcome.vue'
 import AgentThinking from './AgentThinking.vue'
 import AgentIcon from './AgentIcon.vue'
@@ -230,6 +258,8 @@ export default class AgentMessages extends Vue {
   @Prop({ default: null }) readonly errorMessage!: string | null
   /** A summary of the older turns is being written before the reply starts */
   @Prop({ default: false }) readonly compacting!: boolean
+  /** Follow-up suggestions shown under the last reply */
+  @Prop({ default: () => [] }) readonly followUps!: FollowUpSuggestion[]
 
   private showJump = false
   /** Stick-to-bottom lock (inspired by AI Elements Conversation / use-stick-to-bottom) */

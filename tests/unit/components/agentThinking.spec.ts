@@ -19,6 +19,7 @@ describe('AgentThinking', () => {
     expect(wrapper.find('.reasoning').classes()).to.include('is-open')
     expect(wrapper.find('.reasoning-label').classes()).to.include('shimmer')
     expect(wrapper.find('.reasoning-body strong').text()).to.equal('Step 1:')
+    expect(wrapper.find('.reasoning-icon').exists()).to.equal(true)
 
     wrapper.setProps({ isStreaming: false, finishedAt: Date.now() })
     await wrapper.vm.$nextTick()
@@ -28,6 +29,8 @@ describe('AgentThinking', () => {
     await new Promise((resolve) => setTimeout(resolve, REASONING_AUTO_CLOSE_DELAY + 60))
     await wrapper.vm.$nextTick()
     expect(wrapper.find('.reasoning').classes()).to.not.include('is-open')
+    // The spinner shows progress only; a finished row is just its label
+    expect(wrapper.find('.reasoning-icon').exists()).to.equal(false)
     wrapper.destroy()
   })
 

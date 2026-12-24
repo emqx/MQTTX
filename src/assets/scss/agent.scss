@@ -582,7 +582,6 @@
     display: grid;
     place-items: center;
     flex: none;
-    margin-top: 2px;
   }
   .agent-content {
     flex: 1;
@@ -951,6 +950,10 @@
     font-size: 13px;
     color: var(--color-text-light);
   }
+  /* As tall as the avatar, so the two centre on each other; so is .reasoning-trigger */
+  .thinking {
+    min-height: var(--agent-space-6);
+  }
   .thinking .el-icon-loading {
     font-size: 13px;
   }
@@ -1062,7 +1065,8 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 3px 8px 3px 4px;
+    min-height: var(--agent-space-6);
+    padding: 2px 8px 2px 4px;
     margin-left: -4px;
     border: 0;
     border-radius: var(--agent-radius-xs);
@@ -2100,7 +2104,7 @@
     white-space: nowrap;
     color: var(--color-text-title);
   }
-  /* Composer queue & contextual follow-up suggestions (inspired by AI Elements Queue & Suggestion) */
+  /* Composer queue & follow-up suggestions under the last reply (inspired by AI Elements Queue & Suggestion) */
   .composer-queue {
     max-width: var(--agent-content-max);
     margin: 0 auto var(--agent-space-2);
@@ -2201,17 +2205,11 @@
     }
   }
   .follow-ups {
-    max-width: var(--agent-content-max);
-    margin: 0 auto var(--agent-space-2);
+    margin-top: var(--agent-space-2);
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding: 2px 0;
-    &::-webkit-scrollbar {
-      display: none;
-    }
   }
   .follow-up-pill {
     flex: none;
@@ -2245,7 +2243,6 @@
   }
   .follow-up-dismiss {
     flex: none;
-    margin-left: auto;
     display: grid;
     place-items: center;
     width: 22px;

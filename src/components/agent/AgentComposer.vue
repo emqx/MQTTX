@@ -183,29 +183,6 @@
       </ul>
     </div>
 
-    <div v-if="showFollowUps" class="follow-ups" role="list" data-test="follow-ups">
-      <button
-        v-for="item in followUps"
-        :key="item.id"
-        type="button"
-        class="follow-up-pill"
-        role="listitem"
-        @click="pickFollowUp(item)"
-      >
-        <i :class="item.icon" aria-hidden="true"></i>
-        <span>{{ $t(item.labelKey) }}</span>
-      </button>
-      <button
-        type="button"
-        class="follow-up-dismiss"
-        :title="$t('agent.close')"
-        :aria-label="$t('agent.close')"
-        @click="$emit('dismiss-follow-ups')"
-      >
-        <i class="el-icon-close"></i>
-      </button>
-    </div>
-
     <div class="composer">
       <div v-if="selectedSkill || selectedConnections.length || attachments.length" class="composer-tray">
         <div v-if="selectedSkill" class="skill-chip" data-test="skill-chip">
@@ -386,7 +363,6 @@ import {
 import type { AgentAttachmentKind, AgentContextUsage, AIModelOption } from '@/types/agent'
 import AiProviderIcon from '@/components/AiProviderIcon.vue'
 import AgentContextMeter from './AgentContextMeter.vue'
-import type { FollowUpSuggestion } from '@/utils/ai/agent/followUps'
 import {
   AGENT_SKILLS,
   AgentSkill,
@@ -442,8 +418,6 @@ export default class AgentComposer extends Vue {
   @Prop({ default: false }) readonly canCompact!: boolean
   /** A compaction summary is currently being generated */
   @Prop({ default: false }) readonly compacting!: boolean
-  /** Contextual follow-up suggestion pills shown above the composer when idle */
-  @Prop({ default: () => [] }) readonly followUps!: FollowUpSuggestion[]
   /** Messages queued while the agent is replying */
   @Prop({ default: () => [] }) readonly queuedMessages!: OutgoingMessage[]
   @Prop({ default: false }) readonly queuePaused!: boolean
@@ -476,16 +450,6 @@ export default class AgentComposer extends Vue {
   get hasDraft(): boolean {
     return Boolean(
       this.message.trim() || this.attachments.length > 0 || this.selectedSkill || this.selectedConnections.length,
-    )
-  }
-
-  get showFollowUps(): boolean {
-    return (
-      this.followUps.length > 0 &&
-      !this.isResponseStreaming &&
-      !this.disabled &&
-      !this.hasDraft &&
-      !this.queuedMessages.length
     )
   }
 
@@ -846,11 +810,6 @@ export default class AgentComposer extends Vue {
     const draft: ComposerAttachment = { kind, name, size, mediaType, file, id: `a${this.nextAttachmentId++}` }
     if (kind === 'image' && file) draft.previewUrl = URL.createObjectURL(file)
     this.attachments.push(draft)
-  }
-
-  private pickFollowUp(item: FollowUpSuggestion) {
-    const prompt = String(this.$t(item.promptKey))
-    this.$emit('send', { content: prompt, attachments: [] } as OutgoingMessage)
   }
 
   /** Adds files from the file picker, a paste or a drop */

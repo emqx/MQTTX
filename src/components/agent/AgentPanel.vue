@@ -87,6 +87,7 @@
             :connection-names="connectionNames"
             :error-message="errorMessage"
             :compacting="compacting"
+            :follow-ups="visibleFollowUps"
             @load-more="loadMoreMessages"
             @approve="handleApproval"
             @continue="handleContinue"
@@ -95,6 +96,7 @@
             @copy="copyText"
             @view="viewConnection"
             @suggest="sendMessage"
+            @dismiss-follow-ups="followUps = []"
           />
 
           <agent-credential-card
@@ -122,7 +124,6 @@
             :context-usage="reportedUsage || null"
             :can-compact="canCompact"
             :compacting="compacting"
-            :follow-ups="followUpSuggestions"
             :queued-messages="queuedMessages"
             :queue-paused="!!activeQueue && activeQueue.paused"
             @mention-open="refreshConnectionsQuietly"
@@ -131,7 +132,6 @@
             @resume-queue="resumeQueue"
             @remove-queued="removeQueuedMessage"
             @clear-queue="clearQueuedMessages"
-            @dismiss-follow-ups="followUpsDismissed = true"
             @compact-now="compactNow"
             @abort-response="abortAIResponse"
             @update:permissionMode="setPermissionMode"
@@ -273,8 +273,8 @@ export default class AgentPanel extends Vue {
   /** Unsent files and drafts stay in memory and belong to their original chat. */
   private drafts = new Map<string, OutgoingMessage>()
   private queues: Record<string, MessageQueue> = {}
-  /** Whether the user dismissed the contextual follow-up bar for the latest reply */
-  private followUpsDismissed = false
+  /** Suggestions for the latest reply, fixed until the next one so that they do not come and go */
+  private followUps: FollowUpSuggestion[] = []
   private credentialQueue: CredentialPrompt[] = []
   private connections: Pick<ConnectionModel, 'id' | 'name' | 'host' | 'port'>[] = []
   private permissionMode: PermissionMode = 'ask'
@@ -327,10 +327,19 @@ export default class AgentPanel extends Vue {
     return userTurns > KEEP_RECENT_TURNS || this.hasMore
   }
 
-  /** Contextual follow-up suggestions based on the latest completed reply */
-  get followUpSuggestions(): FollowUpSuggestion[] {
-    if (this.followUpsDismissed || this.isSending || this.isResponseStream || this.errorMessage) return []
-    return buildFollowUpSuggestions({
+  get lastReplyId(): string {
+    return [...this.messages].reverse().find((message) => message.role === 'assistant')?.id ?? ''
+  }
+
+  /** A suggestion cannot be sent while the agent is busy or messages are queued */
+  get visibleFollowUps(): FollowUpSuggestion[] {
+    const busy = this.isSending || this.isResponseStream || this.compacting
+    return busy || this.errorMessage || this.queuedMessages.length ? [] : this.followUps
+  }
+
+  @Watch('lastReplyId')
+  private refreshFollowUps() {
+    this.followUps = buildFollowUpSuggestions({
       messages: this.messages,
       hasConnection: Boolean(this.currentConnectionName),
       connected: this.currentConnected,
@@ -738,7 +747,6 @@ export default class AgentPanel extends Vue {
       this.drafts.delete(id)
     }
     this.conversationId = id
-    this.followUpsDismissed = false
     this.errorMessage = null
     this.showHistory = false
     this.estimatedTokens = 0
@@ -1000,7 +1008,6 @@ export default class AgentPanel extends Vue {
         parts.push({ type: 'connection', connectionId: connection.id, name: connection.name })
       }
       this.errorMessage = null
-      this.followUpsDismissed = false
       this.overflowRetried = false
       await this.saveUserMessage(id, content, parts)
       if (queue && queue.items[0] === payload) {

@@ -7,8 +7,8 @@
       data-test="reasoning-trigger"
       @click="toggle"
     >
-      <span class="reasoning-icon" aria-hidden="true">
-        <i :class="isStreaming ? 'el-icon-loading' : 'el-icon-cpu'"></i>
+      <span v-if="isStreaming" class="reasoning-icon" aria-hidden="true">
+        <i class="el-icon-loading"></i>
       </span>
       <span class="reasoning-label" :class="{ shimmer: isStreaming }">{{ triggerLabel }}</span>
       <i class="reasoning-chev el-icon-arrow-right" aria-hidden="true"></i>
