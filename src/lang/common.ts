@@ -143,6 +143,14 @@ export default {
     hu: 'Sikertelen törlés',
     ko: '삭제 실패',
   },
+  failed: {
+    zh: '操作失败，请重试',
+    en: 'Operation failed. Please try again.',
+    tr: 'İşlem başarısız. Lütfen yeniden deneyin.',
+    ja: '操作に失敗しました。もう一度お試しください。',
+    hu: 'A művelet sikertelen. Próbálja újra.',
+    ko: '작업에 실패했습니다. 다시 시도하세요.',
+  },
   saveSuccess: {
     zh: '保存成功',
     en: 'Save Success',

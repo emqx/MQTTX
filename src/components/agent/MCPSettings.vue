@@ -525,7 +525,7 @@ export default class MCPSettings extends Vue {
             this.$log.error(`[MCP] Error deleting server: ${error}`)
             this.$message({
               type: 'error',
-              message: this.$t('common.deleteFailed').toString(),
+              message: this.$t('common.deletefailed').toString(),
             })
           }
         })
