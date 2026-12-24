@@ -97,82 +97,78 @@
       </el-row>
 
       <div v-else class="server-list">
-        <el-card v-for="(server, name) in mcpConfig.mcpServers" :key="name" class="server-card" shadow="never">
-          <div slot="header" class="server-header">
+        <div v-for="(server, name) in mcpConfig.mcpServers" :key="name" class="server-item">
+          <div class="server-header">
             <span class="server-name">{{ name }}</span>
+            <span v-if="isFailed(name)" class="server-status is-failed">
+              <i class="el-icon-error"></i>{{ $t('connections.connectFailed') }}
+            </span>
+            <span v-else-if="isConnected(name) && serverEnabledStatus[name]" class="server-status">
+              <i class="el-icon-success"></i>{{ $t('connections.connected') }}
+            </span>
             <div class="server-actions">
-              <div class="server-enabled-switch" v-if="serverResults[name] && serverResults[name].success">
-                <span class="enable-label">{{ $t('common.enable') }}</span>
-                <el-switch
-                  v-model="serverEnabledStatus[name]"
-                  active-color="var(--color-action-green)"
-                  inactive-color="#A2A9B0"
-                  @change="(val) => handleServerEnabledChange(name, val)"
-                >
-                </el-switch>
-              </div>
               <el-button
-                size="mini"
-                type="primary"
+                v-if="isConnected(name)"
+                type="text"
+                icon="iconfont icon-refresh"
+                :title="$t('common.refresh')"
+                :aria-label="$t('common.refresh')"
                 :loading="testingServer === name"
-                icon="el-icon-connection"
                 @click="testServerConnection(name, server)"
+              ></el-button>
+              <el-button
+                type="text"
+                icon="iconfont icon-delete"
+                class="btn-delete"
+                :title="$t('common.delete')"
+                :aria-label="$t('common.delete')"
+                @click="removeMCPServer(name)"
+              ></el-button>
+              <el-switch
+                v-if="isConnected(name)"
+                v-model="serverEnabledStatus[name]"
+                active-color="var(--color-action-green)"
+                inactive-color="#A2A9B0"
+                :aria-label="$t('common.enable')"
+                @change="(val) => handleServerEnabledChange(name, val)"
               >
-              </el-button>
-              <el-button size="mini" type="danger" icon="el-icon-delete" @click="removeMCPServer(name)"></el-button>
+              </el-switch>
+              <el-button
+                v-else
+                type="primary"
+                size="mini"
+                :loading="testingServer === name"
+                @click="testServerConnection(name, server)"
+                >{{ $t('connections.connectBtn') }}</el-button
+              >
             </div>
           </div>
 
-          <div v-if="server.url" class="server-url">
-            {{ server.url }}
+          <div class="server-address">
+            <span>{{ serverAddress(server) }}</span>
             <el-button
-              size="mini"
               type="text"
-              icon="el-icon-document-copy"
-              class="copy-btn"
-              @click="copyText(server.url)"
+              icon="iconfont icon-copy"
               :title="$t('common.copy')"
-            ></el-button>
-          </div>
-          <div v-else class="server-command">
-            {{ server.command }} {{ server.args.join(' ') }}
-            <el-button
-              size="mini"
-              type="text"
-              icon="el-icon-document-copy"
-              class="copy-btn"
-              @click="copyText(server.command + ' ' + server.args.join(' '))"
-              :title="$t('common.copy')"
+              :aria-label="$t('common.copy')"
+              @click="copyText(serverAddress(server))"
             ></el-button>
           </div>
 
-          <!-- Connection test results -->
-          <div v-if="serverResults[name]" class="connection-results">
-            <div
-              class="connection-status"
-              :class="{ success: serverResults[name].success, error: !serverResults[name].success }"
+          <div v-if="isFailed(name)" class="server-error">{{ serverResults[name].message }}</div>
+          <div v-else-if="isConnected(name) && (serverResults[name].tools || []).length" class="server-tools">
+            <span>{{ $t('agent.mcpAvailableTools') }}</span>
+            <el-tag
+              v-for="tool in serverResults[name].tools"
+              :key="tool.name"
+              size="mini"
+              type="info"
+              class="tool-tag"
+              :title="tool.description"
+              >{{ tool.name }}</el-tag
             >
-              <i :class="serverResults[name].success ? 'el-icon-success' : 'el-icon-error'"></i>
-              {{ serverResults[name].message }}
-            </div>
-
-            <div v-if="serverResults[name].tools && serverResults[name].tools.length > 0" class="tools-list">
-              <div class="tools-header">{{ $t('agent.mcpAvailableTools') }}</div>
-              <div class="tools-container">
-                <el-tag
-                  v-for="(tool, index) in serverResults[name].tools"
-                  :key="index"
-                  size="mini"
-                  type="info"
-                  effect="plain"
-                  class="tool-tag"
-                >
-                  {{ tool.name }}
-                </el-tag>
-              </div>
-            </div>
           </div>
-        </el-card>
+        </div>
       </div>
     </div>
   </div>
@@ -271,6 +267,19 @@ export default class MCPSettings extends Vue {
         }
       }
     }
+  }
+
+  private isConnected(name: string): boolean {
+    return Boolean(this.serverResults[name]?.success)
+  }
+
+  private isFailed(name: string): boolean {
+    return Boolean(this.serverResults[name]) && !this.isConnected(name)
+  }
+
+  /** The URL of a remote server, or the command line of a local one */
+  private serverAddress(server: MCPServer): string {
+    return server.url || [server.command, ...(server.args ?? [])].join(' ')
   }
 
   /**
@@ -564,121 +573,103 @@ export default class MCPSettings extends Vue {
     margin-top: 10px;
   }
 
-  .server-card {
+  .server-item {
+    padding: 12px 16px;
     border: 1px solid var(--color-border-default);
-    margin-bottom: 0;
+    border-radius: 8px;
+    background: var(--color-bg-normal);
 
-    .el-card__header {
-      padding: 12px 16px;
-    }
+    .el-button--text {
+      padding: 0;
+      color: var(--color-text-default);
 
-    .el-card__body {
-      padding: 16px;
+      &:hover {
+        color: var(--color-main-green);
+      }
+      &.btn-delete:hover {
+        color: var(--color-minor-red);
+      }
     }
   }
 
   .server-header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-  }
-
-  .server-actions {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-  }
-
-  .server-enabled-switch {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-right: 8px;
-
-    .enable-label {
-      font-size: 13px;
-      color: var(--color-text-light);
-      white-space: nowrap;
-    }
+    gap: 12px;
+    min-height: 28px;
   }
 
   .server-name {
-    font-weight: bold;
+    min-width: 0;
+    font-weight: 500;
     color: var(--color-text-title);
-    font-size: 14px;
+    word-break: break-all;
   }
 
-  .server-url,
-  .server-command {
+  .server-status {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--color-main-green);
+
+    &.is-failed {
+      color: var(--color-minor-red);
+    }
+    i {
+      font-size: 14px;
+    }
+  }
+
+  .server-actions {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-left: auto;
+
+    .el-button {
+      margin-left: 0;
+    }
+  }
+
+  .server-address {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 4px;
     font-family: Menlo, Monaco, 'Courier New', monospace;
     font-size: 12px;
     color: var(--color-text-default);
-    line-height: 1.5;
     word-break: break-all;
-    background-color: var(--color-bg-lighter);
-    padding: 8px;
-    border-radius: 8px;
-    position: relative;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
 
-    .copy-btn {
-      margin-left: 8px;
-      opacity: 0.7;
-      transition: opacity 0.2s ease-in-out;
-
-      &:hover {
-        opacity: 1;
-      }
+    i {
+      font-size: 14px;
     }
   }
 
-  .connection-results {
-    margin-top: 16px;
-    padding-top: 16px;
-    border-top: 1px dashed var(--color-border-default);
+  .server-error {
+    margin-top: 8px;
+    font-size: 12px;
+    color: var(--color-minor-red);
+    word-break: break-word;
+  }
 
-    .connection-status {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 12px;
-      padding: 8px 12px;
-      border-radius: 8px;
-      position: relative;
+  .server-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 10px;
+    font-size: 12px;
+    color: var(--color-text-light);
 
-      &.success {
-        background-color: rgba(19, 206, 102, 0.1);
-        color: #13ce66;
-      }
-
-      &.error {
-        background-color: rgba(245, 108, 108, 0.1);
-        color: #f56c6c;
-      }
-    }
-
-    .tools-list {
-      margin-top: 12px;
-
-      .tools-header {
-        margin-bottom: 8px;
-        color: var(--color-text-title);
-      }
-
-      .tools-container {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-        margin-top: 8px;
-      }
-
-      .tool-tag {
-        margin-right: 0;
-        font-family: Menlo, Monaco, 'Courier New', monospace;
-        font-size: 12px;
-      }
+    .tool-tag {
+      border: 0;
+      background: color-mix(in srgb, var(--color-text-title) 8%, transparent);
+      color: var(--color-text-tags);
+      font-family: Menlo, Monaco, 'Courier New', monospace;
     }
   }
 }
