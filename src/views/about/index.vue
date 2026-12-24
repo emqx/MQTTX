@@ -63,30 +63,15 @@
 
           <!-- Link Buttons -->
           <div class="link-buttons">
-            <button type="button" class="link-btn" @click="goToLink('https://github.com/emqx/MQTTX')">
-              <i class="iconfont icon-github"></i>
-              <span>GitHub</span>
-              <svg class="arrow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
-                <path d="M7 17L17 7M17 7H7M17 7V17" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </button>
-            <button type="button" class="link-btn" @click="goToLink(mqttxWebsite)">
-              <i class="iconfont icon-website"></i>
-              <span>{{ $t('about.web') }}</span>
-              <svg class="arrow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
-                <path d="M7 17L17 7M17 7H7M17 7V17" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </button>
-            <button type="button" class="link-btn" @click="goToLink(faqLink)">
-              <i class="iconfont icon-faq"></i>
-              <span>FAQ</span>
-              <svg class="arrow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
-                <path d="M7 17L17 7M17 7H7M17 7V17" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </button>
-            <button type="button" class="link-btn" @click="goToLink(blogLink)">
-              <i class="el-icon-reading"></i>
-              <span>{{ $t('about.blog') }}</span>
+            <button
+              v-for="button in linkButtons"
+              :key="button.icon"
+              type="button"
+              class="link-btn"
+              @click="goToLink(button.link)"
+            >
+              <i :class="button.icon"></i>
+              <span>{{ button.text }}</span>
               <svg class="arrow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
                 <path d="M7 17L17 7M17 7H7M17 7V17" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
@@ -226,6 +211,16 @@ export default class About extends Vue {
     return gaCustomLinks(this.getterLang).about.EMQ
   }
 
+  get linkButtons() {
+    const links = gaCustomLinks(this.getterLang).about
+    return [
+      { icon: 'iconfont icon-github', text: 'GitHub', link: 'https://github.com/emqx/MQTTX' },
+      { icon: 'iconfont icon-website', text: this.$t('about.web'), link: links.MQTTX },
+      { icon: 'iconfont icon-faq', text: 'FAQ', link: links.faq },
+      { icon: 'el-icon-reading', text: this.$t('about.blog'), link: links.blog },
+    ]
+  }
+
   get emqMessages() {
     const links = gaCustomLinks(this.getterLang).about
     return [
@@ -262,20 +257,8 @@ export default class About extends Vue {
     return gaCustomLinks(this.getterLang).about.signIn
   }
 
-  get mqttxWebsite(): string {
-    return gaCustomLinks(this.getterLang).about.MQTTX
-  }
-
   get releasesLink(): string {
     return gaCustomLinks(this.getterLang).about.releases
-  }
-
-  get faqLink(): string {
-    return gaCustomLinks(this.getterLang).about.faq
-  }
-
-  get blogLink(): string {
-    return gaCustomLinks(this.getterLang).about.blog
   }
 
   private checkUpdate(): void {
