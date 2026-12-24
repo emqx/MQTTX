@@ -47,38 +47,19 @@ describe('MCP server list', () => {
     return wrapper
   }
 
-  it('shows one row per server with its state, the switch or Connect, and its actions', async () => {
+  it('shows one row per server with its state and either the switch or Connect', async () => {
     const wrapper = await mountList()
     const rows = wrapper.findAll('.server-item').wrappers.map((item) => ({
       name: item.find('.server-name').text(),
       state: item.find('.server-state').text(),
       hasSwitch: item.find('el-switch').exists(),
-      hasConnect: item.find('el-button[type="primary"]').exists(),
-      actions: item.findAll('el-dropdown-item').wrappers.map((action) => action.attributes('command')),
+      hasConnect: item.find('el-button').exists(),
     }))
     expect(rows).to.deep.equal([
-      {
-        name: 'ready',
-        state: '1 agent.mcpToolCount',
-        hasSwitch: true,
-        hasConnect: false,
-        actions: ['copy', 'refresh', 'delete'],
-      },
-      {
-        name: 'paused',
-        state: 'connections.connected',
-        hasSwitch: true,
-        hasConnect: false,
-        actions: ['copy', 'refresh', 'delete'],
-      },
-      {
-        name: 'broken',
-        state: 'connections.connectFailed',
-        hasSwitch: false,
-        hasConnect: true,
-        actions: ['copy', 'delete'],
-      },
-      { name: 'untested', state: '', hasSwitch: false, hasConnect: true, actions: ['copy', 'delete'] },
+      { name: 'ready', state: '1 agent.mcpToolCount', hasSwitch: true, hasConnect: false },
+      { name: 'paused', state: 'connections.connected', hasSwitch: true, hasConnect: false },
+      { name: 'broken', state: 'connections.connectFailed', hasSwitch: false, hasConnect: true },
+      { name: 'untested', state: '', hasSwitch: false, hasConnect: true },
     ])
     expect(wrapper.find('.server-detail').exists()).to.equal(false)
     wrapper.destroy()
@@ -119,14 +100,26 @@ describe('MCP server list', () => {
     wrapper.vm.copyText = (text: string) => calls.push(['copy', text])
     wrapper.vm.testServerConnection = (name: string) => calls.push(['refresh', name])
     wrapper.vm.removeMCPServer = (name: string) => calls.push(['delete', name])
-    for (const command of ['copy', 'refresh', 'delete']) {
-      wrapper.vm.handleServerCommand(command, 'ready', servers.ready)
+    const pick = async (server: number, item: number) => {
+      wrapper.findAll('.row-action-trigger').at(server).trigger('click')
+      await wrapper.vm.$nextTick()
+      const items = wrapper.findAll('.context-menu__item')
+      const labels = items.wrappers.map((entry: any) => entry.text())
+      items.at(item).trigger('click')
+      await wrapper.vm.$nextTick()
+      expect(wrapper.vm.menuVisible).to.equal(false)
+      return labels
     }
+    expect(await pick(0, 0)).to.deep.equal(['common.copy', 'common.refresh', 'common.delete'])
+    await pick(1, 1)
+    // Connect in the row does the same as Refresh, so the menu leaves it out
+    expect(await pick(2, 1)).to.deep.equal(['common.copy', 'common.delete'])
     expect(calls).to.deep.equal([
       ['copy', 'uvx mcp-server-fetch'],
-      ['refresh', 'ready'],
-      ['delete', 'ready'],
+      ['refresh', 'paused'],
+      ['delete', 'broken'],
     ])
+    expect(wrapper.find('.server-detail').exists()).to.equal(false)
     wrapper.destroy()
   })
 
