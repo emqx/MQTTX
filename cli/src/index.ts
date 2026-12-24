@@ -220,7 +220,7 @@ export class Commander {
       .option('-p, --port <PORT>', 'the broker port', parseNumber, state.getConfig('port'))
       .option(
         '-f, --format <TYPE>',
-        'the format type of the input message, support base64, json, hex, binary, cbor and msgpack',
+        'the format type of the input message, support base64, json, hex, binary, cbor, msgpack and sparkplug',
         parseFormat,
       )
       .option('-i, --client-id <ID>', 'the client id', getClientId())
@@ -366,7 +366,7 @@ export class Commander {
       )
       .option(
         '-f, --format <TYPE>',
-        'format the message body, support base64, json, hex, binary, cbor and msgpack',
+        'format the message body, support base64, json, hex, binary, cbor, msgpack and sparkplug',
         parseFormat,
       )
       .option('-v, --verbose', 'turn on verbose mode to display incoming MQTT packets')

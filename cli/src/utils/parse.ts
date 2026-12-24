@@ -166,6 +166,7 @@ const validateBatchOptions = (
     fail('Batch publishing does not support schema encoding.')
   }
   if (command === 'pub') {
+    if (pub.format === 'sparkplug') fail('Sparkplug B does not support batch publishing.')
     if (pub.stdin || pub.multiline || pub.lineMode) {
       fail('-b reads items from -m or --file-read (one per line). For piped input use --file-read /dev/stdin.')
     }
@@ -286,7 +287,7 @@ const parseFileWrite = (value: string) => {
 }
 
 const parseFormat = (value: string) => {
-  if (!['base64', 'json', 'hex', 'cbor', 'binary', 'msgpack'].includes(value)) {
+  if (!['base64', 'json', 'hex', 'cbor', 'binary', 'msgpack', 'sparkplug'].includes(value)) {
     logWrapper.fail('Not a valid format type.')
     process.exit(1)
   }

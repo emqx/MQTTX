@@ -264,12 +264,7 @@
               @change="handleReceivedMsgTypeChange"
             >
               <el-option-group :label="$t('connections.receivedPayloadDecodedBy')">
-                <el-option
-                  v-for="type in ['Plaintext', 'JSON', 'Base64', 'Hex', 'CBOR', 'MsgPack']"
-                  :key="type"
-                  :value="type"
-                >
-                </el-option>
+                <el-option v-for="type in payloadTypeOptions" :key="type" :value="type"> </el-option>
               </el-option-group>
             </el-select>
             <div v-if="activeTopic" class="topic-filter">
@@ -392,7 +387,7 @@ import {
   receiveWrites,
   tearDownMessagePipeline,
 } from '@/utils/connectionMessagePipeline'
-import { decodePayloadByType, encodePayloadByType } from '@/utils/payloadEncoder'
+import { decodePayloadByType, encodePayloadByType, payloadTypeOptions } from '@/utils/payloadEncoder'
 import { createMessageScroll } from '@/utils/messageScroll'
 import { decodeBatch, encodeBatchPayload, validateBatchSelection } from '@/utils/batchPublishing'
 import { batchPublishLimit, createBatchSessionGuard, publishQos1Batch } from '@/utils/batchSession'
@@ -563,6 +558,7 @@ export default class ConnectionsDetail extends Vue {
   private sendFrequency: number | undefined = undefined
   private sendTimeId: number | null = null
   private sendTimedMessageCount = 0
+  private readonly payloadTypeOptions = payloadTypeOptions
   private receivedMsgType: PayloadType = this.getReceivedMsgType()
   private msgType: MessageType = 'all'
 
@@ -1644,7 +1640,7 @@ export default class ConnectionsDetail extends Vue {
     this.updateMetaMsgType(receivedMessage, this.receivedMsgType)
     if (gzipError) {
       this.updateMetaError(receivedMessage, gzipError)
-    } else if (['JSON', 'CBOR', 'MsgPack'].includes(this.receivedMsgType) && jsonMsgError) {
+    } else if (['JSON', 'CBOR', 'MsgPack', 'Sparkplug B'].includes(this.receivedMsgType) && jsonMsgError) {
       this.updateMetaError(receivedMessage, jsonMsgError)
     }
     if (isLargeData(receivedMessage.payload, this.maxPayloadDisplaySize)) {
@@ -2809,7 +2805,7 @@ export default class ConnectionsDetail extends Vue {
         .message-type {
           @include flex-space-between;
           .received-type-select {
-            width: 88px;
+            width: 110px;
             ::v-deep .el-input__inner {
               padding: 4px 10px;
             }

@@ -2,21 +2,30 @@ import { expect } from 'chai'
 import cbor from 'cbor'
 import { unpack } from 'msgpackr'
 import {
+  decodePayloadByType,
   encodePayloadByType,
   payloadTypeOptions,
   payloadTypeToEditorLang,
   validatePayloadByType,
+  willPayloadTypeOptions,
+  batchPayloadTypeOptions,
 } from '@/utils/payloadEncoder'
 
 describe('payloadEncoder', () => {
   it('lists the payload types in order', () => {
-    expect(payloadTypeOptions).to.deep.equal(['Plaintext', 'JSON', 'Base64', 'Hex', 'CBOR', 'MsgPack'])
+    expect(payloadTypeOptions).to.deep.equal(['Plaintext', 'JSON', 'Base64', 'Hex', 'CBOR', 'MsgPack', 'Sparkplug B'])
+  })
+
+  it('excludes Sparkplug B from will and batch formats', () => {
+    expect(willPayloadTypeOptions).not.to.include('Sparkplug B')
+    expect(batchPayloadTypeOptions).not.to.include('Sparkplug B')
   })
 
   describe('payloadTypeToEditorLang', () => {
     it('uses the JSON highlighter for the JSON-authored formats', () => {
       expect(payloadTypeToEditorLang('JSON')).to.equal('json')
       expect(payloadTypeToEditorLang('CBOR')).to.equal('json')
+      expect(payloadTypeToEditorLang('Sparkplug B')).to.equal('json')
       expect(payloadTypeToEditorLang('MsgPack')).to.equal('json')
     })
 
@@ -25,6 +34,16 @@ describe('payloadEncoder', () => {
       expect(payloadTypeToEditorLang('Base64')).to.equal('plaintext')
       expect(payloadTypeToEditorLang('Hex')).to.equal('plaintext')
     })
+  })
+
+  it('displays signed Sparkplug values and sends the original unsigned protobuf bytes', () => {
+    const wire = Buffer.from('1208200350e9ffffff0f', 'hex')
+    const json = decodePayloadByType(wire, 'Sparkplug B')
+    expect(JSON.parse(json)).to.deep.equal({ metrics: [{ datatype: 3, int_value: -23 }] })
+    expect(encodePayloadByType(json, 'Sparkplug B')).to.deep.equal(wire)
+    expect(validatePayloadByType('{"metrics":[{"datatype":9,"int_value":1}]}', 'Sparkplug B')).to.include(
+      'metrics[0].int_value',
+    )
   })
 
   describe('encodePayloadByType', () => {
