@@ -37,6 +37,7 @@ describe('MCP server list', () => {
       sync: false,
       mocks: {
         $t: (key: string) => key,
+        $tc: (key: string, count: number) => `${count} ${key}`,
         $log: { error: () => undefined },
         $store: { getters: { currentTheme: 'light' } },
       },
@@ -45,32 +46,55 @@ describe('MCP server list', () => {
 
     const items = wrapper.findAll('.server-item').wrappers.map((item) => ({
       name: item.find('.server-name').text(),
-      status: item.find('.server-status').exists() ? item.find('.server-status').text() : '',
-      address: item.find('.server-address span').text(),
+      state: item.find('.server-dot').attributes('aria-label'),
+      address: item.find('.server-address').text(),
       error: item.find('.server-error').exists() ? item.find('.server-error').text() : '',
-      tools: item.findAll('.tool-tag').length,
+      tools: item.find('.server-tools-toggle').exists() ? item.find('.server-tools-toggle').text() : '',
       hasSwitch: item.find('el-switch').exists(),
     }))
     expect(items).to.deep.equal([
       {
         name: 'ready',
-        status: 'connections.connected',
+        state: 'connections.connected',
         address: 'uvx mcp-server-fetch',
         error: '',
-        tools: 1,
+        tools: '1 agent.mcpToolCount',
         hasSwitch: true,
       },
-      { name: 'paused', status: '', address: 'https://example.com/mcp', error: '', tools: 0, hasSwitch: true },
+      {
+        name: 'paused',
+        state: 'connections.noConnection',
+        address: 'https://example.com/mcp',
+        error: '',
+        tools: '',
+        hasSwitch: true,
+      },
       {
         name: 'broken',
-        status: 'connections.connectFailed',
+        state: 'connections.connectFailed',
         address: 'npx missing',
         error: 'spawn npx ENOENT',
-        tools: 0,
+        tools: '',
         hasSwitch: false,
       },
-      { name: 'untested', status: '', address: 'npx', error: '', tools: 0, hasSwitch: false },
+      {
+        name: 'untested',
+        state: 'connections.noConnection',
+        address: 'npx',
+        error: '',
+        tools: '',
+        hasSwitch: false,
+      },
     ])
+
+    const toolNames = () => wrapper.findAll('.tool-tag').wrappers.map((tag) => tag.text())
+    expect(toolNames()).to.deep.equal([])
+    wrapper.find('.server-tools-toggle').trigger('click')
+    await wrapper.vm.$nextTick()
+    expect(toolNames()).to.deep.equal(['fetch'])
+    wrapper.find('.server-tools-toggle').trigger('click')
+    await wrapper.vm.$nextTick()
+    expect(toolNames()).to.deep.equal([])
     wrapper.destroy()
   })
 })
