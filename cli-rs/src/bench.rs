@@ -546,7 +546,7 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
         Ok(o) => Arc::new(o),
         Err(e) => return exit_err(&e),
     };
-    let body = match publish_body(&c.props, &c.message) {
+    let body = match publish_body(&c.props, &c.message).await {
         Ok(bytes) => Bytes::from(bytes),
         Err(e) => return exit_err(&e),
     };

@@ -205,9 +205,13 @@ pub async fn conn(mut c: ConnCmd) -> i32 {
 }
 
 /// Resolve one payload before connecting, even for a multi-client benchmark.
-pub fn publish_body(props: &PublishProps, message: &str) -> Result<Vec<u8>, String> {
+pub async fn publish_body(props: &PublishProps, message: &str) -> Result<Vec<u8>, String> {
     if let Some(path) = &props.file_read {
-        return payload::read_file(path);
+        // Opening or reading a pipe can block while bench is waiting for Ctrl+C.
+        let input = path.clone();
+        return tokio::task::spawn_blocking(move || payload::read_file(&input))
+            .await
+            .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
     }
     match &props.payload_size {
         Some(size) if !size.is_empty() && message == "Hello From MQTTX CLI" => {
@@ -236,7 +240,7 @@ async fn bodies(c: &PubCmd) -> Result<Vec<Vec<u8>>, String> {
         }
         buf
     } else {
-        publish_body(&c.props, &c.message)?
+        publish_body(&c.props, &c.message).await?
     };
     match c.format.as_deref() {
         None | Some("binary") => Ok(vec![body]),

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { closeSync, constants, mkdtempSync, openSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
-import { broker, run } from '../harness'
+import { broker, run, target } from '../harness'
 
 function tempFile(t: TestContext, name = 'payload.bin') {
   const dir = mkdtempSync(join(tmpdir(), 'mqttx files-'))
@@ -78,6 +79,31 @@ test('--file-read rejects missing and oversized files before connecting', async 
   assert.match(large.output(), /256/)
   assert.equal(packets.length, 0)
 })
+
+test(
+  'Rust bench pub handles SIGINT while waiting for file input',
+  { skip: target !== 'rust' || process.platform === 'win32' },
+  async (t) => {
+    const fifo = tempFile(t)
+    execFileSync('mkfifo', [fifo])
+    const { args, packets } = await broker(t, 5, (_, peer) => peer.socket.end())
+    const cli = run(t, ['bench', 'pub', ...args, '-c', '1', '-t', 'files', '--file-read', fifo])
+    // A nonblocking writer can open only once the CLI is waiting to read.
+    await cli.waitFor(() => {
+      try {
+        const writer = openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK)
+        t.after(() => closeSync(writer))
+        return true
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'ENXIO') return false
+        throw e
+      }
+    })
+    cli.signal()
+    assert.equal((await cli.exit()).code, 130, cli.output())
+    assert.equal(packets.length, 0)
+  },
+)
 
 async function subscriber(t: TestContext, file: string, payloads: Buffer[], flags: string[]) {
   const { args } = await broker(t, 5, (p, peer) => {
