@@ -6,10 +6,10 @@ release and its test evidence in [#2243](https://github.com/emqx/MQTTX/issues/22
 
 ## Rehearse on main
 
-1. Verify the regular CLI, Desktop and Web release jobs skip `cli-rs-v*`.
-   Check the shared checksum and CLI asset wait jobs too. Land the release
-   guards on main before merging the draft workflow. Check that the candidate
-   commit itself includes the guards.
+1. Check the workflows on the candidate commit. The regular package build
+   in `release.yaml` listens for `v*` tags. A `cli-rs-v*` pre-release must
+   skip stable publication, Desktop lint and the Desktop and Node CLI unit
+   tests. Only the Rust workflow should distribute the preview.
 2. Set `package.version` in `cli-rs/Cargo.toml` and refresh the crate entry in
    `Cargo.lock`. For example, `0.1.0-preview-rs.1` maps to
    `cli-rs-v0.1.0-preview-rs.1`. Increment the preview number for a new build.
