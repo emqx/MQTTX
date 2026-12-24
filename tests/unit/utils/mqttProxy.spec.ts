@@ -295,6 +295,27 @@ describe('Desktop HTTP CONNECT proxies', function () {
     })
   }
 
+  it('uses the selected CA for the HTTPS proxy without setting the broker CA', async () => {
+    const ca = 'tests/unit/fixtures/test-cert.pem'
+    const server = createHttpsServer({ key: readFileSync('tests/unit/fixtures/test-key.pem'), cert: readFileSync(ca) })
+    server.on('connect', (_request, socket) => socket.end('HTTP/1.1 407 Proxy Authentication Required\r\n\r\n'))
+    const port = await listen(server)
+    const { curConnectClient: client } = await createClient({
+      ...getDefaultRecord(),
+      protocol: 'mqtt',
+      reconnect: false,
+      socksProxy: { type: 'https', host: '127.0.0.1', port, ca },
+    })
+    try {
+      const [error] = await once(client, 'error')
+      expect(error.message).to.include('407')
+      expect(client.options.ca).to.equal(undefined)
+    } finally {
+      client.end(true)
+      server.close()
+    }
+  })
+
   it('validates HTTPS proxy certificates even if broker verification is disabled', async () => {
     const server = createHttpsServer({
       key: readFileSync('tests/unit/fixtures/test-key.pem'),

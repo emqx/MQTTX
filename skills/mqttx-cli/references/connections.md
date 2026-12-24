@@ -21,6 +21,21 @@ mqttx conn -h localhost -p 8083 -l ws --path /mqtt -V 5.0 --reconnect-period 0
 
 `--ws-headers 'Header: value'` passes one or more WebSocket headers, for example a proxy-required header. It is valid only with `ws`/`wss`. The parser requires colon followed by a space; values containing that delimiter are not reliably preserved by the current parser. Use an options-file `wsHeaders` object for such values. Do not include actual bearer tokens in reports.
 
+## Proxies
+
+All seven networking commands accept `--proxy <URL>`. Keep the broker host, port and transport in `-h`, `-p` and `-l`. Use `socks5://`, `http://` or `https://` for the proxy. HTTP and HTTPS proxies must allow CONNECT to the broker port. A failed proxy connection never falls back to a direct connection.
+
+```sh
+mqttx conn -h broker.example.com -p 1883 --proxy socks5://127.0.0.1:1080 --reconnect-period 0
+mqttx sub -h broker.example.com -p 8083 -l ws --path /mqtt -t status --proxy http://127.0.0.1:8080
+mqttx pub -h broker.example.com -p 8883 -l mqtts -t status -m online --ca ./broker-ca.pem \
+  --proxy https://proxy.example.com:8443 --proxy-ca ./proxy-ca.pem
+```
+
+For proxy authentication, supply both credentials in the URL (`https://USER:PASSWORD@proxy.example.com:8443`) and percent-encode reserved characters. Keep `-u` and `-P` for broker credentials. Avoid exposing secrets in command history, process listings and reports. HTTP and SOCKS5 send proxy credentials without transport encryption. `--save-options` omits the proxy password, so pass the full URL again when reloading an authenticated proxy.
+
+HTTPS proxies use the default trusted CAs unless you supply a PEM file with `--proxy-ca`. Broker flags `--ca` and `--insecure` do not affect proxy certificate verification.
+
 ## TLS and mutual TLS
 
 For a private CA, use `--ca`. Publicly trusted servers normally use the runtime's trust store. The hostname must match the server certificate.

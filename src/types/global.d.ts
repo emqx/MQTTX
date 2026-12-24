@@ -75,7 +75,7 @@ declare global {
     disabled?: boolean
   }
 
-  type SearchCallBack = (data: ConnectionModel[]) => ConnectionModel[]
+  type ConnectionSuggestion = Pick<ConnectionModel, 'name' | 'clientId'>
 
   type NameCallBack = (name: string) => string
 
@@ -279,7 +279,7 @@ declare global {
   }
 
   type MqttProxyType = import('../../cli/src/shared/proxyConfig').MqttProxyType
-  type MqttProxyConfig = import('../../cli/src/shared/proxyConfig').MqttProxyConfig
+  type MqttProxyConfig = import('../../cli/src/shared/proxyConfig').MqttProxyConfig & { ca?: string }
 
   interface ConnectionModel extends SSLPath {
     socksProxy?: MqttProxyConfig | null

@@ -18,10 +18,13 @@ export const createMqttClient = (connOpts: ClientOptions): mqtt.MqttClient => {
     scramAuth = setupScramAuth(connOpts.username, connOpts.password.toString(), authMethod, connOpts)
   }
 
-  const { proxy, ...options } = connOpts
-  const client = proxy
-    ? connectViaProxy(brokerUrl(options), options, proxy.endpoint, proxy.password)
-    : mqtt.connect(connOpts)
+  let client: mqtt.MqttClient
+  if (connOpts.proxy) {
+    const { proxy, ...options } = connOpts
+    client = connectViaProxy(brokerUrl(options), options, proxy.endpoint, proxy.password, proxy.ca)
+  } else {
+    client = mqtt.connect(connOpts)
+  }
 
   // Register authentication handler for SCRAM handshake
   if (scramAuth && authMethod) {

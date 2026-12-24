@@ -425,8 +425,8 @@ export default class ConnectionService {
     return res.map((entity) => {
       const model = ConnectionService.entityToModel(entity)
       if (model.socksProxy) {
-        const { type, host, port, username } = model.socksProxy
-        model.socksProxy = { type, host, port, username }
+        const { type, host, port, username, ca } = model.socksProxy
+        model.socksProxy = { type, host, port, username, ca }
       }
       // Initialize empty messages array - will be populated by streaming
       model.messages = []
@@ -519,34 +519,14 @@ export default class ConnectionService {
     return ConnectionService.entityToModel(query) as ConnectionModel
   }
 
-  public async getLeatests(take: number | undefined = 10): Promise<ConnectionModel[] | undefined> {
-    const query: HistoryConnectionEntity[] | undefined = await this.historyConnectionRepository
+  public async getLeatests(take = 10): Promise<ConnectionSuggestion[]> {
+    return this.historyConnectionRepository
       .createQueryBuilder('cn')
-      .addOrderBy('createAt', 'ASC')
+      .select('cn.name', 'name')
+      .addSelect('cn.clientId', 'clientId')
+      .orderBy('cn.createAt', 'ASC')
       .take(take)
-      .getMany()
-    if (!query || !Array.isArray(query) || !query.length) {
-      return
-    }
-    return query.map((data: HistoryConnectionEntity) => {
-      const { socksProxy, ...history } = data
-      return {
-        ...history,
-        id: undefined,
-        socksProxy,
-        messages: [],
-        subscriptions: [],
-        isCollection: false,
-        will: {
-          ...history,
-          properties: {
-            ...history,
-          },
-        },
-        createAt: data?.createAt ?? time.getNowDate(),
-        updateAt: data?.updateAt ?? time.getNowDate(),
-      }
-    })
+      .getRawMany<ConnectionSuggestion>()
   }
 
   public async cleanLeatest() {

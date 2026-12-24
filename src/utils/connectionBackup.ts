@@ -66,7 +66,8 @@ export function readConnectionBackup(data: unknown): {
         !isValidProxyType(proxy.type) ||
         !isValidProxyAddress(proxy.host, proxy.port) ||
         (proxy.username !== undefined && typeof proxy.username !== 'string') ||
-        Object.keys(proxy).some((key) => !['type', 'host', 'port', 'username'].includes(key))
+        (proxy.ca !== undefined && (proxy.type !== 'https' || typeof proxy.ca !== 'string' || !proxy.ca.trim())) ||
+        Object.keys(proxy).some((key) => !['type', 'host', 'port', 'username', 'ca'].includes(key))
       ) {
         throw new Error('Invalid proxy settings')
       }

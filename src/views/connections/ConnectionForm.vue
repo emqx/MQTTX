@@ -512,9 +512,42 @@
                     v-model="proxyPassword"
                     autocomplete="new-password"
                     :placeholder="record.socksProxy.encryptedPassword ? '••••••••' : ''"
-                  />
+                    @clear="clearProxyPassword"
+                  >
+                    <button
+                      v-if="record.socksProxy.encryptedPassword && !proxyPassword"
+                      slot="suffix"
+                      type="button"
+                      class="clear-proxy-password el-input__icon el-icon-circle-close el-input__clear"
+                      :title="$t('connections.clearProxyPassword')"
+                      :aria-label="$t('connections.clearProxyPassword')"
+                      @click="clearProxyPassword"
+                    ></button>
+                  </el-input>
                 </el-form-item>
               </el-col>
+              <template v-if="record.socksProxy.type === 'https'">
+                <el-col :span="22">
+                  <el-form-item :label="$t('connections.certType')">
+                    <el-radio-group v-model="proxyCertType" class="proxy-cert-type">
+                      <el-radio label="server">{{ $t('connections.certServerSigned') }}</el-radio>
+                      <el-radio label="self">{{ $t('connections.certSelfSigned') }}</el-radio>
+                    </el-radio-group>
+                  </el-form-item>
+                </el-col>
+                <template v-if="proxyCertType === 'self'">
+                  <el-col :span="22">
+                    <el-form-item :label="$t('connections.ca')">
+                      <el-input size="mini" v-model.trim="record.socksProxy.ca" clearable />
+                    </el-form-item>
+                  </el-col>
+                  <el-col :span="2">
+                    <a href="javascript:;" class="icon-oper" @click="getFileContent('proxyCa')">
+                      <i class="el-icon-folder-opened"></i>
+                    </a>
+                  </el-col>
+                </template>
+              </template>
             </template>
           </el-row>
         </el-card>
@@ -761,7 +794,7 @@ export default class ConnectionForm extends Vue {
   private willMessageVisible = true
   private advancedVisible = true
   private payloadTypeOptions: PayloadType[] = payloadTypeOptions
-  private suggestConnections: ConnectionModel[] | [] = []
+  private suggestConnections: ConnectionSuggestion[] = []
   private collectionOptions: { id: string; label: string }[] = []
   private oldName = ''
   private proxyPassword = ''
@@ -775,10 +808,22 @@ export default class ConnectionForm extends Vue {
     this.$set(this.record, 'socksProxy', enabled ? { host: '', port: 1080, username: '' } : null)
   }
 
+  get proxyCertType(): CertType {
+    return this.record.socksProxy?.ca === undefined ? 'server' : 'self'
+  }
+
+  set proxyCertType(type: CertType) {
+    const proxy = this.record.socksProxy
+    if (!proxy) return
+    if (type === 'self') this.$set(proxy, 'ca', '')
+    else this.$delete(proxy, 'ca')
+  }
+
   private changeProxyType(type: MqttProxyType) {
     const proxy = this.record.socksProxy
     if (!proxy) return
     this.clearProxyPassword()
+    this.$delete(proxy, 'ca')
     this.$set(proxy, 'type', type)
   }
 
@@ -874,6 +919,12 @@ export default class ConnectionForm extends Vue {
         if (proxyError) {
           this.advancedVisible = true
           this.$message.warning(this.$tc(`connections.${proxyError}`))
+          resolve(false)
+          return
+        }
+        if (proxy?.type === 'https' && proxy.ca === '') {
+          this.advancedVisible = true
+          this.$message.warning(this.$tc('connections.sslFileRequired'))
           resolve(false)
           return
         }
@@ -975,15 +1026,23 @@ export default class ConnectionForm extends Vue {
     this.record.clientIdWithTime = !this.record.clientIdWithTime
   }
 
-  private getFileContent(key: 'ca' | 'cert' | 'key') {
+  private getFileContent(key: 'ca' | 'cert' | 'key' | 'proxyCa') {
     dialog
       .showOpenDialog({
         properties: ['openFile'],
-        filters: [{ name: 'CA', extensions: ['crt', 'key', 'pem', 'jks', 'der', 'cer', 'pfx'] }],
+        filters: [
+          {
+            name: 'CA',
+            extensions: key === 'proxyCa' ? ['crt', 'pem', 'cer'] : ['crt', 'key', 'pem', 'jks', 'der', 'cer', 'pfx'],
+          },
+        ],
       })
       .then((res) => {
         const { filePaths } = res
-        if (filePaths) {
+        if (!filePaths.length) return
+        if (key === 'proxyCa') {
+          if (this.record.socksProxy) this.record.socksProxy.ca = filePaths[0]
+        } else {
           this.record[key] = filePaths[0]
         }
       })
@@ -1067,12 +1126,9 @@ export default class ConnectionForm extends Vue {
     }
   }
 
-  private async loadSuggestConnections(reload = false): Promise<void> {
+  private async loadSuggestConnections(): Promise<void> {
     const { connectionService } = useServices()
-    const res: ConnectionModel[] | undefined = await connectionService.getLeatests()
-    if (res) {
-      this.suggestConnections = res
-    }
+    this.suggestConnections = await connectionService.getLeatests()
   }
 
   private async loadCollectionOptions() {
@@ -1096,18 +1152,18 @@ export default class ConnectionForm extends Vue {
   }
 
   private createFilter(queryName: string) {
-    return (connectionItem: ConnectionModel) => {
+    return (connectionItem: ConnectionSuggestion) => {
       return connectionItem.name.toLowerCase().indexOf(queryName.toLowerCase()) === 0
     }
   }
 
-  private querySearchName(queryName: string, cb: SearchCallBack) {
+  private querySearchName(queryName: string, cb: (items: ConnectionSuggestion[]) => void) {
     const connections = [...this.suggestConnections]
     const results = queryName ? connections.filter(this.createFilter(queryName)) : connections
     cb(results.reverse())
   }
 
-  private async handleSelectName(item: ConnectionModel) {
+  private async handleSelectName(item: ConnectionSuggestion) {
     const { clientId } = item
     const { connectionService } = useServices()
     if (clientId) {
@@ -1243,6 +1299,24 @@ export default class ConnectionForm extends Vue {
       }
       .el-col-18 {
         padding-right: 0px !important;
+      }
+    }
+    .clear-proxy-password {
+      background: transparent;
+      border: 0;
+      padding: 0;
+    }
+    .proxy-cert-type {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 24px;
+      padding: 11px 0;
+      .el-radio {
+        display: flex;
+        align-items: center;
+        margin-right: 0;
+        line-height: 21px;
+        white-space: normal;
       }
     }
     .last-will-payload {

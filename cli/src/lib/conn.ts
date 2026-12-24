@@ -26,10 +26,12 @@ const conn = (options: ConnectOptions) => {
   const client = createMqttClient(connOpts)
 
   let retryTimes = 0
+  let hasConnected = false
 
   basicLog.connecting(loadOptions, connOpts.hostname!, connOpts.port)
 
   client.on('connect', (packet) => {
+    hasConnected = true
     basicLog.connected()
     basicLog.responseInformation(connOpts, packet)
     retryTimes = 0
@@ -51,6 +53,8 @@ const conn = (options: ConnectOptions) => {
 
   client.on('close', () => {
     basicLog.close()
+    // A proxy can close the tunnel before CONNACK without emitting an error.
+    if (connOpts.proxy && !hasConnected && !client.reconnecting && !client.disconnecting) process.exitCode = 1
     // MQTT.js opens the next socket immediately after emitting 'reconnect'.
     if (client.reconnecting && !client.disconnecting && retryTimes + 1 > maximumReconnectTimes) {
       basicLog.reconnectTimesLimit()

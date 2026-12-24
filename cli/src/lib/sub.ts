@@ -153,10 +153,12 @@ const sub = (options: SubscribeOptions) => {
   }
 
   let retryTimes = 0
+  let hasConnected = false
 
   !outputModeClean && basicLog.connecting(loadOptions, connOpts.hostname!, connOpts.port, options.topic.join(', '))
 
   const subscribeToTopics = async (packet: mqtt.IConnackPacket) => {
+    hasConnected = true
     if (!outputModeClean) {
       basicLog.connected()
       basicLog.responseInformation(connOpts, packet)
@@ -315,6 +317,8 @@ const sub = (options: SubscribeOptions) => {
 
   client.on('close', () => {
     !outputModeClean && basicLog.close()
+    // A proxy can close the tunnel before CONNACK without emitting an error.
+    if (connOpts.proxy && !hasConnected && !client.reconnecting && !client.disconnecting) process.exitCode = 1
     // MQTT.js opens the next socket immediately after emitting 'reconnect'.
     if (client.reconnecting && !client.disconnecting && retryTimes + 1 > maximumReconnectTimes) {
       !outputModeClean && basicLog.reconnectTimesLimit()

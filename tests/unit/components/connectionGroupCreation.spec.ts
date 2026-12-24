@@ -96,6 +96,7 @@ describe('Creating Desktop connections in the selected group', () => {
   const createForm = async (route: Route, data = record()) => {
     const context = {
       ...formMethods,
+      $delete: Vue.delete,
       oper: 'create',
       record: data,
       defaultRecord: data,
@@ -130,11 +131,29 @@ describe('Creating Desktop connections in the selected group', () => {
       await edit.loadDetail(saved.id)
       expect(edit.proxyPassword).to.equal('')
       expect((await edit.saveData()).socksProxy).to.deep.equal(stored)
+      edit.record.socksProxy.username = ''
+      edit.clearProxyPassword()
+      await edit.saveData()
+      expect((await service.get(saved.id))?.socksProxy).to.deep.equal({ ...proxy, username: '' })
       edit.record.socksProxy = null
       expect((await edit.saveData()).socksProxy).to.equal(null)
     } finally {
       ipcRenderer.invoke = invoke
     }
+  })
+
+  it('loads only names and client IDs for suggestions and restores the proxy and Will on selection', async () => {
+    const form = await createForm(createRoute())
+    const proxy = { host: 'proxy.example.org', port: 1080, username: 'alice', encryptedPassword: 'saved' }
+    form.record.socksProxy = proxy
+    form.record.will.lastWillTopic = 'status/offline'
+    const saved = await form.saveData()
+    const next = await createForm(createRoute())
+    await next.loadSuggestConnections()
+    expect(next.suggestConnections).to.deep.equal([{ name: saved.name, clientId: saved.clientId }])
+    await next.handleSelectName(next.suggestConnections[0])
+    expect(next.record.socksProxy).to.deep.equal(proxy)
+    expect(next.record.will.lastWillTopic).to.equal('status/offline')
   })
 
   for (const nested of [false, true]) {
@@ -257,6 +276,12 @@ describe('Creating Desktop connections in the selected group', () => {
       await proxyUsername.setValue('bob')
       expect(form.record.socksProxy.username).to.equal('bob')
       expect(form.record.socksProxy.encryptedPassword).to.equal('saved')
+      await proxyUsername.setValue('')
+      await wrapper.find('button[aria-label="connections.clearProxyPassword"]').trigger('click')
+      expect(form.record.socksProxy).to.deep.equal({ host: 'old.example.org', port: 1080, username: '' })
+      expect(wrapper.find('input[placeholder="••••••••"]').exists()).to.equal(false)
+      form.record.socksProxy = { ...form.record.socksProxy, username: 'bob', encryptedPassword: 'saved' }
+      await localVue.nextTick()
       const proxyType = wrapper
         .findAll({ name: 'ElFormItem' })
         .wrappers.find((item) => item.props('label') === 'connections.proxyType')!
@@ -266,6 +291,15 @@ describe('Creating Desktop connections in the selected group', () => {
       await localVue.nextTick()
       expect(form.record.socksProxy.type).to.equal('https')
       expect(form.record.socksProxy.encryptedPassword).to.equal(undefined)
+      expect(form.proxyCertType).to.equal('server')
+      form.proxyCertType = 'self'
+      await localVue.nextTick()
+      const caItem = wrapper
+        .findAll({ name: 'ElFormItem' })
+        .wrappers.find((item) => item.props('label') === 'connections.ca')!
+      await caItem.find('input').setValue('/certs/proxy-ca.pem')
+      expect(form.record.socksProxy.ca).to.equal('/certs/proxy-ca.pem')
+      expect(form.record.ca).not.to.equal('/certs/proxy-ca.pem')
       form.proxyPassword = 'temporary'
       await proxyUsername.setValue('carol')
       expect(form.record.socksProxy.username).to.equal('carol')
@@ -274,6 +308,9 @@ describe('Creating Desktop connections in the selected group', () => {
       expect(form.proxyPassword).to.equal('')
       expect(form.record.socksProxy.host).to.equal('new.example.org')
       expect(form.record.socksProxy.encryptedPassword).to.equal(undefined)
+      proxyType.vm.$emit('change', 'http')
+      await localVue.nextTick()
+      expect(form.record.socksProxy.ca).to.equal(undefined)
       toggle.vm.$emit('input', false)
       await localVue.nextTick()
       expect(form.record.socksProxy).to.equal(null)

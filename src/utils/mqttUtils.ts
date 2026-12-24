@@ -4,6 +4,7 @@ import { connectViaProxy } from '../../cli/src/shared/mqttProxy'
 import Store from '@/store'
 import { getClientId } from '@/utils/idGenerator'
 import time from '@/utils/time'
+import { readProxyCa } from '../../cli/src/shared/proxyConfig'
 import { getSSLFile } from '@/utils/getFiles'
 import { ScramAuth } from '@/utils/scramAuth'
 import { setupScramAuth, setupAuthHandler } from '@/utils/scramUtils'
@@ -162,7 +163,10 @@ export const createClient = async (
   const proxyPassword = proxy?.encryptedPassword
     ? await ipcRenderer.invoke('proxy:decrypt', proxy.encryptedPassword)
     : ''
-  const curConnectClient = proxy ? connectViaProxy(url, options, proxy, proxyPassword) : mqtt.connect(url, options)
+  const proxyCa = proxy?.type === 'https' && proxy.ca !== undefined ? readProxyCa(proxy.ca) : undefined
+  const curConnectClient = proxy
+    ? connectViaProxy(url, options, proxy, proxyPassword, proxyCa)
+    : mqtt.connect(url, options)
 
   // MQTT 5.0 Enhanced Authentication handler setup
   if (scramAuth && record.properties?.authenticationMethod) {

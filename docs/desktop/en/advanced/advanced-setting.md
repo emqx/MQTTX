@@ -20,6 +20,8 @@ In **Advanced**, turn on **Proxy**, select **SOCKS5**, **HTTP**, or **HTTPS**, a
 
 The proxy applies only to this connection and works with MQTT, MQTTS, WS, and WSS. HTTP and HTTPS proxies must allow `CONNECT` to the broker port. If the proxy connection fails, MQTTX does not fall back to a direct connection.
 
+For an HTTPS proxy, MQTTX verifies the proxy certificate using the default trusted CAs. To use a private CA or a self-signed proxy certificate, select **CA or Self-signed certificates** under **Proxy** and choose the PEM file in **CA File**. This setting applies only to the proxy. Configure the broker CA separately for MQTTS or WSS.
+
 HTTP and SOCKS5 send the proxy username and password without encryption, even when you connect to the broker over MQTTS or WSS. Use an HTTPS proxy to encrypt traffic between MQTTX and the proxy server.
 
 Connection backups exclude proxy passwords. After importing a backup, re-enter the password if the proxy requires authentication.

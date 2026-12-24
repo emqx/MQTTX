@@ -327,6 +327,14 @@ export default {
     hu: 'Proxy típusa',
     ko: '프록시 유형',
   },
+  clearProxyPassword: {
+    zh: '清除已保存的代理密码',
+    en: 'Clear saved proxy password',
+    tr: 'Kayıtlı vekil sunucu parolasını temizle',
+    ja: '保存したプロキシパスワードを消去',
+    hu: 'Mentett proxyjelszó törlése',
+    ko: '저장된 프록시 비밀번호 지우기',
+  },
   httpProxyAuthError: {
     zh: '请同时填写代理用户名和密码，或将两项都留空。用户名不能包含冒号。',
     en: 'Enter both proxy username and password, or leave both blank. The username cannot contain a colon.',

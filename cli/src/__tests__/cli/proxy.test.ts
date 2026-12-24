@@ -1,6 +1,7 @@
 import { once } from 'events'
 import { readFileSync, writeFileSync } from 'fs'
 import { createServer } from 'http'
+import { createServer as createHttpsServer } from 'https'
 import { join } from 'path'
 import { generate, parser } from 'mqtt-packet'
 import { createCli } from '../helpers/cli'
@@ -50,6 +51,57 @@ describe('CLI proxies', () => {
     } finally {
       server.close()
     }
+  })
+
+  it.each(['conn', 'sub'])('fails %s if the tunnel closes before CONNACK with retries disabled', async (command) => {
+    const server = createServer()
+    let receivedConnect = false
+    server.on('connect', (_request, socket) => {
+      socket.once('data', () => {
+        receivedConnect = true
+        socket.end()
+      })
+      socket.write('HTTP/1.1 200 OK\r\n\r\n')
+    })
+    try {
+      const port = await listen(server)
+      const args = command === 'sub' ? ['sub', '-t', 'test'] : ['conn']
+      const result = await cli.launch([...args, '-rp', '0', '--proxy', `http://127.0.0.1:${port}`]).closed
+      expect(receivedConnect).toBe(true)
+      expect(result.code).toBe(1)
+    } finally {
+      server.close()
+    }
+  })
+
+  it('verifies HTTPS proxies with --proxy-ca independently of the broker CA', async () => {
+    const ca = '../tests/unit/fixtures/test-cert.pem'
+    const server = createHttpsServer({
+      cert: readFileSync(ca),
+      key: readFileSync('../tests/unit/fixtures/test-key.pem'),
+    })
+    server.on('connect', (_request, socket) => socket.end('HTTP/1.1 407 Proxy Authentication Required\r\n\r\n'))
+    try {
+      const port = await listen(server)
+      const args = ['conn', '-rp', '0', '--proxy', `https://127.0.0.1:${port}`]
+      const untrusted = await cli.launch([...args, '--ca', ca]).closed
+      expect(untrusted.code).toBe(1)
+      expect(untrusted.output).toMatch(/self.signed/i)
+      const trusted = await cli.launch([...args, '--proxy-ca', ca]).closed
+      expect(trusted.output).toContain('407')
+    } finally {
+      server.close()
+    }
+  })
+
+  it.each(
+    [[], ['--proxy', 'http://localhost'], ['--proxy', 'socks5://localhost'], ['--proxy', 'https://localhost']].map(
+      (args) => ({ args }),
+    ),
+  )('rejects inapplicable or missing CA files for $args', async ({ args }) => {
+    const result = await cli.launch(['conn', ...args, '--proxy-ca', 'missing-ca.pem']).closed
+    expect(result.code).toBe(1)
+    expect(result.output).toContain('--proxy-ca')
   })
 
   it('retries a temporary proxy failure and publishes through the new tunnel', async () => {

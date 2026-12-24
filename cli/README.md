@@ -113,10 +113,10 @@ Use `--proxy <URL>` with `conn`, `pub`, `sub`, `bench conn`, `bench pub`, `bench
 ```shell
 mqttx conn -h broker.example.com -p 1883 --proxy socks5://127.0.0.1:1080
 mqttx sub -h broker.example.com -p 8084 -l wss -t hello --proxy http://127.0.0.1:8080
-mqttx pub -h broker.example.com -p 8883 -l mqtts -t hello -m hi --proxy 'https://alice:p%40ss@proxy.example.com:8443'
+mqttx pub -h broker.example.com -p 8883 -l mqtts -t hello -m hi --proxy 'https://alice:p%40ss@proxy.example.com:8443' --proxy-ca ./proxy-ca.pem
 ```
 
-HTTP and HTTPS proxies must allow CONNECT to the broker port. HTTPS verifies the proxy certificate independently of the broker's `--ca` and `--insecure` settings. For a private proxy CA, set `NODE_EXTRA_CA_CERTS` before starting MQTTX CLI.
+HTTP and HTTPS proxies must allow CONNECT to the broker port. HTTPS verifies the proxy certificate independently of the broker's `--ca` and `--insecure` settings. Use `--proxy-ca <PATH>` with an HTTPS proxy to trust a private CA or a self-signed proxy certificate in PEM format. Omit it to use the default trusted CAs.
 
 Supply both proxy credentials or omit both. Percent-encode reserved characters in credentials (for example, `%40` for `@`). The broker still uses `-u` and `-P`. HTTP Basic and SOCKS5 username/password authentication send credentials without transport encryption. Command-line arguments may appear in shell history and process listings.
 
