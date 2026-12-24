@@ -65,7 +65,7 @@ Coverage baseline: repository `cli/src/index.ts` and handlers. All registered ex
 | `--dup` | `pub`, `bench pub`, `simulate` | [Usage](mqtt-features.md) |
 | `--stdin` | `pub` | [Usage](payloads.md) |
 | `--multiline` | `pub` | [Usage](payloads.md) |
-| `--line-mode` | `pub` | [Usage](payloads.md) |
+| `--line-mode` | `pub` (Node CLI only, also `-lm`) | [Usage](payloads.md) |
 | `--payload-format-indicator` | `pub`, `bench pub`, `simulate` | [Usage](mqtt-features.md) |
 | `--message-expiry-interval` | `pub`, `bench pub`, `simulate` | [Usage](mqtt-features.md) |
 | `--topic-alias` | `pub`, `bench pub`, `simulate` | [Usage](mqtt-features.md) |
@@ -75,7 +75,7 @@ Coverage baseline: repository `cli/src/index.ts` and handlers. All registered ex
 | `--content-type` | `pub`, `bench pub`, `simulate` | [Usage](mqtt-features.md) |
 | `--format` | `pub`, `sub` | [Usage](payloads.md) |
 | `--conn-user-properties` | `pub`, `sub`, `bench pub`, `bench sub`, `simulate` | [Usage](mqtt-features.md) |
-| `--file-read` | `pub`, `bench pub` (Node CLI only) | [Usage](payloads.md) |
+| `--file-read` | `pub`, `bench pub` | [Usage](payloads.md) |
 | `--protobuf-path` | `pub`, `sub` | [Usage](payloads.md) |
 | `--protobuf-message-name` | `pub`, `sub` | [Usage](payloads.md) |
 | `--avsc-path` | `pub`, `sub` | [Usage](payloads.md) |
@@ -86,13 +86,13 @@ Coverage baseline: repository `cli/src/index.ts` and handlers. All registered ex
 | `--verbose` | `sub`, `bench pub`, `bench sub`, `simulate` | [Usage](payloads.md) |
 | `--output-mode` | `sub` | [Usage](payloads.md) |
 | `--file-write` | `sub` | [Usage](payloads.md) |
-| `--file-save` | `sub` | [Usage](payloads.md) |
+| `--file-save` | `sub` (Node CLI only) | [Usage](payloads.md) |
 | `--delimiter` | `sub` | [Usage](payloads.md) |
 | `--count` | `bench conn`, `bench pub`, `bench sub`, `simulate` | [Usage](benchmarks-and-simulation.md) |
 | `--interval` | `bench conn`, `bench pub`, `bench sub`, `simulate` | [Usage](benchmarks-and-simulation.md) |
 | `--message-interval` | `bench pub`, `simulate` | [Usage](benchmarks-and-simulation.md) |
 | `--limit` | `bench pub`, `simulate` | [Usage](benchmarks-and-simulation.md) |
-| `--split` | `bench pub` | [Usage](benchmarks-and-simulation.md) |
+| `--split` | `bench pub` (Node CLI only) | [Usage](benchmarks-and-simulation.md) |
 | `--scenario` | `simulate` | [Usage](benchmarks-and-simulation.md) |
 | `--file` | `simulate` | [Usage](benchmarks-and-simulation.md) |
 | `--scenarios` | `ls` | [Usage](benchmarks-and-simulation.md) |
@@ -103,7 +103,7 @@ Coverage baseline: repository `cli/src/index.ts` and handlers. All registered ex
 - `sub --subscription-identifier` uses a scalar numeric parser despite variadic help; use a scalar per invocation or a typed options-file array.
 - A publishing `--subscription-identifier` flag is registered, but client-originated MQTT 5 PUBLISH packets must not contain that property.
 - Clean output bypasses the schema-decoded payload, and suppresses readiness/some error logs. Some connection failures return exit code 0.
-- Piped multiline input bypasses format/schema transformations and has timing limitations; file append converts bytes to text.
+- Both editions accept `pub -s -M`. Piped input skips format and schema conversions. The Rust preview waits for EOF before connecting. Older Node builds can convert binary data to text when appending to a file.
 - Benchmark subscription readiness can coexist with partial rejections.
 
 The specialized guides explain alternatives. Do not work around these limitations by changing CLI code during a usage task. If a requested behavior cannot be expressed reliably, state the limitation and the closest supported workflow.

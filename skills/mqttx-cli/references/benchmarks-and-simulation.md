@@ -34,7 +34,7 @@ mqttx bench pub -h 127.0.0.1 -p 1883 -l mqtt -V 5.0 \
 
 `--payload-size 1KB` can replace `-m` for random bytes. Keep an external deadline and inspect totals. `bench pub` does not accept ordinary `--stdin`, `--format`, Protobuf or Avro flags.
 
-Only the Node CLI accepts `--file-read ./messages.txt --split` to split a file on newline and replay its parts for each client. An explicit `--split 'PATTERN'` is interpreted as a JavaScript regular expression. Trailing delimiters can create empty messages. Without `--split`, the whole file is the repeated payload.
+When available, `bench pub --file-read ./payload.bin` loads one payload for all clients. Only the Node CLI accepts `--file-read ./messages.txt --split` to split a file on newline and replay its parts for each client. An explicit `--split 'PATTERN'` is interpreted as a JavaScript regular expression. Trailing delimiters can create empty messages.
 
 ## Topic and client templates
 

@@ -31,7 +31,7 @@ mqttx pub -h 127.0.0.1 -p 1883 -l mqtt -V 5.0 \
   -t 'mqttx-test/example' -q 1 --stdin --reconnect-period 0 < payload.json
 ```
 
-The Node CLI also supports `--file-read ./payload.json`, including from PowerShell. For the Rust preview, pass the file bytes to `--stdin`. Add `--format json` only for JSON validation or reformatting. Omit `--multiline` for a single JSON document spanning multiple lines.
+If `mqttx pub --help` lists `--file-read`, use `--file-read ./payload.json` to send a whole file. Otherwise pass the file bytes to `--stdin`. Add `--format json` only for JSON validation or reformatting. Omit `--multiline` for a single JSON document spanning multiple lines.
 
 ## Observe for a finite interval
 

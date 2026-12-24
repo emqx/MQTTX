@@ -8,14 +8,14 @@ Use `pub`/`sub` for transformations. Benchmarks and simulation have different in
 | --- | --- |
 | `pub --message` / `-m` | One message; quote shell content or use a file for complex input. |
 | `pub --stdin` / `-s` | One message from stdin at EOF. Close the input stream; otherwise publication waits. |
-| `pub --stdin --multiline` / `-s -M` | Separate messages per input line. It is not a multiline JSON-document mode. |
-| `pub --line-mode` / `-lm` | Equivalent to stdin + multiline; with a TTY, type a line and Enter to send it. End and clean up the session explicitly. |
-| `pub --file-read` | Node CLI only. On the Rust preview, feed the file bytes to `pub --stdin`. |
+| `pub --stdin --multiline` / `-s -M` | Both editions send one message per line. In a terminal, press Enter to publish a line. |
+| `pub --line-mode` / `-lm` | Node CLI only. These aliases enable `-s -M`. |
+| `pub --file-read` | Read one whole file as a message. If the installed edition lacks this flag, use `pub --stdin`. |
 | `pub --payload-size` / `-S` | Generate random bytes; e.g. `512B`, `1KB`, `2MB` (1024-based units). Use within the requested load and broker packet limits. |
 
 Choose one input source. In 1.13.0, file input takes precedence over stdin; random generation is selected only when no file/stdin is used and the message equals the built-in default. Thus explicitly passing that same default text is a corner case; avoid mixing `--payload-size` and `--message`.
 
-TTY line mode trims lines. Piped multiline mode skips empty lines, bypasses format/schema transformations, and starts sending the buffered lines on connection rather than waiting for all future input. Do not use it as a reliable indefinite producer or schema-converting stream. For precise delivery, blank payloads or per-line encoding, parse the source and invoke bounded single-message `pub` commands, checking each result.
+Terminal input with `-s -M` trims each line. Piped multiline input skips empty lines and bypasses format and schema conversions. The Rust preview reads the entire pipe through EOF before connecting. A producer that keeps the pipe open will delay all publishes indefinitely. The Node CLI starts sending buffered lines when it connects. For blank payloads or per-line encoding, run a separate `pub` for each message and check each result.
 
 ## Formats
 
