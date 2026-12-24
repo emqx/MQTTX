@@ -18,6 +18,7 @@ describe('gaCustomLinks utility function', () => {
 
     expect(links.about.releases).to.equal(`https://mqttx.app/changelogs/v${version}${utm}about-to-release`)
     expect(links.about.faq).to.equal(`https://mqttx.app/docs/faq${utm}about-to-faq`)
+    expect(links.about.blog).to.equal(`https://mqttx.app/blog${utm}about-to-blog`)
     expect(links.about.MQTTX).to.equal(`https://mqttx.app${utm}about-to-mqttx`)
     expect(links.about.EMQ).to.equal(`https://emqx.com/en${utm}mqttx-to-homepage`)
     expect(links.about.EMQXCloud).to.equal(`https://emqx.com/en/cloud${utm}mqttx-to-cloud`)
@@ -45,6 +46,7 @@ describe('gaCustomLinks utility function', () => {
 
     expect(links.about.releases).to.equal(`https://mqttx.app/zh/changelogs/v${version}${utm}about-to-release`)
     expect(links.about.faq).to.equal(`https://mqttx.app/zh/docs/faq${utm}about-to-faq`)
+    expect(links.about.blog).to.equal(`https://mqttx.app/zh/blog${utm}about-to-blog`)
     expect(links.about.MQTTX).to.equal(`https://mqttx.app/zh${utm}about-to-mqttx`)
     expect(links.about.EMQ).to.equal(`https://emqx.com/zh${utm}mqttx-to-homepage`)
     expect(links.about.EMQXCloud).to.equal(`https://emqx.com/zh/cloud${utm}mqttx-to-cloud`)
