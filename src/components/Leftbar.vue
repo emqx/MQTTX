@@ -38,7 +38,6 @@ import AgentIcon from '@/components/agent/AgentIcon.vue'
 interface MenuItem {
   path: string
   icon: string
-  name?: string
 }
 
 @Component({ components: { AgentIcon } })
@@ -47,7 +46,7 @@ export default class Leftbar extends Vue {
   @Getter('enableAgent') private enableAgent!: boolean
 
   private menuItems: MenuItem[] = [
-    { path: '/recent_connections', icon: 'icon-connections', name: 'Connections' },
+    { path: '/recent_connections', icon: 'icon-connections' },
     { path: '/viewer', icon: 'icon-tree-view' },
     { path: '/script', icon: 'icon-script' },
     { path: '/log', icon: 'icon-log' },
@@ -104,13 +103,7 @@ export default class Leftbar extends Vue {
   }
 
   private isActive(item: MenuItem): boolean {
-    if (item.name === 'Connections') {
-      return ['Connections', 'ConnectionDetails'].includes(this.$route.name || '')
-    }
-    if (item.path === '/viewer') {
-      return this.$route.path.startsWith('/viewer')
-    }
-    return this.$route.path === item.path
+    return this.$route.path.startsWith(item.path)
   }
 
   private routeToPage(path: string) {
