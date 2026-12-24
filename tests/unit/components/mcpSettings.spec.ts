@@ -11,7 +11,7 @@ describe('MCP server list', () => {
     broken: { command: 'npx', args: ['missing'] },
     untested: { command: 'npx', args: [] },
   }
-  const results: Record<string, object> = {
+  const results: Record<string, unknown> = {
     ready: { success: true, message: 'ok', tools: [{ name: 'fetch' }] },
     paused: { success: true, message: 'ok', tools: [] },
     broken: { success: false, message: 'spawn npx ENOENT' },
@@ -32,69 +32,79 @@ describe('MCP server list', () => {
     ipcRenderer.invoke = original
   })
 
-  it('shows the state of each server and only offers what applies to it', async () => {
+  const mountList = async () => {
     const wrapper = shallowMount(MCPSettings, {
       sync: false,
       mocks: {
         $t: (key: string) => key,
         $tc: (key: string, count: number) => `${count} ${key}`,
-        $log: { error: () => undefined },
+        $log: { error: () => undefined, info: () => undefined },
+        $message: () => undefined,
         $store: { getters: { currentTheme: 'light' } },
       },
     })
     await new Promise((resolve) => setTimeout(resolve, 0))
+    return wrapper
+  }
 
-    const items = wrapper.findAll('.server-item').wrappers.map((item) => ({
+  it('shows one row per server with its state and either the switch or Connect', async () => {
+    const wrapper = await mountList()
+    const rows = wrapper.findAll('.server-item').wrappers.map((item) => ({
       name: item.find('.server-name').text(),
-      state: item.find('.server-dot').attributes('aria-label'),
-      address: item.find('.server-address').text(),
-      error: item.find('.server-error').exists() ? item.find('.server-error').text() : '',
-      tools: item.find('.server-tools-toggle').exists() ? item.find('.server-tools-toggle').text() : '',
+      state: item.find('.server-state').text(),
       hasSwitch: item.find('el-switch').exists(),
+      hasConnect: item.find('el-button').exists(),
     }))
-    expect(items).to.deep.equal([
+    expect(rows).to.deep.equal([
+      { name: 'ready', state: '1 agent.mcpToolCount', hasSwitch: true, hasConnect: false },
+      { name: 'paused', state: 'connections.connected', hasSwitch: true, hasConnect: false },
+      { name: 'broken', state: 'connections.connectFailed', hasSwitch: false, hasConnect: true },
+      { name: 'untested', state: '', hasSwitch: false, hasConnect: true },
+    ])
+    expect(wrapper.find('.server-detail').exists()).to.equal(false)
+    wrapper.destroy()
+  })
+
+  it('opens the details of one server at a time', async () => {
+    const wrapper = await mountList()
+    const toggle = async (index: number) => {
+      wrapper.findAll('.server-toggle').at(index).trigger('click')
+      await wrapper.vm.$nextTick()
+      return wrapper.findAll('.server-detail').wrappers.map((detail) => ({
+        address: detail.find('code').text(),
+        tools: detail.findAll('.tool-tag').wrappers.map((tag) => tag.text()),
+        error: detail.find('.server-error').exists() ? detail.find('.server-error').text() : '',
+        actions: detail.findAll('el-button').wrappers.map((button) => button.attributes('title')),
+      }))
+    }
+    expect(await toggle(0)).to.deep.equal([
       {
-        name: 'ready',
-        state: 'connections.connected',
         address: 'uvx mcp-server-fetch',
+        tools: ['fetch'],
         error: '',
-        tools: '1 agent.mcpToolCount',
-        hasSwitch: true,
-      },
-      {
-        name: 'paused',
-        state: 'connections.noConnection',
-        address: 'https://example.com/mcp',
-        error: '',
-        tools: '',
-        hasSwitch: true,
-      },
-      {
-        name: 'broken',
-        state: 'connections.connectFailed',
-        address: 'npx missing',
-        error: 'spawn npx ENOENT',
-        tools: '',
-        hasSwitch: false,
-      },
-      {
-        name: 'untested',
-        state: 'connections.noConnection',
-        address: 'npx',
-        error: '',
-        tools: '',
-        hasSwitch: false,
+        actions: ['common.copy', 'common.refresh', 'common.delete'],
       },
     ])
+    expect(await toggle(2)).to.deep.equal([
+      {
+        address: 'npx missing',
+        tools: [],
+        error: 'spawn npx ENOENT',
+        actions: ['common.copy', 'common.delete'],
+      },
+    ])
+    expect(await toggle(2)).to.deep.equal([])
+    wrapper.destroy()
+  })
 
-    const toolNames = () => wrapper.findAll('.tool-tag').wrappers.map((tag) => tag.text())
-    expect(toolNames()).to.deep.equal([])
-    wrapper.find('.server-tools-toggle').trigger('click')
+  it('opens the details when a connection fails, so the reason is visible', async () => {
+    const wrapper: any = await mountList()
+    const invoke = ipcRenderer.invoke
+    ipcRenderer.invoke = async (channel: string, ...args: any[]) =>
+      channel === 'mcp:test-connection' ? { success: false, message: 'timeout' } : invoke(channel, ...args)
+    await wrapper.vm.testServerConnection('untested', servers.untested)
     await wrapper.vm.$nextTick()
-    expect(toolNames()).to.deep.equal(['fetch'])
-    wrapper.find('.server-tools-toggle').trigger('click')
-    await wrapper.vm.$nextTick()
-    expect(toolNames()).to.deep.equal([])
+    expect(wrapper.findAll('.server-error').wrappers.map((error: any) => error.text())).to.deep.equal(['timeout'])
     wrapper.destroy()
   })
 })
