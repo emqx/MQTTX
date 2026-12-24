@@ -420,6 +420,14 @@ describe('Desktop batch message pipeline', () => {
         (error: Error) => error.message,
       )
 
+    /** Starts timed publishing; the broker accepts the first message */
+    const startTimed = async (overrides = {}) => {
+      const started = view.startTimedPublish(draft(overrides), 'Plaintext', 60)
+      await settle()
+      sent[sent.length - 1].done()
+      await started
+    }
+
     beforeEach(() => {
       sent = []
       saved = []
@@ -494,25 +502,14 @@ describe('Desktop batch message pipeline', () => {
       expect(await result).to.equal('Not authorized')
       expect(view.isTimedPublishing()).to.equal(false)
 
-      const accepted = outcome(view.startTimedPublish(draft(), 'Plaintext', 60))
-      await settle()
-      sent[1].done()
-      expect(await accepted).to.equal('ok')
+      await startTimed()
       expect(view.isTimedPublishing()).to.equal(true)
     })
 
     for (const [reason, interrupt] of [
       ['stopped', () => view.stopTimedPublish()],
       ['left for another connection', () => open('c2')],
-      [
-        'replaced by a newer one',
-        async () => {
-          const newer = view.startTimedPublish(draft({ payload: 'newer' }), 'Plaintext', 30)
-          await settle()
-          sent[1].done()
-          await newer
-        },
-      ],
+      ['replaced by a newer one', () => startTimed({ payload: 'newer' })],
     ] as [string, () => unknown][]) {
       it(`does not start timed publishing that was ${reason} before its first acknowledgement`, async () => {
         const pending = outcome(view.startTimedPublish(draft(), 'Plaintext', 60))
@@ -531,10 +528,7 @@ describe('Desktop batch message pipeline', () => {
         apply: 'publish',
         function: { script: "execute((value, type, index) => 'item-' + index)" },
       }
-      const running = view.startTimedPublish(draft(), 'Plaintext', 60)
-      await settle()
-      sent[0].done()
-      await running
+      await startTimed()
       context.sendTimedMessageCount = 5
 
       const rejected = outcome(view.startTimedPublish(draft(), 'Plaintext', 60))
@@ -546,10 +540,7 @@ describe('Desktop batch message pipeline', () => {
     })
 
     it('keeps the running timed publish when another message is rejected', async () => {
-      const running = view.startTimedPublish(draft(), 'Plaintext', 60)
-      await settle()
-      sent[0].done()
-      await running
+      await startTimed()
       const timer = context.sendTimeId
 
       const tooMany = draft({ batch: true, payload: '1\n'.repeat(120) })

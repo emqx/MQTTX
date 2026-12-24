@@ -1964,7 +1964,7 @@ export default class ConnectionsDetail extends Vue {
     )
     if (!published) return
     if (this.sendFrequency) {
-      this.notifyTimedMessageSuccess()
+      this.notifyTimedMessageSuccess(this.sendFrequency)
       this.timedSendMessage(this.sendFrequency, message, type, batchInput)
     }
     afterCallback?.()
@@ -1975,10 +1975,10 @@ export default class ConnectionsDetail extends Vue {
   /**
    * Notifies the user about the successful setup of a timed message.
    */
-  private notifyTimedMessageSuccess() {
-    this.$message.success(`${this.$t('connections.startTimedMessage')}${this.sendFrequency}`)
+  private notifyTimedMessageSuccess(seconds: number) {
+    this.$message.success(`${this.$t('connections.startTimedMessage')}${seconds}`)
     this.$log.info(
-      `Timed message for ${this.record.name}@${this.record.host} started successfully with a frequency of ${this.sendFrequency} seconds.`,
+      `Timed message for ${this.record.name}@${this.record.host} started successfully with a frequency of ${seconds} seconds.`,
     )
   }
 
@@ -2555,10 +2555,10 @@ export default class ConnectionsDetail extends Vue {
   private createConnectionView(): ConnectionView {
     const getConnectionId = (): string => this.curConnectionId
     const getRecord = (): ConnectionModel => this.record
-    const publish = (message: PublishDraft, type: PayloadType, input?: BatchInput, timedIndex?: number) =>
+    const publish = (message: PublishDraft, type: PayloadType, timedIndex?: number) =>
       new Promise<void>((resolve, reject) => {
         const onResult = (error?: Error) => (error ? reject(error) : resolve())
-        this.publishMessage(message, type, undefined, onResult, input, timedIndex)
+        this.publishMessage(message, type, undefined, onResult, undefined, timedIndex)
       })
     return {
       get connectionId() {
@@ -2590,8 +2590,7 @@ export default class ConnectionsDetail extends Vue {
       publish,
       startTimedPublish: async (message, type, seconds) => {
         const startId = ++this.timedStartId
-        const input = message.batch ? inspectBatchLines(message.payload, type) : undefined
-        await publish({ ...message }, type, input, 1)
+        await publish({ ...message }, type, 1)
         // Opening another connection stops timed publishing as well
         if (startId !== this.timedStartId) {
           throw new Error(
@@ -2599,9 +2598,8 @@ export default class ConnectionsDetail extends Vue {
               'it was stopped or replaced, or another connection was opened.',
           )
         }
-        this.sendFrequency = seconds
-        this.notifyTimedMessageSuccess()
-        this.timedSendMessage(seconds, message, type, input)
+        this.notifyTimedMessageSuccess(seconds)
+        this.timedSendMessage(seconds, message, type)
       },
       stopTimedPublish: () => this.stopTimedSend(),
       isTimedPublishing: () => this.sendTimeId !== null,

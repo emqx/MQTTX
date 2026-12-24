@@ -1049,8 +1049,6 @@ export default class AgentPanel extends Vue {
   private async generateAIResponse(model = this.model, forceCompact = false): Promise<void> {
     // The names are only needed while rendering tool steps, so this does not block the request
     this.refreshConnections().catch((error) => this.$log.warn(`[Agent] Failed to refresh connection names: ${error}`))
-    // A suggestion still being written for the last reply comes too late
-    this.aiAgent?.abort()
     this.suggestion = ''
     const agent = this.initializeAgent(model)
 
@@ -1164,6 +1162,8 @@ export default class AgentPanel extends Vue {
   }
 
   private initializeAgent(model = this.model): MQTTXAgent {
+    // A suggestion that the previous agent still writes comes too late
+    this.aiAgent?.abort()
     // Each reply owns its approval gate, even when the user switches conversations.
     const gate = new ApprovalGate()
     this.gate = gate

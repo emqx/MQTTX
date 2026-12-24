@@ -241,7 +241,7 @@
         v-model="message"
         rows="1"
         :placeholder="placeholder"
-        @input="onInput"
+        @input="handleInput(message)"
         @keydown="onKeydown"
         @keyup="onKeyup"
         @click="onCaretMoved"
@@ -725,7 +725,7 @@ export default class AgentComposer extends Vue {
     if (event.key === 'Tab' && !event.shiftKey && this.suggestionText && !this.message) {
       event.preventDefault()
       this.message = this.suggestionText
-      this.$nextTick(this.onInput)
+      this.handleInput(this.message)
       return
     }
     if (event.key === 'Enter') this.handleEnterKey(event)
@@ -734,10 +734,6 @@ export default class AgentComposer extends Vue {
   @Emit('input')
   handleInput(value: string) {
     return value
-  }
-
-  private onInput() {
-    this.handleInput(this.message)
   }
 
   /** Keep the original text and files, without carrying transient preview URLs between chats. */
