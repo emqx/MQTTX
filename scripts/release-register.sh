@@ -10,11 +10,15 @@ else
   body=$(jq -nc --arg repo "$GH_REPO" --arg tag "$GITHUB_REF_NAME" '{$repo, $tag}')
 fi
 
-response=$(curl -sS --fail-with-body --retry 3 --max-time 120 -H "token: $TOKEN" --json "$body" \
-  https://www.emqx.com/api/v1/github_releases)
+# curl can truncate its own output file before retrying. A pipe would keep
+# the first error body and make a successful retry look like two responses.
+response=$(mktemp)
+trap 'rm -f "$response"' EXIT
+curl -sS --fail-with-body --retry 3 --max-time 120 -H "token: $TOKEN" --output "$response" --json "$body" \
+  https://www.emqx.com/api/v1/github_releases
 if [[ $GITHUB_REF_NAME == cli-rs-v* ]]; then
   # A skipped pre-release can be reported as HTTP 200 with a message in data.
-  jq -es 'length == 1 and (.[0] | .success == true and .code == 200 and .data == true)' <<< "$response" >/dev/null || {
+  jq -es 'length == 1 and (.[0] | .success == true and .code == 200 and .data == true)' "$response" >/dev/null || {
     echo "::error::Website did not register $GITHUB_REF_NAME" >&2
     exit 1
   }
