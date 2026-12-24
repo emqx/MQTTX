@@ -423,15 +423,19 @@ export default class MCPSettings extends Vue {
       // Call main process via IPC to test connection
       const result = await ipcRenderer.invoke('mcp:test-connection', serverConfig, serverName)
 
+      // Connect turns the server on. Refresh, for a connected one, leaves a server that is off as it is
+      const staysOff = this.isConnected(serverName) && !this.serverEnabledStatus[serverName]
+
       // Save test results in component state
       this.$set(this.serverResults, serverName, result)
 
-      // A successful test enables the server; a failed test disables it
-      const enabled = Boolean(result.success)
+      // A failed test disables the server
+      const connected = Boolean(result.success)
+      const enabled = connected && !staysOff
       this.$set(this.serverEnabledStatus, serverName, enabled)
       await ipcRenderer.invoke('mcp:set-server-enabled', serverName, enabled)
 
-      if (enabled) {
+      if (connected) {
         this.$log.info(`[MCP] Successfully connected to server ${serverName}`)
         this.$message({
           message: `${this.$t('agent.mcpServerTestSuccess').toString()}: ${serverName}`,
