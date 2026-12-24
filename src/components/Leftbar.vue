@@ -7,7 +7,7 @@
     </div>
     <section v-if="!isNewWindow" class="leftbar-center">
       <div v-for="item in menuItems" :key="item.path" :class="['leftbar-item', { active: isActive(item) }]">
-        <a href="javascript:;" @click="routeToPage(item.path, item.query)">
+        <a href="javascript:;" @click="routeToPage(item.path)">
           <i :class="['iconfont', item.icon]"></i>
         </a>
       </div>
@@ -39,7 +39,6 @@ interface MenuItem {
   path: string
   icon: string
   name?: string
-  query?: { [key: string]: string }
 }
 
 @Component({ components: { AgentIcon } })
@@ -49,7 +48,6 @@ export default class Leftbar extends Vue {
 
   private menuItems: MenuItem[] = [
     { path: '/recent_connections', icon: 'icon-connections', name: 'Connections' },
-    { path: '/recent_connections/0', icon: 'icon-new', query: { oper: 'create' }, name: 'ConnectionDetails' },
     { path: '/viewer', icon: 'icon-tree-view' },
     { path: '/script', icon: 'icon-script' },
     { path: '/log', icon: 'icon-log' },
@@ -106,11 +104,8 @@ export default class Leftbar extends Vue {
   }
 
   private isActive(item: MenuItem): boolean {
-    if (item.name === 'Connections' || item.name === 'ConnectionDetails') {
-      return (
-        ['Connections', 'ConnectionDetails'].includes(this.$route.name || '') &&
-        (item.name === 'Connections' ? this.$route.query.oper !== 'create' : this.$route.query.oper === 'create')
-      )
+    if (item.name === 'Connections') {
+      return ['Connections', 'ConnectionDetails'].includes(this.$route.name || '')
     }
     if (item.path === '/viewer') {
       return this.$route.path.startsWith('/viewer')
@@ -118,8 +113,8 @@ export default class Leftbar extends Vue {
     return this.$route.path === item.path
   }
 
-  private routeToPage(path: string, query?: { [key: string]: string }) {
-    this.$router.push({ path, query }).catch(() => {})
+  private routeToPage(path: string) {
+    this.$router.push({ path }).catch(() => {})
   }
 }
 </script>

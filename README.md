@@ -88,7 +88,7 @@ On macOS, you can also install MQTTX with [Homebrew](https://formulae.brew.sh/ca
 brew install --cask mqttx
 ```
 
-1. Open MQTTX, click `+` in the left sidebar, and fill in the required fields.
+1. Open MQTTX, click `+` at the top of the connection list, choose **New Connection**, and fill in the required fields.
 2. Enter your broker address and click `Connect`. Use your own broker or the free [public MQTT 5.0 broker](https://www.emqx.com/en/mqtt/public-mqtt5-broker) provided by [EMQX Cloud](https://www.emqx.com/en/cloud) at `broker.emqx.io` (TCP port `1883`, TLS port `8883`).
 3. Subscribe to a topic, then publish a JSON message to the same topic. The received message appears in the message list.
 
