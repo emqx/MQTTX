@@ -3,6 +3,7 @@ import { expect } from 'chai'
 import { shallowMount } from '@vue/test-utils'
 import { ipcRenderer } from 'electron'
 import MCPSettings from '@/components/agent/MCPSettings.vue'
+import commonTexts from '@/lang/common'
 
 describe('MCP server list', () => {
   const servers = {
@@ -129,6 +130,25 @@ describe('MCP server list', () => {
     await wrapper.vm.testServerConnection('untested', servers.untested)
     await wrapper.vm.$nextTick()
     expect(wrapper.findAll('.server-error').wrappers.map((error: any) => error.text())).to.deep.equal(['timeout'])
+    wrapper.destroy()
+  })
+
+  it('has a text in every language for a change that fails', async () => {
+    const wrapper: any = await mountList()
+    const shown: string[] = []
+    wrapper.vm.$message = ({ message }: { message: string }) => shown.push(message)
+    wrapper.vm.$confirm = async () => undefined
+    ipcRenderer.invoke = async () => {
+      throw new Error('disk full')
+    }
+    await wrapper.vm.handleMCPEnabledChange(false)
+    await wrapper.vm.handleServerEnabledChange('ready', false)
+    await wrapper.vm.removeMCPServer('ready')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(shown).to.deep.equal(['common.failed', 'common.failed', 'common.deletefailed'])
+    for (const key of ['failed', 'deletefailed'] as const) {
+      expect(commonTexts[key]).to.have.all.keys('zh', 'en', 'tr', 'ja', 'hu', 'ko')
+    }
     wrapper.destroy()
   })
 })
