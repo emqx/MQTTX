@@ -106,7 +106,7 @@
               @click="openServer = openServer === name ? '' : name"
             >
               <i class="el-icon-arrow-right" :class="{ 'is-open': openServer === name }"></i>
-              <span class="server-name" :title="name">{{ name }}</span>
+              <span class="server-name ellipsis" :title="name">{{ name }}</span>
               <span class="server-state" :class="{ 'is-failed': isFailed(name) }">{{ serverState(name) }}</span>
             </button>
             <el-switch
@@ -123,7 +123,7 @@
               type="primary"
               size="mini"
               :loading="testingServer === name"
-              @click="testServerConnection(name, server)"
+              @click="testServerConnection(name, server, true)"
               >{{ $t('connections.connectBtn') }}</el-button
             >
             <el-dropdown trigger="click" @command="(action) => runServerAction(action, name, server)">
@@ -413,9 +413,9 @@ export default class MCPSettings extends Vue {
   }
 
   /**
-   * Test connection to specified MCP server
+   * Test connection to specified MCP server. Connect turns the server on, Refresh keeps its switch as it is
    */
-  private async testServerConnection(serverName: string, serverConfig: MCPServer) {
+  private async testServerConnection(serverName: string, serverConfig: MCPServer, turnOn = false) {
     try {
       this.testingServer = serverName
       this.$log.info(`[MCP] Testing connection to server: ${serverName}`)
@@ -423,15 +423,12 @@ export default class MCPSettings extends Vue {
       // Call main process via IPC to test connection
       const result = await ipcRenderer.invoke('mcp:test-connection', serverConfig, serverName)
 
-      // Connect turns the server on. Refresh, for a connected one, leaves a server that is off as it is
-      const staysOff = this.isConnected(serverName) && !this.serverEnabledStatus[serverName]
-
       // Save test results in component state
       this.$set(this.serverResults, serverName, result)
 
       // A failed test disables the server
       const connected = Boolean(result.success)
-      const enabled = connected && !staysOff
+      const enabled = connected && (turnOn || Boolean(this.serverEnabledStatus[serverName]))
       this.$set(this.serverEnabledStatus, serverName, enabled)
       await ipcRenderer.invoke('mcp:set-server-enabled', serverName, enabled)
 
@@ -649,9 +646,6 @@ export default class MCPSettings extends Vue {
   .server-name {
     flex: 1;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
     color: var(--color-text-title);
   }
 
