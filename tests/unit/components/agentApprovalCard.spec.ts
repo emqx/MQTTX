@@ -71,6 +71,17 @@ describe('Agent approval card', () => {
     timed.destroy()
   })
 
+  it('should show how many messages a batch publish sends', () => {
+    const input = { connectionId: 'c1', topic: 'a', payload: 'one\ntwo\nthree' }
+    const single = mountCard('publish', input)
+    const batch = mountCard('publish', { ...input, batch: true })
+
+    expect(single.find('.approval-meta').text()).not.to.contain('Batch')
+    expect(batch.find('.approval-meta').text()).to.contain('Batch × 3')
+    single.destroy()
+    batch.destroy()
+  })
+
   it('should show the target of a script tool called by id', () => {
     const wrapper = mountCard('test_script', { id: 'script-1', input: 'hello' })
 

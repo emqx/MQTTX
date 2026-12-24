@@ -5,6 +5,7 @@ import { createMessagingTools } from '@/utils/ai/agent/tools/messaging'
 import { AgentToolDeps } from '@/utils/ai/agent/tools/types'
 import { ConnectionView } from '@/utils/ai/agent/connectionBridge'
 import { withTimeout } from '@/utils/ai/agent/tools/helpers'
+import { encodeBatchPayload } from '@/utils/batchPublishing'
 
 type FakeClient = EventEmitter & { connected: boolean }
 
@@ -457,6 +458,90 @@ describe('MQTT tools', () => {
     )
     expect(result).to.deep.equal({ published: true, topic: 'a/b', qos: 1 })
     expect(publishCalls).to.deep.equal([{ topic: 'a/b', type: 'JSON', properties: {} }])
+  })
+
+  describe('batch', () => {
+    const items = ['one', '{"seq":2}'].map((item) => Buffer.from(item))
+    const batchInput = { connectionId: 'c1', topic: 'a/b', payload: 'one\n{"seq":2}\n', batch: true }
+    const errorOf = async (run: () => unknown): Promise<string | undefined> => {
+      try {
+        await run()
+      } catch (error) {
+        return (error as Error).message
+      }
+    }
+
+    beforeEach(() => {
+      Object.assign(deps.store.getters, { batchPublishEnabled: true, batchMaxItems: 100, batchMaxBytes: 65536 })
+    })
+
+    it('publishes every line of the payload in one packet', async () => {
+      const drafts: PublishDraft[] = []
+      view.publish = async (message) => void drafts.push(message)
+
+      const result: any = await createMessagingTools(deps).publish.execute!(batchInput as any, {} as any)
+
+      expect(result).to.deep.equal({ published: true, topic: 'a/b', qos: 0, batchCount: 2 })
+      expect(drafts).to.have.length(1)
+      expect(drafts[0]).to.include({ batch: true, payload: batchInput.payload })
+    })
+
+    it('says how to turn Batch publishing on and publishes nothing while it is off', async () => {
+      deps.store.getters.batchPublishEnabled = false
+      const tools = createMessagingTools(deps)
+
+      const message = await errorOf(() => tools.publish.execute!(batchInput as any, {} as any))
+
+      expect(message).to.contain('update_settings({ batchPublishEnabled: true })')
+      expect(publishCalls).to.deep.equal([])
+    })
+
+    it('reports a rejected message instead of a running timed publish', async () => {
+      const tools = createMessagingTools(deps)
+      const input = { ...batchInput, intervalSeconds: 5 } as any
+      expect(await errorOf(() => tools.publish.execute!(input, {} as any))).to.contain('did not start')
+
+      view.isTimedPublishing = () => true
+      const result: any = await tools.publish.execute!(input, {} as any)
+      expect(result).to.include({ timedPublishing: true, batchCount: 2 })
+    })
+
+    it('marks stored batches with their message count', async () => {
+      const meta = { batch: { carrier: 'property', logicalTopic: 'a/b', count: 2 }, payloadBytes: 14 }
+      deps.services.messageService.get = async () =>
+        ({ total: 1, list: [{ topic: 'a/b', payload: '["one","{}"]', meta: JSON.stringify(meta) }] } as any)
+
+      const result: any = await createMessagingTools(deps).get_messages.execute!(
+        { connectionId: 'c1' } as any,
+        {} as any,
+      )
+
+      expect(result.messages[0].batch).to.deep.equal({ logicalTopic: 'a/b', count: 2 })
+    })
+
+    it('decodes waited batches on MQTT 5.0 and 3.1.1', async () => {
+      const wait = async (topic: string, payload: Buffer, packet: object, mqttVersion: string) => {
+        const current = { ...view, record: { ...connection, mqttVersion } } as ConnectionView
+        deps.bridge.current = () => current
+        const pending = createMessagingTools(deps).wait_for_messages.execute!({ connectionId: 'c1' } as any, {} as any)
+        client.emit('message', topic, payload, packet)
+        return ((await pending) as any).messages[0]
+      }
+      const payload = encodeBatchPayload(items)
+      const properties = { userProperties: { 'batch-format': 'v1', 'batch-size': '2' } }
+
+      const property = await wait('a/b', payload, { qos: 1, properties }, '5.0')
+      expect(JSON.parse(property.payload)).to.deep.equal(['one', '{"seq":2}'])
+      expect(property.batch).to.deep.equal({ count: 2, logicalTopic: 'a/b' })
+
+      const topic = await wait('$batch/2/a/b', payload, { qos: 1 }, '3.1.1')
+      expect(JSON.parse(topic.payload)).to.deep.equal(['one', '{"seq":2}'])
+      expect(topic.batch).to.deep.equal({ count: 2, logicalTopic: 'a/b' })
+
+      const broken = await wait('$batch/3/a/b', payload, { qos: 1 }, '3.1.1')
+      expect(broken).to.include({ payload: payload.toString('hex'), encoding: 'hex' })
+      expect(broken.batch).to.include({ count: 3, error: 'BATCH_COUNT_MISMATCH' })
+    })
   })
 
   it('truncates long stored payloads', async () => {

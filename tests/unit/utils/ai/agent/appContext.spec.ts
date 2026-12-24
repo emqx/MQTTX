@@ -9,9 +9,11 @@ describe('agent app context', () => {
       currentConnection: { id: 'c1', name, connected: true },
       appliedScript: null,
       permissionMode: 'ask',
+      batchPublishEnabled: false,
     })
 
     const lines = text.split('\n')
     expect(lines.filter((item) => item.includes('second line'))).to.have.length(1)
+    expect(lines).to.include('- Batch publishing: off')
   })
 })

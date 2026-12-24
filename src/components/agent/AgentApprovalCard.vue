@@ -66,6 +66,7 @@ import { escapeHtml } from '@/utils/highlightSearch'
 import { AGENT_ALWAYS_ASK_TOOLS } from '@/utils/ai/agent/tools'
 import { parseMCPToolName } from '@/utils/ai/mcp/MCPUtils'
 import { highlightCode } from '@/utils/ai/agent/markdown'
+import { splitBatchLines } from '@/utils/batchPayload'
 
 const HEADLINE_FIELDS = new Set(['connectionId', 'topic', 'name'])
 const SECRET_FIELD = /password|secret|token|apikey|^key$|^cert$|^ca$/i
@@ -137,6 +138,9 @@ export default class AgentApprovalCard extends Vue {
       { label: this.$t('agent.approvalRetain') as string, value: String(this.input.retain ?? false) },
       { label: this.$t('agent.approvalFormat') as string, value: String(this.input.payloadType ?? 'Plaintext') },
     ]
+    if (this.input.batch) {
+      items.push({ label: 'Batch', value: `× ${splitBatchLines(this.input.payload ?? '').length}` })
+    }
     // A publish with an interval repeats until it is stopped, which the user must see before allowing it
     if (this.input.intervalSeconds !== undefined) {
       items.push({ label: this.$t('agent.approvalInterval') as string, value: `${this.input.intervalSeconds}s` })

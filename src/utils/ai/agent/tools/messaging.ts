@@ -1,14 +1,28 @@
 import { z } from 'zod/v4'
 import { tool, ToolSet } from 'ai'
+import type { IPublishPacket } from 'mqtt'
+import { pick } from 'lodash'
 import { matchTopicMethod } from '@/utils/topicMatch'
+import { decodeBatch } from '@/utils/batchPublishing'
+import { batchHexPreview, splitBatchLines, storeBatchItems } from '@/utils/batchPayload'
+import { mqttVersionDict } from '@/utils/constant'
 import type { ConnectionView } from '../connectionBridge'
 import { AgentToolDeps } from './types'
-import { now, truncatePayload, withTimeout } from './helpers'
+import { now, PAYLOAD_LIMIT, truncatePayload, withTimeout } from './helpers'
 import { emitAgentDataChanged } from '../agentEvents'
 
 const QoS = z.union([z.literal(0), z.literal(1), z.literal(2)])
 const SUBSCRIBE_TIMEOUT = 15000
 const PAYLOAD_TYPES = ['Plaintext', 'JSON', 'Base64', 'Hex'] as const
+
+interface BatchSummary {
+  count: number
+  /** The topic without the `$batch/{count}/` prefix of MQTT 3.1.1 */
+  logicalTopic: string
+  error?: string
+  /** Only the first messages were stored (batch storage mode "summary") */
+  summary?: boolean
+}
 
 interface ReceivedMessage {
   topic: string
@@ -17,7 +31,8 @@ interface ReceivedMessage {
   retain: boolean
   direction: 'received'
   createAt: string
-  encoding?: 'base64'
+  encoding?: 'base64' | 'hex'
+  batch?: BatchSummary
 }
 
 /** A disconnected connection only saves the subscription or drops the message, so the tools require a connection */
@@ -35,6 +50,12 @@ const decodePayload = (buffer: Buffer | string): Pick<ReceivedMessage, 'payload'
   } catch {
     return { payload: data.toString('base64'), encoding: 'base64' }
   }
+}
+
+/** The batch of a stored message, without the meta fields that only the message list needs */
+const storedBatch = (meta?: string): { batch?: BatchSummary } => {
+  const batch = meta ? JSON.parse(meta).batch : undefined
+  return batch ? { batch: pick(batch, ['count', 'logicalTopic', 'error', 'summary']) } : {}
 }
 
 export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
@@ -83,7 +104,11 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
     title: 'Publish',
     description:
       'Publish a message to a topic on a connected connection. payloadType selects how the payload string is encoded. ' +
-      'With intervalSeconds the message is published every intervalSeconds seconds until stop_timed_publish is called.',
+      'With intervalSeconds the message is published every intervalSeconds seconds until stop_timed_publish is called. ' +
+      'With batch the payload holds one message per line and MQTTX sends them all in one MQTT packet (Batch publishing). ' +
+      'Use it when the user asks for a batch, instead of publishing the messages one by one. It needs the ' +
+      'batchPublishEnabled setting, QoS 0 or 1, and subscribers that can decode MQTTX batches; scripts are skipped. On ' +
+      'MQTT 3.1.1 the packet goes to $batch/{count}/{topic}, so subscribe to $batch/+/{topic}, and it cannot be retained.',
     inputSchema: z.object({
       connectionId: z.string(),
       topic: z.string(),
@@ -97,8 +122,17 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
         .min(1)
         .optional()
         .describe('Publish repeatedly every N seconds; omit to publish once'),
+      batch: z
+        .boolean()
+        .optional()
+        .describe('Send each line of payload as its own message in one batch packet. Keep a JSON message on one line'),
     }),
-    execute: async ({ connectionId, topic, payload, qos, retain, payloadType, intervalSeconds }) => {
+    execute: async ({ connectionId, topic, payload, qos, retain, payloadType, intervalSeconds, batch }) => {
+      if (batch && !deps.store.getters.batchPublishEnabled) {
+        throw new Error(
+          'Batch publishing is turned off. Turn it on with update_settings({ batchPublishEnabled: true }), then publish again.',
+        )
+      }
       const view = await deps.bridge.open(connectionId)
       assertConnected(view)
       const message: PublishDraft = {
@@ -108,20 +142,29 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
         qos: qos ?? 0,
         retain: retain ?? false,
         properties: {},
+        ...(batch ? { batch } : {}),
+      }
+      const result = {
+        published: true,
+        topic,
+        qos: qos ?? 0,
+        // The model checks this against the number of messages it meant to send
+        ...(batch ? { batchCount: splitBatchLines(payload).length } : {}),
       }
       if (intervalSeconds) {
         await view.startTimedPublish(message, payloadType ?? 'Plaintext', intervalSeconds)
+        if (!view.isTimedPublishing()) {
+          throw new Error('The message was rejected, so timed publishing did not start. Publish it once to see why.')
+        }
         return {
-          published: true,
-          topic,
-          qos: qos ?? 0,
+          ...result,
           timedPublishing: true,
           intervalSeconds,
           hint: 'Call stop_timed_publish with the connectionId to stop it.',
         }
       }
       await view.publish(message, payloadType ?? 'Plaintext')
-      return { published: true, topic, qos: qos ?? 0 }
+      return result
     },
   }),
 
@@ -157,7 +200,9 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
     title: 'Read messages',
     description:
       'Read stored messages of a connection, newest last. Incoming messages are saved once per second and only ' +
-      'while the connection is open in MQTTX. The topic may contain MQTT wildcards.',
+      'while the connection is open in MQTTX. The topic may contain MQTT wildcards. A message with batch is one ' +
+      'packet that carries batch.count messages: its payload is a JSON array of them when received, one per line ' +
+      'when published, and a hex preview when batch.error is set. With batch.summary only the first messages were kept.',
     inputSchema: z.object({
       connectionId: z.string(),
       topic: z.string().optional().describe('Topic filter, supports + and #'),
@@ -180,6 +225,7 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
           retain: message.retain,
           direction: message.out ? 'published' : 'received',
           createAt: message.createAt,
+          ...storedBatch(message.meta),
         })),
       }
     },
@@ -189,7 +235,8 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
     title: 'Wait for messages',
     description:
       'Wait for incoming messages on a connected connection. Returns as soon as count messages arrived or after ' +
-      'timeoutSeconds. The connection must already be open in MQTTX (call connect or open_connection first).',
+      'timeoutSeconds. The connection must already be open in MQTTX (call connect or open_connection first). ' +
+      'A batch counts as one message and is returned like in get_messages.',
     inputSchema: z.object({
       connectionId: z.string(),
       topic: z.string().optional().describe('Topic filter, supports + and #'),
@@ -207,6 +254,28 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
         throw new Error(`Connection "${view.record.name}" is not connected. Call connect first.`)
       }
 
+      const { batchMaxItems, batchMaxBytes } = deps.store.getters
+      const decodeMessage = (topic: string, payload: Buffer, packet?: Partial<IPublishPacket>) => {
+        const batch = decodeBatch(
+          { topic, payload, qos: packet?.qos, retain: packet?.retain, properties: packet?.properties },
+          mqttVersionDict[view.record.mqttVersion] ?? 4,
+          { maxItems: batchMaxItems, maxBytes: batchMaxBytes },
+        )
+        if (!batch) return decodePayload(payload)
+        const { items, count = 0, logicalTopic, error } = batch
+        if (!items) {
+          return {
+            payload: batchHexPreview(payload, PAYLOAD_LIMIT),
+            encoding: 'hex' as const,
+            batch: { count, logicalTopic, error },
+          }
+        }
+        return {
+          payload: JSON.stringify(storeBatchItems(items, 'full', 'Plaintext').items),
+          batch: { count, logicalTopic },
+        }
+      }
+
       const count = input.count ?? 1
       const timeoutMs = (input.timeoutSeconds ?? 15) * 1000
       const messages: ReceivedMessage[] = []
@@ -218,9 +287,9 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
           options.abortSignal?.removeEventListener?.('abort', onAbort)
           resolve({ messages, timedOut })
         }
-        const handler = (topic: string, payload: Buffer, packet?: { qos?: number; retain?: boolean }) => {
+        const handler = (topic: string, payload: Buffer, packet?: Partial<IPublishPacket>) => {
           if (input.topic && !matchTopicMethod(input.topic, topic)) return
-          const decoded = decodePayload(payload)
+          const decoded = decodeMessage(topic, payload, packet)
           messages.push({
             topic,
             ...decoded,
