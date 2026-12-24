@@ -20,8 +20,6 @@ export interface AppContext {
     protoName: string | null
   } | null
   permissionMode: PermissionMode
-  /** Lets the model turn Batch publishing on before it asks to publish a batch */
-  batchPublishEnabled: boolean
 }
 
 /** Describes what the user is looking at right now; injected into the instructions, never stored */
@@ -52,7 +50,6 @@ export const buildAppContext = (deps: AgentToolDeps): AppContext => {
         }
       : null,
     permissionMode: deps.getPermissionMode(),
-    batchPublishEnabled: deps.store.getters.batchPublishEnabled === true,
   }
 }
 
@@ -79,7 +76,6 @@ export const renderAppContext = (context: AppContext): string => {
     lines.push('- Applied script: none')
   }
   lines.push(`- Permission mode: ${context.permissionMode}`)
-  lines.push(`- Batch publishing: ${context.batchPublishEnabled ? 'on' : 'off'}`)
   return lines.join('\n')
 }
 

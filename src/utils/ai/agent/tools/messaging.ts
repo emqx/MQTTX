@@ -104,11 +104,7 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
     title: 'Publish',
     description:
       'Publish a message to a topic on a connected connection. payloadType selects how the payload string is encoded. ' +
-      'With intervalSeconds the message is published every intervalSeconds seconds until stop_timed_publish is called. ' +
-      'With batch the payload holds one message per line and MQTTX sends them all in one MQTT packet (Batch publishing). ' +
-      'Use it when the user asks for a batch, instead of publishing the messages one by one. It needs the ' +
-      'batchPublishEnabled setting, QoS 0 or 1, and subscribers that can decode MQTTX batches; scripts are skipped. On ' +
-      'MQTT 3.1.1 the packet goes to $batch/{count}/{topic}, so subscribe to $batch/+/{topic}, and it cannot be retained.',
+      'With intervalSeconds the message is published every intervalSeconds seconds until stop_timed_publish is called.',
     inputSchema: z.object({
       connectionId: z.string(),
       topic: z.string(),
@@ -125,7 +121,10 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
       batch: z
         .boolean()
         .optional()
-        .describe('Send each line of payload as its own message in one batch packet. Keep a JSON message on one line'),
+        .describe(
+          'Only when the user asks for a batch: send each line of payload as its own message in one packet, QoS 0 or 1. ' +
+            'Off by default, so check batchPublishEnabled with get_settings first. On MQTT 3.1.1 subscribe to $batch/+/{topic}',
+        ),
     }),
     execute: async ({ connectionId, topic, payload, qos, retain, payloadType, intervalSeconds, batch }) => {
       if (batch && !deps.store.getters.batchPublishEnabled) {
@@ -200,9 +199,7 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
     title: 'Read messages',
     description:
       'Read stored messages of a connection, newest last. Incoming messages are saved once per second and only ' +
-      'while the connection is open in MQTTX. The topic may contain MQTT wildcards. A message with batch is one ' +
-      'packet that carries batch.count messages: its payload is a JSON array of them when received, one per line ' +
-      'when published, and a hex preview when batch.error is set. With batch.summary only the first messages were kept.',
+      'while the connection is open in MQTTX. The topic may contain MQTT wildcards.',
     inputSchema: z.object({
       connectionId: z.string(),
       topic: z.string().optional().describe('Topic filter, supports + and #'),
@@ -235,8 +232,7 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
     title: 'Wait for messages',
     description:
       'Wait for incoming messages on a connected connection. Returns as soon as count messages arrived or after ' +
-      'timeoutSeconds. The connection must already be open in MQTTX (call connect or open_connection first). ' +
-      'A batch counts as one message and is returned like in get_messages.',
+      'timeoutSeconds. The connection must already be open in MQTTX (call connect or open_connection first).',
     inputSchema: z.object({
       connectionId: z.string(),
       topic: z.string().optional().describe('Topic filter, supports + and #'),
