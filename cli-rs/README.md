@@ -27,6 +27,9 @@ grep "  $asset$" SHA256SUMS | shasum -a 256 -c - &&
   chmod +x "$asset" && "./$asset" --version && "./$asset" --help
 ```
 
+Published macOS binaries are signed with Developer ID and notarized by Apple.
+Pull request artifacts use ad hoc signatures and can trigger a Gatekeeper warning.
+
 On Linux use `sha256sum -c -` with the Linux filename. On Windows compare
 `Get-FileHash .\mqttx-cli-rs-win-x64.exe -Algorithm SHA256` with the matching
 entry before running the file, using `arm64` for Windows on Arm.
