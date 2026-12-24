@@ -279,7 +279,7 @@ export default class MCPSettings extends Vue {
   }
 
   private serverTools(name: string) {
-    return (this.isConnected(name) && this.serverResults[name].tools) || []
+    return this.serverResults[name]?.tools ?? []
   }
 
   /** Empty before the first connection, when the row offers Connect */
@@ -665,9 +665,9 @@ export default class MCPSettings extends Vue {
     transition-duration: 0.2s;
   }
   @media (prefers-reduced-motion: reduce) {
-    .server-toggle i,
+    .server-row .server-toggle i,
     .server-list .collapse-transition {
-      transition: none !important;
+      transition: none;
     }
   }
 
