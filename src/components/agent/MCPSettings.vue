@@ -108,6 +108,16 @@
             ></span>
             <span class="server-name">{{ name }}</span>
             <span class="server-address" :title="serverAddress(server)">{{ serverAddress(server) }}</span>
+            <button
+              v-if="serverTools(name).length"
+              type="button"
+              class="server-tools-toggle"
+              :aria-expanded="String(openServer === name)"
+              @click="openServer = openServer === name ? '' : name"
+            >
+              {{ $tc('agent.mcpToolCount', serverTools(name).length) }}
+              <i :class="openServer === name ? 'el-icon-arrow-up' : 'el-icon-arrow-down'"></i>
+            </button>
             <div class="server-actions">
               <el-button
                 type="text"
@@ -134,16 +144,6 @@
                 @click="removeMCPServer(name)"
               ></el-button>
             </div>
-            <button
-              v-if="serverTools(name).length"
-              type="button"
-              class="server-tools-toggle"
-              :aria-expanded="String(openServer === name)"
-              @click="openServer = openServer === name ? '' : name"
-            >
-              {{ $tc('agent.mcpToolCount', serverTools(name).length) }}
-              <i :class="openServer === name ? 'el-icon-arrow-up' : 'el-icon-arrow-down'"></i>
-            </button>
             <el-switch
               v-if="isConnected(name)"
               v-model="serverEnabledStatus[name]"
@@ -650,13 +650,11 @@ export default class MCPSettings extends Vue {
     color: var(--color-text-light);
   }
 
-  /* Shown while the row is hovered or has the focus, so the list stays quiet */
   .server-actions {
     flex: none;
     display: flex;
     gap: 16px;
-    margin-right: 8px;
-    opacity: 0;
+    margin: 0 8px;
 
     .el-button {
       margin-left: 0;
@@ -670,10 +668,6 @@ export default class MCPSettings extends Vue {
         color: var(--color-minor-red);
       }
     }
-  }
-  .server-row:hover .server-actions,
-  .server-row:focus-within .server-actions {
-    opacity: 1;
   }
 
   .server-tools-toggle {
