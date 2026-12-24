@@ -71,11 +71,15 @@ describe('Subscription filter state', () => {
     wrapper.destroy()
   })
 
-  it('shows a manual alias as it is and shortens only topics', async () => {
+  it('shows the alias in place of the topic and both in the tooltip', async () => {
     const wrapper = mount()
     await wrapper.setData({ subsList: [{ ...a, alias: 'My alias' }, b] })
-    expect(wrapper.find('.topic').text()).to.equal('My alias')
-    expect(wrapper.findAll(MiddleEllipsis).wrappers.map((title) => title.props('text'))).to.deep.equal(['b/#'])
+    expect(wrapper.findAll(MiddleEllipsis).wrappers.map((title) => title.props('text'))).to.deep.equal([
+      'My alias',
+      'b/#',
+    ])
+    const tooltips = wrapper.findAll('.topic-tooltip-content p').wrappers.map((line) => line.text())
+    expect(tooltips).to.deep.equal(['connections.alias: My alias', 'Topic: a/#', 'Topic: b/#'])
     wrapper.destroy()
   })
 })
