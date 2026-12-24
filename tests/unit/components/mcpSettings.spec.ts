@@ -1,8 +1,7 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
-import { createLocalVue, shallowMount } from '@vue/test-utils'
+import { shallowMount } from '@vue/test-utils'
 import { ipcRenderer } from 'electron'
-import Vuex from 'vuex'
 import MCPSettings from '@/components/agent/MCPSettings.vue'
 
 describe('MCP server list', () => {
@@ -34,15 +33,15 @@ describe('MCP server list', () => {
   })
 
   it('shows the state of each server and only offers what applies to it', async () => {
-    const localVue = createLocalVue()
-    localVue.use(Vuex)
     const wrapper = shallowMount(MCPSettings, {
-      localVue,
       sync: false,
-      store: new Vuex.Store({ getters: { currentTheme: () => 'light' } }),
-      mocks: { $t: (key: string) => key, $log: { error: () => undefined } },
+      mocks: {
+        $t: (key: string) => key,
+        $log: { error: () => undefined },
+        $store: { getters: { currentTheme: 'light' } },
+      },
     })
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await new Promise((resolve) => setTimeout(resolve, 0))
 
     const items = wrapper.findAll('.server-item').wrappers.map((item) => ({
       name: item.find('.server-name').text(),
