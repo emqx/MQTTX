@@ -78,7 +78,17 @@ describe('Agent suggestion in the input', () => {
     wrapper.destroy()
   })
 
-  it('is only requested while the setting is on, and dropped once another reply has started', async () => {
+  it('can be requested again after the text was sent, because sending empties the input', async () => {
+    const wrapper: any = mountComposer()
+    wrapper.find('textarea').setValue('My own question')
+    wrapper.vm.send()
+    await wrapper.vm.$nextTick()
+    const typed = wrapper.emitted().input.map(([value]: string[]) => value)
+    expect(typed).to.deep.equal(['My own question', ''])
+    wrapper.destroy()
+  })
+
+  it('is only requested while the setting is on and the input is empty, and dropped once another reply has started', async () => {
     const { refreshSuggestion } = (AgentPanel as any).options.methods
     const messages = [{ id: 'a1', role: 'assistant', content: 'Subscribed' }]
     const requests: unknown[] = []
@@ -95,6 +105,7 @@ describe('Agent suggestion in the input', () => {
 
     await refreshSuggestion.call(panel)
     await refreshSuggestion.call({ ...panel, agentSuggestion: true, isResponseStream: true })
+    await refreshSuggestion.call({ ...panel, agentSuggestion: true, currentPublishMsg: 'My own question' })
     expect(requests).to.have.length(0)
 
     panel.agentSuggestion = true

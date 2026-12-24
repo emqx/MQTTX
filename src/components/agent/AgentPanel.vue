@@ -1273,10 +1273,10 @@ export default class AgentPanel extends Vue {
     }
   }
 
-  /** Every suggestion is a request of its own, so it is only made while the setting is on */
+  /** Every suggestion is a request of its own, so it is only made while the setting is on and the input can show it */
   private async refreshSuggestion(): Promise<void> {
     const agent = this.aiAgent
-    if (!this.agentSuggestion || !agent || this.isSending || this.isResponseStream) return
+    if (!this.agentSuggestion || this.currentPublishMsg || !agent || this.isSending || this.isResponseStream) return
     try {
       const suggestion = await agent.suggestFollowUp(this.messages)
       if (agent === this.aiAgent) this.suggestion = suggestion
