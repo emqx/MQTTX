@@ -155,8 +155,8 @@
             </el-switch>
             <el-button
               v-else
-              type="text"
-              class="btn-connect"
+              type="primary"
+              size="mini"
               :loading="testingServer === name"
               @click="testServerConnection(name, server)"
               >{{ $t('connections.connectBtn') }}</el-button
@@ -584,7 +584,7 @@ export default class MCPSettings extends Vue {
   }
 
   .server-list {
-    margin-top: 8px;
+    margin-top: 12px;
     border: 1px solid var(--color-border-default);
     border-radius: 8px;
     background: var(--color-bg-normal);
@@ -598,7 +598,7 @@ export default class MCPSettings extends Vue {
     }
 
     .server-row i {
-      font-size: 14px;
+      font-size: 16px;
     }
     .server-row .server-tools-toggle i {
       font-size: 12px;
@@ -608,15 +608,9 @@ export default class MCPSettings extends Vue {
   .server-row {
     display: flex;
     align-items: center;
-    gap: 8px;
-    height: 40px;
-    padding: 0 12px;
-
-    .el-button {
-      margin-left: 0;
-      padding: 0;
-      font-size: 12px;
-    }
+    gap: 12px;
+    height: 52px; /* As tall as the other rows on the settings page */
+    padding: 0 16px;
   }
 
   .server-dot {
@@ -640,7 +634,7 @@ export default class MCPSettings extends Vue {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 500;
     color: var(--color-text-title);
   }
@@ -652,7 +646,7 @@ export default class MCPSettings extends Vue {
     text-overflow: ellipsis;
     white-space: nowrap;
     font-family: Menlo, Monaco, 'Courier New', monospace;
-    font-size: 11px;
+    font-size: 12px;
     color: var(--color-text-light);
   }
 
@@ -660,11 +654,13 @@ export default class MCPSettings extends Vue {
   .server-actions {
     flex: none;
     display: flex;
-    gap: 12px;
-    margin-right: 4px;
+    gap: 16px;
+    margin-right: 8px;
     opacity: 0;
 
     .el-button {
+      margin-left: 0;
+      padding: 0;
       color: var(--color-text-default);
 
       &:hover {
@@ -696,7 +692,7 @@ export default class MCPSettings extends Vue {
 
   .server-error,
   .server-tools {
-    padding: 0 12px 10px 26px;
+    padding: 0 16px 16px 34px;
   }
 
   .server-error {
@@ -707,7 +703,7 @@ export default class MCPSettings extends Vue {
   .server-tools {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
+    gap: 8px;
 
     .tool-tag {
       border: 0;
