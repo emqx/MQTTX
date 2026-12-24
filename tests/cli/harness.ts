@@ -106,7 +106,6 @@ export async function broker(
   const packets: Packet[] = []
   const errors: Error[] = []
   let connections = 0
-  let bytes = 0
   const acceptSocket = (socket: Socket) => {
     sockets.add(socket)
     socket.on('close', () => sockets.delete(socket))
@@ -131,10 +130,7 @@ export async function broker(
       packets.push(packet)
       handle(packet, peer)
     })
-    socket.on('data', (chunk) => {
-      bytes += chunk.length
-      reader.parse(chunk)
-    })
+    socket.on('data', (chunk) => reader.parse(chunk))
   }
   const server = tls ? createTlsServer(tls, acceptSocket) : createServer(acceptSocket)
   server.listen(0, '127.0.0.1')
@@ -159,7 +155,7 @@ export async function broker(
     }
     return connections
   }
-  return { args, packets, waitForDisconnects, connectedWithoutData: () => connections === 1 && bytes === 0 }
+  return { args, packets, waitForDisconnects }
 }
 
 // Mark only a verified outcome after running the case. A different error,

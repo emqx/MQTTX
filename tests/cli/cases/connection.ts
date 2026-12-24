@@ -2,27 +2,27 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
-import { setTimeout as delay } from 'node:timers/promises'
 import { broker, knownNode, run, target } from '../harness'
 
 test('MQTT 5 passes a standalone password in CONNECT', async (t) => {
-  const { args, packets, connectedWithoutData } = await broker(t, 5, (p, peer) => {
+  const { args, packets, waitForDisconnects } = await broker(t, 5, (p, peer) => {
     if (p.cmd === 'connect') peer.accept()
   })
   const child = run(t, ['pub', ...args, '-P', 'test-secret', '-t', 'shared/auth'])
-  if (target === 'node') {
-    // mqtt-packet 6 refuses to encode a password without a username, even in MQTT 5.
-    await Promise.race([child.exit(), delay(1500)])
+  const { code } = await child.exit()
+  if (target === 'node' && code === 1) {
+    assert.equal(await waitForDisconnects(), 0)
+    assert.doesNotMatch(child.output(), /test-secret|Reconnecting/)
     if (
       knownNode(
         t,
-        connectedWithoutData() && child.running() && child.output().includes('Connecting'),
-        'TCP opened but no password-only CONNECT written',
+        /requires a username when a password is provided/i.test(child.output()),
+        'password-only CONNECT is unsupported',
       )
     )
       return
   }
-  assert.equal((await child.exit()).code, 0, child.output())
+  assert.equal(code, 0, child.output())
   const connect = packets.find((p) => p.cmd === 'connect')
   assert.equal(connect?.password?.toString(), 'test-secret')
   assert.equal(connect?.username, undefined)

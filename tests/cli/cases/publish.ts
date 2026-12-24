@@ -62,11 +62,6 @@ for (const scenario of ['confirmed', 'resume', 'lost', 'disabled', 'v311'] as co
       assert.equal(sent[1].topic, sent[0].topic)
       assert.equal(sent[1].payload.toString(), sent[0].payload.toString())
     }
-    if (
-      scenario === 'lost' &&
-      knownNode(t, sent.length === 2 && !sent[1].dup && code === 0, 'sends again after MQTT 5 session loss')
-    )
-      return
     assert.equal(sent.length, resume ? 2 : 1)
     if (resume && knownNode(t, !sent[1].dup && code === 0, 'resumed PUBLISH lacks DUP')) return
     if (resume) assert.equal(sent[1].dup, true)
