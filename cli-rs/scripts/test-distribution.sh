@@ -7,18 +7,28 @@ trap 'rm -rf "$root"' EXIT
 cd "$root"
 mkdir bin dist bucket
 export PATH="$PWD/bin:$PATH" FIXTURES="$PWD" GITHUB_EVENT_PATH="$PWD/event.json"
-export VERSION=0.1.0-preview-rs.1 AWS_S3_BUCKET=fixtures
-export MQTTX_RELEASE_SYNC_URL=https://test.emqx.com/api/v1/github_releases MQTTX_RELEASE_SYNC_TOKEN=test
+export VERSION=0.1.0-preview-rs.1 AWS_S3_BUCKET=fixtures TOKEN=test GH_REPO=emqx/MQTTX
+export GITHUB_REF_NAME="cli-rs-v$VERSION" GITHUB_EVENT_NAME=release GITHUB_SHA=commit
 
+cat > bin/gh <<'MOCK'
+#!/usr/bin/env bash
+set -eu
+case $* in
+  "api repos/$GH_REPO/commits/refs/tags/$GITHUB_REF_NAME --jq .sha") echo commit ;;
+  "api repos/$GH_REPO/releases/tags/$GITHUB_REF_NAME") cat "$FIXTURES/current.json" ;;
+  "release download $GITHUB_REF_NAME --dir dist") cp -R "$FIXTURES/published" dist ;;
+  *) exit 1 ;;
+esac
+MOCK
 cat > bin/aws <<'MOCK'
 #!/usr/bin/env bash
 set -eu
-[[ "$1 $3 $4 $5" == 's3api --bucket fixtures --key' ]]
-[[ $6 == mqttx-cli-rs/v0.1.0-preview-rs.1/* ]]
+[[ "$1 $3 $4 $5" == 's3api --bucket fixtures --key' ]] || exit 1
+[[ $6 == mqttx-cli-rs/v0.1.0-preview-rs.1/* ]] || exit 1
 file=${6##*/}
 case $2 in
   put-object)
-    [[ "$7 $8 $9 ${10}" == "--body $file --if-none-match *" ]]
+    [[ "$7 $8 $9 ${10}" == "--body $file --if-none-match *" ]] || exit 1
     [[ ! -e "$FIXTURES/bucket/$file" ]] || exit 1
     cp "$file" "$FIXTURES/bucket/$file"
     echo "$file" >> "$FIXTURES/uploads" ;;
@@ -31,63 +41,88 @@ cat > bin/curl <<'MOCK'
 set -eu
 test "$(wc -l < "$FIXTURES/uploads")" -eq 7
 test "$(tail -1 "$FIXTURES/uploads")" = SHA256SUMS
-[[ "$*" == *'token: test'* ]]
-while [[ $1 != --data ]]; do shift; done
-[[ $3 == "$MQTTX_RELEASE_SYNC_URL" ]]
+[[ "$*" == *'token: test'* ]] || exit 1
+while [[ $1 != --json ]]; do shift; done
+[[ $3 == https://www.emqx.com/api/v1/github_releases ]] || exit 1
 jq -e '. == {repo:"emqx/MQTTX",tag:"cli-rs-v0.1.0-preview-rs.1",product:"mqttx-cli-rs"}' <<< "$2" >/dev/null
 echo synced >> "$FIXTURES/calls"
 cat "$FIXTURES/response"
 MOCK
-chmod +x bin/aws bin/curl
+chmod +x bin/aws bin/curl bin/gh
 files=(mqttx-cli-rs-{linux,macos}-{x64,arm64} mqttx-cli-rs-win-{x64,arm64}.exe)
-(
-  cd dist
-  for name in "${files[@]}"; do echo "$name" > "$name"; done
-  sha256sum "${files[@]}" > SHA256SUMS
-)
+for name in "${files[@]}"; do echo "$name" > "dist/$name"; done
+bash "$script" bundle
+mv dist published
 
 release_event() (
-  cd dist
+  cd published
   sha256sum "${files[@]}" SHA256SUMS | jq -Rn '
-    {release:{tag_name:"cli-rs-v0.1.0-preview-rs.1",prerelease:true,draft:false,
-    assets:[inputs | split("  ") | {digest:("sha256:" + .[0]),name:.[1]}]}}'
+    {release:{id:1,tag_name:"cli-rs-v0.1.0-preview-rs.1",prerelease:true,draft:false,published_at:"today",
+    assets:([inputs | split("  ") | {digest:("sha256:" + .[0]),name:.[1]}] | to_entries | map(.value + {id:.key}))}}'
 )
 release_event > "$GITHUB_EVENT_PATH"
+jq .release event.json > current.json
 
 reject() {
-  if bash "$script" > log 2>&1; then
+  if bash "$script" "$1" > log 2>&1; then
+    echo "Unexpected success: $2" >&2
+    exit 1
+  fi
+}
+
+# Each upload runs on a fresh runner.
+upload() (
+  cd "$(mktemp -d "$root/attempt.XXXXXX")"
+  bash "$script" upload
+)
+reject_upload() {
+  if upload > log 2>&1; then
     echo "Unexpected success: $1" >&2
     exit 1
   fi
 }
 
 asset=mqttx-cli-rs-macos-arm64
-echo '{"code":200,"success":true,"data":true}' > response
-echo corrupt >> "dist/$asset"
-# All seven digests match the event, but the published manifest is stale.
+GITHUB_SHA=moved reject_upload "tag moved"
+GITHUB_EVENT_NAME=pull_request reject_upload "not a release"
+echo corrupt >> "published/$asset"
 release_event > mismatch.json
-GITHUB_EVENT_PATH="$PWD/mismatch.json" reject "manifest disagrees with a published binary"
-cp dist/SHA256SUMS manifest
-(cd dist && sha256sum "${files[@]}" > SHA256SUMS)
-reject "binaries and manifest replaced after publication"
-mv manifest dist/SHA256SUMS
-echo "$asset" > "dist/$asset"
-touch dist/extra
-reject "extra file"
-rm dist/extra
-mv "dist/$asset" missing
-reject "missing file"
-mv missing "dist/$asset"
+jq .release mismatch.json > current.json
+GITHUB_EVENT_PATH="$PWD/mismatch.json" reject_upload "manifest disagrees with a published binary"
+jq .release event.json > current.json
+cp published/SHA256SUMS manifest
+(cd published && sha256sum "${files[@]}" > SHA256SUMS)
+reject_upload "binaries and manifest replaced after publication"
+mv manifest published/SHA256SUMS
+echo "$asset" > "published/$asset"
+touch published/extra
+reject_upload "extra file"
+rm published/extra
+mv "published/$asset" missing
+reject_upload "missing file"
+mv missing "published/$asset"
 test ! -e uploads
 test ! -e calls
 
+echo changed > "bucket/$asset"
+reject_upload "conflicting existing object"
+test "$(cat "bucket/$asset")" = changed
+test ! -e bucket/SHA256SUMS
+rm "bucket/$asset"
+upload
+upload
+diff -r published bucket
+test ! -e calls
+
+jq '.release.id = 2 | .release' event.json > current.json
+reject register "release replaced during approval"
+jq '.release.assets[0].id = 99 | .release' event.json > current.json
+reject register "asset replaced during approval"
+test ! -e calls
+jq .release event.json > current.json
 echo '{"code":200,"success":true,"data":{"msg":"The tag is a prerelease."}}' > response
-reject "website skipped registration"
+reject register "website skipped registration"
 test "$(wc -l < calls)" -eq 1
 echo '{"code":200,"success":true,"data":true}' > response
-bash "$script"
-test "$(wc -l < calls)" -eq 2
-echo changed > "bucket/$asset"
-reject "conflicting existing object"
-test "$(cat "bucket/$asset")" = changed
+bash "$script" register
 test "$(wc -l < calls)" -eq 2

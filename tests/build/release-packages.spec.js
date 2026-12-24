@@ -230,22 +230,25 @@ if (process.platform !== 'win32') {
       const names = ['linux', 'macos', 'win'].flatMap((os) =>
         ['x64', 'arm64'].map((arch) => `mqttx-cli-rs-${os}-${arch}${os === 'win' ? '.exe' : ''}`),
       )
-      fs.emptyDirSync(file(''))
-      for (const name of names) fs.writeFileSync(file(name), name)
+      const dist = path.join(work, 'dist')
+      fs.mkdirSync(dist)
+      for (const name of names) fs.writeFileSync(path.join(dist, name), name)
       fs.writeFileSync(
-        file('SHA256SUMS'),
+        path.join(dist, 'SHA256SUMS'),
         names.map((name) => createHash('sha256').update(name).digest('hex') + '  ' + name + '\n').join(''),
       )
       fs.writeFileSync(path.join(work, 'notes.md'), 'Preview')
       const stage = (ref) =>
-        spawnSync(process.execPath, [path.join(root, 'scripts/stage-release.js'), 'preview', preview, ...names], {
-          cwd: file(''),
+        spawnSync('bash', [path.join(root, 'cli-rs/scripts/distribute-preview.sh'), 'draft'], {
+          cwd: work,
           encoding: 'utf8',
           env: {
             PATH: work + '/bin:' + process.env.PATH,
             ROOT: work,
             GH_REPO: 'emqx/MQTTX',
             GITHUB_EVENT_NAME: 'push',
+            VERSION: preview,
+            GITHUB_REF_NAME: ref,
             GITHUB_REF: 'refs/tags/' + ref,
             GITHUB_SHA: 'abc123',
           },
