@@ -30,7 +30,7 @@
         data-test="export-markdown"
         @click="$emit('export')"
       >
-        <i class="el-icon-download"></i>
+        <svg class="header-icon" viewBox="0 0 16 16" aria-hidden="true"><path :d="icons.export" /></svg>
       </button>
       <button
         v-if="mode === 'float'"
@@ -40,7 +40,7 @@
         :aria-label="$t('agent.history')"
         @click.stop="$emit('history')"
       >
-        <i class="el-icon-time"></i>
+        <svg class="header-icon" viewBox="0 0 16 16" aria-hidden="true"><path :d="icons.history" /></svg>
       </button>
       <button
         v-if="mode === 'float' || sidebarCollapsed"
@@ -50,7 +50,7 @@
         :aria-label="$t('agent.newChat')"
         @click="$emit('new-chat')"
       >
-        <i class="el-icon-circle-plus-outline"></i>
+        <svg class="header-icon" viewBox="0 0 16 16" aria-hidden="true"><path :d="icons.newChat" /></svg>
       </button>
       <button
         type="button"
@@ -59,18 +59,8 @@
         :aria-label="mode === 'full' ? $t('agent.exitFullScreen') : $t('agent.fullScreen')"
         @click="$emit('toggle-full')"
       >
-        <!-- Element has no exit icon, so both are drawn: corners pointing out to enter, in to exit -->
-        <svg class="full-screen-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-          <path
-            :d="
-              mode === 'full'
-                ? 'M5.5 1.5v4h-4M10.5 1.5v4h4M10.5 14.5v-4h4M5.5 14.5v-4h-4'
-                : 'M1.5 5.5v-4h4M14.5 5.5v-4h-4M14.5 10.5v4h-4M1.5 10.5v4h4'
-            "
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.2"
-          />
+        <svg class="header-icon" viewBox="0 0 16 16" aria-hidden="true">
+          <path :d="mode === 'full' ? icons.exitFullScreen : icons.fullScreen" />
         </svg>
       </button>
       <button
@@ -80,7 +70,7 @@
         :aria-label="$t('agent.close')"
         @click="$emit('close')"
       >
-        <i class="el-icon-close"></i>
+        <svg class="header-icon" viewBox="0 0 16 16" aria-hidden="true"><path :d="icons.close" /></svg>
       </button>
     </div>
   </header>
@@ -89,11 +79,24 @@
 <script lang="ts">
 import { Component, Vue, Prop } from 'vue-property-decorator'
 
+const CIRCLE = 'M14 8A6 6 0 1 1 2 8a6 6 0 0 1 12 0z'
+/** Drawn as one set: icon fonts come out bolder on macOS, so next to a drawn icon the lines never match */
+const ICONS = {
+  export: 'M8 2v8.2M4.6 6.9L8 10.2l3.4-3.3M2.5 13.6h11',
+  history: `${CIRCLE}M8 4.7v3.6h2.8`,
+  newChat: `${CIRCLE}M8 5.4v5.2M5.4 8h5.2`,
+  fullScreen: 'M9.6 2H14v4.4M14 2L9.2 6.8M6.4 14H2V9.6M2 14l4.8-4.8',
+  exitFullScreen: 'M13.6 6.8H9.2V2.4M9.2 6.8L14 2M2.4 9.2h4.4v4.4M6.8 9.2L2 14',
+  close: 'M3.2 3.2l9.6 9.6M12.8 3.2l-9.6 9.6',
+}
+
 @Component
 export default class AgentHeader extends Vue {
   @Prop({ default: 'float' }) readonly mode!: 'float' | 'full'
   @Prop({ default: '' }) readonly conversationTitle!: string
   @Prop({ default: false }) readonly sidebarCollapsed!: boolean
   @Prop({ default: false }) readonly canExport!: boolean
+
+  private readonly icons = ICONS
 }
 </script>
