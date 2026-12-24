@@ -225,8 +225,7 @@ impl Client {
         payload: Bytes,
         options: &PublishOptions,
     ) -> Result<Publication, String> {
-        let mut cmd =
-            PublishCommand::simple(topic, Vec::from(payload), options.qos, options.retain);
+        let mut cmd = PublishCommand::from_bytes(topic, payload, options.qos, options.retain);
         cmd.properties = options.properties.clone();
         let deadline = Instant::now() + Duration::from_secs(30);
         let operation = self
