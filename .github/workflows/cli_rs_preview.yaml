@@ -7,6 +7,10 @@ on:
       - 'cli-rs/**'
       - 'tests/cli/**'
       - '.github/workflows/cli_rs_preview.yaml'
+      - 'scripts/macos/**'
+      - 'scripts/stage-release.js'
+      - 'scripts/release-upload.sh'
+      - 'scripts/release-register.sh'
       - '!**/*.md'
   workflow_dispatch:
   push:
@@ -17,13 +21,18 @@ on:
 permissions:
   contents: read
 
+env:
+  SIGN_IDENTITY: "${{ github.event_name == 'pull_request' && '-' || 'Developer ID Application: EMQ Sweden AB (26N6HYJLZA)' }}"
+
 jobs:
   version:
     if: >-
-      (github.event_name != 'push' || !github.event.deleted) &&
-      (github.event_name != 'release' ||
-        (github.repository == 'emqx/MQTTX' && github.event.release.prerelease &&
-         startsWith(github.event.release.tag_name, 'cli-rs-v')))
+      github.event_name == 'pull_request' ||
+      (github.repository == 'emqx/MQTTX' &&
+        ((github.event_name == 'push' && !github.event.deleted) ||
+         (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+         (github.event_name == 'release' && github.event.release.prerelease &&
+          startsWith(github.event.release.tag_name, 'cli-rs-v'))))
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.crate.outputs.version }}
@@ -39,7 +48,7 @@ jobs:
         working-directory: cli-rs
         run: |
           version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "mqttx-cli-rs").version')
-          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+-preview-rs\.[0-9]+$ ]]
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+-preview-rs\.[0-9]+$ ]] || exit 1
           if [[ $GITHUB_EVENT_NAME == push || $GITHUB_EVENT_NAME == release ]]; then
             if [[ $GITHUB_REF_NAME != "cli-rs-v$version" ]]; then
               echo "::error::Expected cli-rs-v$version for this commit"
@@ -91,6 +100,8 @@ jobs:
       ASSET: mqttx-cli-rs-${{ matrix.platform }}${{ startsWith(matrix.platform, 'win-') && '.exe' || '' }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: 1.94.0
@@ -101,47 +112,107 @@ jobs:
           cargo build --release --locked --target "$TARGET"
           mkdir -p ../dist
           cp "target/$TARGET/release/mqttx$EXT" "../dist/$ASSET"
-          if [[ $RUNNER_OS == macOS ]]; then
-            codesign --sign - --force "../dist/$ASSET"
-            codesign --verify --strict "../dist/$ASSET"
-          fi
       - uses: actions/setup-node@v6
+        if: runner.os != 'macOS'
         with:
           node-version-file: cli/.nvmrc
           architecture: ${{ endsWith(matrix.platform, '-arm64') && 'arm64' || 'x64' }}
       - name: Test the staged executable
-        working-directory: tests/cli
-        run: |
-          command -v yarn >/dev/null 2>&1 || npm install -g yarn@1
-          yarn install --frozen-lockfile
-          export MQTTX_BIN="../../dist/$ASSET"
-          yarn test:package
-          if [[ $RUNNER_OS == Linux ]]; then
-            yarn test:live
-          fi
+        if: runner.os != 'macOS'
+        run: bash cli-rs/scripts/test-package.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.ASSET }}
+          # Only the final signed files may match the bundle's download pattern.
+          name: ${{ runner.os == 'macOS' && format('unsigned-{0}', env.ASSET) || env.ASSET }}
           path: dist/${{ env.ASSET }}
           if-no-files-found: error
           retention-days: 7
 
+  sign-macos:
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 120
+    environment: ${{ github.event_name != 'pull_request' && 'macos-release' || '' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: unsigned-mqttx-cli-rs-macos-*
+          path: release
+          merge-multiple: true
+      - name: Set up the signing keychain
+        if: env.SIGN_IDENTITY != '-'
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+          MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+          MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+        run: scripts/macos/setup-keychain.sh
+      - name: Sign and notarize Rust CLI
+        run: bash scripts/macos/sign-cli.sh rust
+      - name: Delete the signing keychain
+        if: always() && env.MACOS_KEYCHAIN != ''
+        run: security delete-keychain "$MACOS_KEYCHAIN"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mqttx-cli-rs-macos
+          path: release/mqttx-cli-rs-macos-*
+          if-no-files-found: error
+          retention-days: 7
+
+  verify-macos:
+    needs: [version, sign-macos]
+    name: Verify macos-${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: macos-15-intel }
+          - { arch: arm64, runner: macos-15 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      MQTTX_VERSION: ${{ needs.version.outputs.version }}
+      MQTTX_TARGET: rust
+      ASSET: mqttx-cli-rs-macos-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: mqttx-cli-rs-macos
+          path: dist
+      - name: Verify architecture, signature and notarization
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          chmod 755 "dist/$ASSET"
+          bash scripts/macos/verify-cli.sh "dist/$ASSET" "$ARCH"
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: cli/.nvmrc
+          architecture: ${{ matrix.arch }}
+      - name: Test the signed executable
+        run: bash cli-rs/scripts/test-package.sh
+
   bundle:
-    needs: [version, build]
+    needs: [version, build, verify-macos]
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: mqttx-cli-rs-*
           merge-multiple: true
           path: dist
       - name: Check the asset set and generate checksums
-        working-directory: dist
-        run: |
-          assets=(mqttx-cli-rs-{linux,macos}-{x64,arm64} mqttx-cli-rs-win-{x64,arm64}.exe)
-          diff -u <(printf '%s\n' "${assets[@]}" | sort) <(ls -1A | sort)
-          sha256sum "${assets[@]}" > SHA256SUMS
-          sha256sum --check SHA256SUMS
+        run: bash cli-rs/scripts/distribute-preview.sh bundle
       - uses: actions/upload-artifact@v4
         with:
           name: rust-preview-${{ needs.version.outputs.version }}
@@ -161,24 +232,18 @@ jobs:
       TAG: ${{ github.ref_name }}
       VERSION: ${{ needs.version.outputs.version }}
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: rust-preview-${{ needs.version.outputs.version }}
           path: dist
       - name: Prepare a draft for manual review
-        working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum --check --strict SHA256SUMS
-          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
-          # Include drafts in the check. A rerun must never replace an existing release.
-          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name' > ../tags
-          if grep -Fxq "$TAG" ../tags; then
-            echo "::error::A release already exists for $TAG. Review it before retrying."
-            exit 1
-          fi
-          cat > ../notes.md <<EOF
+          cat > notes.md <<EOF
           Try the Rust preview of MQTTX CLI for Linux (glibc), macOS and Windows.
           It supports conn, pub, sub and the three bench commands over TCP and TLS.
           The Node CLI remains the default. Both editions use the mqttx command.
@@ -187,12 +252,7 @@ jobs:
 
           Built from [${GITHUB_SHA}](https://github.com/$GH_REPO/commit/${GITHUB_SHA}).
           EOF
-          gh release create "$TAG" --verify-tag --draft --prerelease --latest=false \
-            --title "MQTTX CLI Rust preview $VERSION" --notes-file ../notes.md \
-            mqttx-cli-rs-* SHA256SUMS
-          gh release download "$TAG" --dir ../uploaded
-          cmp SHA256SUMS ../uploaded/SHA256SUMS
-          (cd ../uploaded && sha256sum --check --strict SHA256SUMS)
+          bash cli-rs/scripts/distribute-preview.sh draft
 
   distribute:
     needs: version
@@ -200,33 +260,36 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     concurrency: rust-preview-${{ github.ref }}
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Verify the published pre-release without rebuilding it
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          tag="cli-rs-v$VERSION"
-          test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
-          gh api "repos/$GH_REPO/releases/tags/$tag" > release.json
-          jq -e --arg tag "$tag" --slurpfile event "$GITHUB_EVENT_PATH" '
-            .id == $event[0].release.id and .tag_name == $tag and
-            .draft == false and .prerelease == true and .published_at != null
-          ' release.json
-          gh release download "$tag" --dir dist
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ secrets.AWS_DEFAULT_REGION }}
-      - name: Upload verified files and register the preview on the website
+      - name: Verify the published files and copy them to S3
         env:
+          VERSION: ${{ needs.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           AWS_S3_BUCKET: ${{ secrets.AWS_S3_BUCKET }}
-          MQTTX_RELEASE_SYNC_URL: ${{ vars.MQTTX_RELEASE_SYNC_URL }}
-          MQTTX_RELEASE_SYNC_TOKEN: ${{ secrets.MQTTX_RELEASE_SYNC_TOKEN }}
-        run: bash cli-rs/scripts/distribute-preview.sh
+        run: bash cli-rs/scripts/distribute-preview.sh upload
+
+  register:
+    needs: [version, distribute]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: macos-release
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Recheck the published release and register it on emqx.com
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TOKEN: ${{ secrets.EMQX_RELEASE_API_TOKEN }}
+        run: bash cli-rs/scripts/distribute-preview.sh register
