@@ -162,7 +162,6 @@
               v-for="tool in serverResults[name].tools"
               :key="tool.name"
               size="mini"
-              type="info"
               class="tool-tag"
               :title="tool.description"
               >{{ tool.name }}</el-tag
@@ -274,7 +273,7 @@ export default class MCPSettings extends Vue {
   }
 
   private isFailed(name: string): boolean {
-    return Boolean(this.serverResults[name]) && !this.isConnected(name)
+    return this.serverResults[name]?.success === false
   }
 
   /** The URL of a remote server, or the command line of a local one */
@@ -590,6 +589,11 @@ export default class MCPSettings extends Vue {
         color: var(--color-minor-red);
       }
     }
+
+    .server-status i,
+    .server-address i {
+      font-size: 14px;
+    }
   }
 
   .server-header {
@@ -600,7 +604,6 @@ export default class MCPSettings extends Vue {
   }
 
   .server-name {
-    min-width: 0;
     font-weight: 500;
     color: var(--color-text-title);
     word-break: break-all;
@@ -616,9 +619,6 @@ export default class MCPSettings extends Vue {
 
     &.is-failed {
       color: var(--color-minor-red);
-    }
-    i {
-      font-size: 14px;
     }
   }
 
@@ -643,10 +643,6 @@ export default class MCPSettings extends Vue {
     font-size: 12px;
     color: var(--color-text-default);
     word-break: break-all;
-
-    i {
-      font-size: 14px;
-    }
   }
 
   .server-error {
