@@ -99,26 +99,38 @@
       <div v-else class="server-list">
         <div v-for="(server, name) in mcpConfig.mcpServers" :key="name" class="server-item">
           <div class="server-row">
-            <span
-              class="server-dot"
-              :class="{ 'is-on': isConnected(name) && serverEnabledStatus[name], 'is-failed': isFailed(name) }"
-              role="img"
-              :title="serverState(name)"
-              :aria-label="serverState(name)"
-            ></span>
-            <span class="server-name">{{ name }}</span>
-            <span class="server-address" :title="serverAddress(server)">{{ serverAddress(server) }}</span>
             <button
-              v-if="serverTools(name).length"
               type="button"
-              class="server-tools-toggle"
+              class="server-toggle"
               :aria-expanded="String(openServer === name)"
               @click="openServer = openServer === name ? '' : name"
             >
-              {{ $tc('agent.mcpToolCount', serverTools(name).length) }}
-              <i :class="openServer === name ? 'el-icon-arrow-up' : 'el-icon-arrow-down'"></i>
+              <i class="el-icon-arrow-right" :class="{ 'is-open': openServer === name }"></i>
+              <span class="server-name" :title="name">{{ name }}</span>
+              <span class="server-state" :class="{ 'is-failed': isFailed(name) }">{{ serverState(name) }}</span>
             </button>
-            <div class="server-actions">
+            <el-switch
+              v-if="isConnected(name)"
+              v-model="serverEnabledStatus[name]"
+              active-color="var(--color-action-green)"
+              inactive-color="#A2A9B0"
+              :aria-label="$t('common.enable')"
+              @change="(val) => handleServerEnabledChange(name, val)"
+            >
+            </el-switch>
+            <el-button
+              v-else
+              type="primary"
+              size="mini"
+              :loading="testingServer === name"
+              @click="testServerConnection(name, server)"
+              >{{ $t('connections.connectBtn') }}</el-button
+            >
+          </div>
+          <div v-if="openServer === name" class="server-detail">
+            <div v-if="isFailed(name)" class="server-error">{{ serverResults[name].message }}</div>
+            <div class="server-command">
+              <code>{{ serverAddress(server) }}</code>
               <el-button
                 type="text"
                 icon="iconfont icon-copy"
@@ -144,34 +156,16 @@
                 @click="removeMCPServer(name)"
               ></el-button>
             </div>
-            <el-switch
-              v-if="isConnected(name)"
-              v-model="serverEnabledStatus[name]"
-              active-color="var(--color-action-green)"
-              inactive-color="#A2A9B0"
-              :aria-label="$t('common.enable')"
-              @change="(val) => handleServerEnabledChange(name, val)"
-            >
-            </el-switch>
-            <el-button
-              v-else
-              type="primary"
-              size="mini"
-              :loading="testingServer === name"
-              @click="testServerConnection(name, server)"
-              >{{ $t('connections.connectBtn') }}</el-button
-            >
-          </div>
-          <div v-if="isFailed(name)" class="server-error">{{ serverResults[name].message }}</div>
-          <div v-else-if="openServer === name" class="server-tools">
-            <el-tag
-              v-for="tool in serverTools(name)"
-              :key="tool.name"
-              size="mini"
-              class="tool-tag"
-              :title="tool.description"
-              >{{ tool.name }}</el-tag
-            >
+            <div v-if="serverTools(name).length" class="server-tools">
+              <el-tag
+                v-for="tool in serverTools(name)"
+                :key="tool.name"
+                size="mini"
+                class="tool-tag"
+                :title="tool.description"
+                >{{ tool.name }}</el-tag
+              >
+            </div>
           </div>
         </div>
       </div>
@@ -203,7 +197,7 @@ export default class MCPSettings extends Vue {
   private mcpConfigError = ''
   private mcpConfig: MCPConfig = { mcpServers: {} }
   private testingServer: string | null = null
-  /** The server whose tools are listed */
+  /** The server whose details are shown */
   private openServer = ''
   private serverResults: Record<string, any> = {}
   private serverEnabledStatus: Record<string, boolean> = {}
@@ -288,10 +282,12 @@ export default class MCPSettings extends Vue {
     return (this.isConnected(name) && this.serverResults[name].tools) || []
   }
 
+  /** Empty before the first connection, when the row offers Connect */
   private serverState(name: string): string {
     if (this.isFailed(name)) return this.$t('connections.connectFailed') as string
-    const connected = this.isConnected(name) && this.serverEnabledStatus[name]
-    return this.$t(connected ? 'connections.connected' : 'connections.noConnection') as string
+    if (!this.isConnected(name)) return ''
+    const count = this.serverTools(name).length
+    return (count ? this.$tc('agent.mcpToolCount', count) : this.$t('connections.connected')) as string
   }
 
   /** The URL of a remote server, or the command line of a local one */
@@ -431,6 +427,7 @@ export default class MCPSettings extends Vue {
           type: 'success',
         })
       } else {
+        this.openServer = serverName
         this.$log.error(`[MCP] Failed to connect to server ${serverName}: ${result.message}`)
         this.$message({
           message: `${this.$t('agent.mcpServerTestFailed').toString()}: ${serverName}: ${result.message}`,
@@ -590,71 +587,87 @@ export default class MCPSettings extends Vue {
     background: var(--color-bg-normal);
   }
 
-  .server-item {
-    font-size: 12px;
-
-    & + .server-item {
-      border-top: 1px solid var(--color-border-default);
-    }
-
-    .server-row i {
-      font-size: 16px;
-    }
-    .server-row .server-tools-toggle i {
-      font-size: 12px;
-    }
+  .server-item + .server-item {
+    border-top: 1px solid var(--color-border-default);
   }
 
   .server-row {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 16px;
     height: 52px; /* As tall as the other rows on the settings page */
-    padding: 0 16px;
+    padding-right: 16px;
   }
 
-  .server-dot {
-    flex: none;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--color-text-light);
+  /* The whole row up to the switch opens the details */
+  .server-toggle {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 0 0 16px;
+    border: 0;
+    background: none;
+    color: var(--color-text-light);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
 
-    &.is-on {
-      background: var(--color-main-green);
-    }
-    &.is-failed {
-      background: var(--color-minor-red);
+  .server-row .server-toggle i {
+    font-size: 14px;
+    transition: transform 0.15s ease;
+
+    &.is-open {
+      transform: rotate(90deg);
     }
   }
 
   .server-name {
-    flex: none;
-    max-width: 40%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 14px;
-    font-weight: 500;
-    color: var(--color-text-title);
-  }
-
-  .server-address {
     flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-family: Menlo, Monaco, 'Courier New', monospace;
-    font-size: 12px;
-    color: var(--color-text-light);
+    color: var(--color-text-title);
   }
 
-  .server-actions {
+  .server-state {
     flex: none;
+    font-size: 12px;
+
+    &.is-failed {
+      color: var(--color-minor-red);
+    }
+  }
+
+  /* Lines up with the server name */
+  .server-detail {
     display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 0 16px 16px 40px;
+    font-size: 12px;
+  }
+
+  .server-error {
+    color: var(--color-minor-red);
+    word-break: break-word;
+  }
+
+  .server-command {
+    display: flex;
+    align-items: center;
     gap: 16px;
-    margin: 0 8px;
+
+    code {
+      flex: 1;
+      min-width: 0;
+      color: var(--color-text-default);
+      word-break: break-all;
+    }
 
     .el-button {
       margin-left: 0;
@@ -668,30 +681,6 @@ export default class MCPSettings extends Vue {
         color: var(--color-minor-red);
       }
     }
-  }
-
-  .server-tools-toggle {
-    flex: none;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--color-text-default);
-    font-size: 12px;
-    cursor: pointer;
-
-    &:hover {
-      color: var(--color-text-title);
-    }
-  }
-
-  .server-error,
-  .server-tools {
-    padding: 0 16px 16px 34px;
-  }
-
-  .server-error {
-    color: var(--color-minor-red);
-    word-break: break-word;
   }
 
   .server-tools {
