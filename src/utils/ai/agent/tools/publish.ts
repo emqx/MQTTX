@@ -16,6 +16,8 @@ export const publishInput = z.object({
     .number()
     .int()
     .min(1)
+    // A timer holds at most 2^31 - 1 ms and would fire at once for more
+    .max(2_147_483)
     .optional()
     .describe('Publish repeatedly every N seconds; omit to publish once'),
 })

@@ -496,6 +496,60 @@ describe('MQTT tools', () => {
       expect(await errorOf({ intervalSeconds: 5 })).to.equal('Not authorized')
     })
 
+    it('refuses an interval that a timer cannot wait', () => {
+      const publishTools = { ...createMessagingTools(deps), ...createBatchTools(deps) }
+      const accepts = (name: string, intervalSeconds: number) =>
+        (publishTools[name].inputSchema as any).safeParse({
+          ...{ connectionId: 'c1', topic: 'a/b', payload: 'x', messages },
+          intervalSeconds,
+        }).success
+      for (const name of ['publish', 'publish_batch']) {
+        expect(accepts(name, 2_147_483), name).to.equal(true)
+        expect(accepts(name, 2_147_484), name).to.equal(false)
+      }
+    })
+
+    it('keeps the other stored messages when one has invalid metadata', async () => {
+      const metas = ['not-json', 'null', undefined]
+      deps.services.messageService.get = async () =>
+        ({ total: 3, list: metas.map((meta) => ({ topic: 'a/b', payload: 'x', meta })) } as any)
+
+      const result: any = await createMessagingTools(deps).get_messages.execute!(
+        { connectionId: 'c1' } as any,
+        {} as any,
+      )
+
+      expect(result.messages.map(({ payload, batch }: any) => [payload, batch])).to.deep.equal(
+        metas.map(() => ['x', undefined]),
+      )
+    })
+
+    it('names the format of stored batches', async () => {
+      const batch = { carrier: 'property', logicalTopic: 'a/b', count: 2 }
+      const metas = [
+        { batch, msgType: 'Hex' },
+        { batch: { ...batch, payloadType: 'Base64' } },
+        { batch: { ...batch, error: 'TRUNCATED_ITEM' }, msgType: 'Plaintext' },
+      ]
+      deps.services.messageService.get = async () =>
+        ({
+          total: 3,
+          list: metas.map((meta) => ({ topic: 'a/b', payload: '["41","42"]', meta: JSON.stringify(meta) })),
+        } as any)
+
+      const result: any = await createMessagingTools(deps).get_messages.execute!(
+        { connectionId: 'c1' } as any,
+        {} as any,
+      )
+
+      expect(result.messages.map(({ batch, encoding }: any) => [batch.payloadType, encoding])).to.deep.equal([
+        ['Hex', undefined],
+        ['Base64', undefined],
+        // A batch that cannot be decoded is stored as a hex preview
+        [undefined, 'hex'],
+      ])
+    })
+
     it('marks stored batches with their message count', async () => {
       const meta = { batch: { carrier: 'property', logicalTopic: 'a/b', count: 2 }, payloadBytes: 14 }
       deps.services.messageService.get = async () =>

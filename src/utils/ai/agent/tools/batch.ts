@@ -16,6 +16,8 @@ export interface BatchSummary extends Omit<BatchMetadata, 'carrier'> {
   error?: string
   /** Only the first messages were stored (batch storage mode "summary") */
   summary?: boolean
+  /** The format in which the stored messages are written */
+  payloadType?: PayloadType
 }
 
 /** The model only sees it while Batch publishing is on, see `EXPERIMENTAL_TOOLS` */
@@ -44,9 +46,20 @@ export const createBatchTools = (deps: AgentToolDeps): ToolSet => ({
 })
 
 /** The batch of a stored message, without the meta fields that only the message list needs */
-export const storedBatch = (meta?: string): { batch?: BatchSummary } => {
-  const batch = meta ? JSON.parse(meta).batch : undefined
-  return batch ? { batch: pick(batch, ['count', 'logicalTopic', 'error', 'summary']) } : {}
+export const storedBatch = (meta?: string): { batch?: BatchSummary; encoding?: 'hex' } => {
+  let parsed
+  try {
+    parsed = JSON.parse(meta || '{}')
+  } catch {
+    // Imported messages can have any text here
+  }
+  const batch = parsed?.batch
+  if (!batch) return {}
+  const summary: BatchSummary = pick(batch, ['count', 'logicalTopic', 'error', 'summary'])
+  // A batch that could not be decoded is stored as a hex preview
+  if (batch.error) return { batch: summary, encoding: 'hex' }
+  const payloadType = batch.payloadType ?? parsed.msgType
+  return { batch: payloadType ? { ...summary, payloadType } : summary }
 }
 
 /** The messages of a received batch, or a hex preview when it cannot be decoded; undefined for any other message */

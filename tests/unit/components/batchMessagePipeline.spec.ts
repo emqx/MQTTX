@@ -427,6 +427,7 @@ describe('Desktop batch message pipeline', () => {
       context = publishContext({
         client: client('c1'),
         sendTimeId: null,
+        timedStartId: 0,
         $refs: { timedMessage: {} },
         $tc: (key: string) => key,
         $message: { warning: () => undefined, success: () => undefined },
@@ -470,6 +471,50 @@ describe('Desktop batch message pipeline', () => {
       sent[1].done()
       expect(await accepted).to.equal('ok')
       expect(view.isTimedPublishing()).to.equal(true)
+    })
+
+    for (const [reason, interrupt] of [
+      ['stopped', () => view.stopTimedPublish()],
+      ['left for another connection', () => open('c2')],
+      [
+        'replaced by a newer one',
+        async () => {
+          const newer = view.startTimedPublish(draft({ payload: 'newer' }), 'Plaintext', 30)
+          await settle()
+          sent[1].done()
+          await newer
+        },
+      ],
+    ] as [string, () => unknown][]) {
+      it(`does not start timed publishing that was ${reason} before its first acknowledgement`, async () => {
+        const pending = outcome(view.startTimedPublish(draft(), 'Plaintext', 60))
+        await settle()
+        await interrupt()
+        const timer = context.sendTimeId
+        sent[0].done()
+        expect(await pending).to.include('timed publishing did not start')
+        expect(context.sendTimeId).to.equal(timer)
+      })
+    }
+
+    it('gives a publish script index 1 for the first timed message and keeps the running count', async () => {
+      context.convertPayloadByFunction = methods.convertPayloadByFunction
+      context.scriptOption = {
+        apply: 'publish',
+        function: { script: "execute((value, type, index) => 'item-' + index)" },
+      }
+      const running = view.startTimedPublish(draft(), 'Plaintext', 60)
+      await settle()
+      sent[0].done()
+      await running
+      context.sendTimedMessageCount = 5
+
+      const rejected = outcome(view.startTimedPublish(draft(), 'Plaintext', 60))
+      await settle()
+      sent[1].done(new Error('Not authorized'))
+      await rejected
+      expect(sent.map(({ payload }) => payload)).to.deep.equal(['item-1', 'item-1'])
+      expect(context.sendTimedMessageCount).to.equal(5)
     })
 
     it('keeps the running timed publish when another message is rejected', async () => {

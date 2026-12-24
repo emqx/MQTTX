@@ -578,6 +578,8 @@ export default class ConnectionsDetail extends Vue {
   private sendFrequency: number | undefined = undefined
   private sendTimeId: number | null = null
   private sendTimedMessageCount = 0
+  /** Changes when a timed publish starts or stops, so one that still waits for its first message knows it is outdated */
+  private timedStartId = 0
   private receivedMsgType: PayloadType = this.getReceivedMsgType()
   private msgType: MessageType = 'all'
 
@@ -889,6 +891,7 @@ export default class ConnectionsDetail extends Vue {
     }
     this.sendFrequency = undefined
     this.sendTimedMessageCount = 0
+    this.timedStartId += 1
     if (this.sendTimeId) {
       clearInterval(this.sendTimeId)
       this.sendTimeId = null
@@ -2022,6 +2025,7 @@ export default class ConnectionsDetail extends Vue {
     afterSendCallback?: () => void,
     onResult?: (error?: Error) => void,
     input?: BatchInput,
+    timedIndex?: number,
   ): Promise<boolean> {
     const { topic, qos, payload, retain, properties } = message
 
@@ -2096,7 +2100,7 @@ export default class ConnectionsDetail extends Vue {
        * Note:
        * - Empty payloads are allowed to facilitate the clearing of retained messages.
        */
-      convertedPayload = this.convertPayloadByFunction(payload as string, 'publish', type)
+      convertedPayload = this.convertPayloadByFunction(payload as string, 'publish', type, timedIndex)
       finalPayload = this.handlePayloadBySchemaOrType(convertedPayload, type)
       if (finalPayload === undefined) {
         onResult?.(new Error(`The payload could not be converted to ${type}`))
@@ -2245,16 +2249,21 @@ export default class ConnectionsDetail extends Vue {
     }
   }
 
-  // Use function to apply to payload
-  private convertPayloadByFunction(payload: string, msgType: MessageType, type?: PayloadType): string {
+  // Use function to apply to payload. `timedIndex` is the index of a message that no running timer counts
+  private convertPayloadByFunction(
+    payload: string,
+    msgType: MessageType,
+    type?: PayloadType,
+    timedIndex?: number,
+  ): string {
     let convertedPayload = payload
     if (this.scriptOption?.function && ['all', msgType].includes(this.scriptOption.apply)) {
       if (this.sendFrequency || this.sendTimeId !== null) {
-        msgType === 'publish' && (this.sendTimedMessageCount += 1)
+        msgType === 'publish' && !timedIndex && (this.sendTimedMessageCount += 1)
       } else {
         this.sendTimedMessageCount = 0
       }
-      const count = this.sendTimedMessageCount || undefined
+      const count = timedIndex || this.sendTimedMessageCount || undefined
       // Enable script function
       try {
         convertedPayload = sandbox.executeScript(
@@ -2540,9 +2549,10 @@ export default class ConnectionsDetail extends Vue {
   private createConnectionView(): ConnectionView {
     const getConnectionId = (): string => this.curConnectionId
     const getRecord = (): ConnectionModel => this.record
-    const publish = (message: PublishDraft, type: PayloadType, input?: BatchInput) =>
+    const publish = (message: PublishDraft, type: PayloadType, input?: BatchInput, timedIndex?: number) =>
       new Promise<void>((resolve, reject) => {
-        this.publishMessage(message, type, undefined, (error) => (error ? reject(error) : resolve()), input)
+        const onResult = (error?: Error) => (error ? reject(error) : resolve())
+        this.publishMessage(message, type, undefined, onResult, input, timedIndex)
       })
     return {
       get connectionId() {
@@ -2573,11 +2583,15 @@ export default class ConnectionsDetail extends Vue {
       },
       publish,
       startTimedPublish: async (message, type, seconds) => {
-        const connectionId = this.curConnectionId
+        const startId = ++this.timedStartId
         const input = message.batch ? inspectBatchLines(message.payload, type) : undefined
-        await publish({ ...message }, type, input)
-        if (this.curConnectionId !== connectionId) {
-          throw new Error('Another connection was opened after the first message, so timed publishing did not start')
+        await publish({ ...message }, type, input, 1)
+        // Opening another connection stops timed publishing as well
+        if (startId !== this.timedStartId) {
+          throw new Error(
+            'The first message was published, but timed publishing did not start: ' +
+              'it was stopped or replaced, or another connection was opened.',
+          )
         }
         this.sendFrequency = seconds
         this.notifyTimedMessageSuccess()
