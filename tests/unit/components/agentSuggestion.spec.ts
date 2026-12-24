@@ -42,7 +42,7 @@ describe('Agent suggestion in the input', () => {
 
     wrapper.setProps({ suggestion })
     await wrapper.vm.$nextTick()
-    expect(placeholder()).to.equal(`${suggestion} [Tab]`)
+    expect(placeholder()).to.equal(suggestion)
 
     wrapper.setProps({ disabled: true })
     await wrapper.vm.$nextTick()

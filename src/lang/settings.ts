@@ -368,12 +368,12 @@ export default {
     ko: '입력창 제안',
   },
   agentSuggestionDesc: {
-    zh: '开启后，每次回复完成时由当前模型根据对话内容生成下一条消息的建议，显示在空输入框中，按 Tab 键填入。每次生成会消耗少量 Token。',
-    en: 'After a reply, the current model reads the conversation and suggests your next message in the empty input. Press Tab to fill it in. Each suggestion uses a few extra tokens.',
-    tr: 'Yanıttan sonra geçerli model konuşmaya göre bir sonraki mesajınızı boş giriş alanında önerir. Doldurmak için Tab tuşuna basın. Her öneri az miktarda ek token kullanır.',
-    ja: '返信後、現在のモデルが会話の内容から次のメッセージを提案し、空の入力欄に表示します。Tab で入力できます。提案のたびにトークンを少し消費します。',
-    hu: 'A válasz után az aktuális modell a beszélgetés alapján javaslatot tesz a következő üzenetre az üres beviteli mezőben, amelyet a Tab kitölt. Minden javaslat kevés további tokent használ.',
-    ko: '응답이 끝나면 현재 모델이 대화 내용을 바탕으로 다음 메시지를 빈 입력창에 제안하며 Tab으로 입력할 수 있습니다. 제안할 때마다 토큰을 조금 더 사용합니다.',
+    zh: '开启后，每次回复完成时，当前模型会根据对话内容建议下一条消息，以灰色文字显示在空输入框中。按 Tab 键填入，可修改后再发送。每次建议会消耗少量 Token。',
+    en: 'After each reply, the current model suggests your next message based on the conversation and shows it as gray text in the empty input. Press Tab to fill it in, then edit or send it. Each suggestion uses a few extra tokens.',
+    tr: 'Her yanıttan sonra geçerli model, konuşmaya göre bir sonraki mesajınızı önerir ve boş giriş alanında gri metin olarak gösterir. Doldurmak için Tab tuşuna basın, ardından düzenleyin veya gönderin. Her öneri az miktarda ek token kullanır.',
+    ja: '返信が完了するたびに、現在のモデルが会話の内容から次のメッセージを提案し、空の入力欄にグレーの文字で表示します。Tab キーで入力し、編集してから送信できます。提案のたびにトークンを少し消費します。',
+    hu: 'Minden válasz után az aktuális modell a beszélgetés alapján javaslatot tesz a következő üzenetre, és szürke szöveggel jeleníti meg az üres beviteli mezőben. A Tab billentyűvel beillesztheti, majd szerkesztheti vagy elküldheti. Minden javaslat kevés további tokent használ.',
+    ko: '응답이 완료될 때마다 현재 모델이 대화 내용을 바탕으로 다음 메시지를 제안하고 빈 입력창에 회색 글자로 표시합니다. Tab 키로 입력한 뒤 수정하거나 보낼 수 있습니다. 제안할 때마다 토큰을 조금 더 사용합니다.',
   },
   agentReasoning: {
     zh: '推理强度',
