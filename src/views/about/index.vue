@@ -612,6 +612,7 @@ export default class About extends Vue {
 /* Link Buttons */
 .link-buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 28px;
 }
