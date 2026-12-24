@@ -359,7 +359,7 @@
         <el-col :span="4">
           <el-switch
             :value="batchPublishEnabled"
-            active-color="#13ce66"
+            active-color="var(--color-action-green)"
             inactive-color="#A2A9B0"
             @change="handleBatchPublishEnabledChange"
           />
@@ -688,7 +688,7 @@
           <el-switch
             :value="agentSuggestion"
             :disabled="!enableAgent"
-            active-color="#13ce66"
+            active-color="var(--color-action-green)"
             inactive-color="#A2A9B0"
             @change="actionSetAgentSuggestion({ agentSuggestion: $event })"
           />

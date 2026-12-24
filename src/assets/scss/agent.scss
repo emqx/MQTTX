@@ -2759,10 +2759,10 @@
   .icon-btn i {
     line-height: 1;
   }
-  /* Title bar: ~14px ink. Element only, except the sidebar toggle, which is the iconfont pair the
-     left navigation also uses for showing/hiding the connection list. */
+  /* Title bar: ~14px ink. Element only, except the icons shared with the connection list: the sidebar
+     toggle and the new chat button. */
   .agent-header .icon-btn .iconfont {
-    font-size: 16px; /* icon-show/hide-connections: 14.1x12.1 */
+    font-size: 16px; /* icon-show/hide-connections: 14.1x12.1, icon-create-new: 13.8x13.8 */
   }
   /* Sized by eye rather than equal ink boxes: close sizes keep the stroke weights alike, a circle
      needs a little more room than a square, and corner marks look larger than their ink */
@@ -2771,10 +2771,6 @@
   }
   .agent-header .icon-btn .el-icon-time {
     font-size: 18px; /* 15.8x15.8 */
-  }
-  .agent-header .icon-btn .el-icon-chat-dot-square {
-    font-size: 17px; /* 13.8x13.3, ink sits 0.3px low */
-    transform: translateY(-0.3px);
   }
   .agent-header .icon-btn .el-icon-close {
     font-size: 20px; /* 12.1x12.1; larger makes the X heavier than its neighbours */

@@ -50,7 +50,7 @@
         :aria-label="$t('agent.newChat')"
         @click="$emit('new-chat')"
       >
-        <i class="el-icon-chat-dot-square"></i>
+        <i class="iconfont icon-create-new"></i>
       </button>
       <button
         type="button"
