@@ -51,7 +51,8 @@ export default class AgentWelcome extends Vue {
     },
     {
       key: 'clientCode',
-      prompt: 'Write C client code for my current connection',
+      prompt:
+        'Write C client code for my current connection with the Eclipse Paho C library: connect, subscribe, publish and reconnect automatically',
       skill: 'client_code',
     },
   ]
