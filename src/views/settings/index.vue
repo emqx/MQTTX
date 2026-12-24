@@ -671,6 +671,30 @@
         </el-col>
       </el-row>
       <el-divider></el-divider>
+
+      <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+        <el-col :span="20">
+          <label>{{ $t('settings.agentSuggestion') }}</label>
+          <el-tooltip
+            placement="top"
+            :effect="currentTheme !== 'light' ? 'light' : 'dark'"
+            :open-delay="500"
+            :content="$t('settings.agentSuggestionDesc')"
+          >
+            <a href="javascript:;" class="icon-oper"><i class="el-icon-warning-outline"></i></a>
+          </el-tooltip>
+        </el-col>
+        <el-col :span="4">
+          <el-switch
+            :value="agentSuggestion"
+            :disabled="!enableAgent"
+            active-color="#13ce66"
+            inactive-color="#A2A9B0"
+            @change="actionSetAgentSuggestion({ agentSuggestion: $event })"
+          />
+        </el-col>
+      </el-row>
+      <el-divider></el-divider>
     </div>
 
     <MCP-settings v-if="enableAgent" />
@@ -763,6 +787,7 @@ export default class Settings extends Vue {
   }) => void
   @Action('SET_AGENT_MAX_STEPS') private actionSetAgentMaxSteps!: (payload: { agentMaxSteps: number }) => void
   @Action('SET_AGENT_REASONING') private actionSetAgentReasoning!: (payload: { agentReasoning: AgentReasoning }) => void
+  @Action('SET_AGENT_SUGGESTION') private actionSetAgentSuggestion!: (payload: { agentSuggestion: boolean }) => void
 
   @Action('SET_BATCH_PUBLISH_ENABLED') private actionBatchPublishEnabled!: (payload: {
     batchPublishEnabled: boolean
@@ -784,6 +809,7 @@ export default class Settings extends Vue {
   @Getter('enableAgent') private enableAgent!: boolean
   @Getter('agentPermissionMode') private agentPermissionMode!: PermissionMode
   @Getter('agentMaxSteps') private agentMaxSteps!: number
+  @Getter('agentSuggestion') private agentSuggestion!: boolean
   @Getter('agentReasoning') private agentReasoning!: AgentReasoning
   @Getter('openAIAPIHost') private openAIAPIHost!: string
   @Getter('openAIAPIKey') private openAIAPIKey!: string

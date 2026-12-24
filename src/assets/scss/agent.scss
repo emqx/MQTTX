@@ -2104,7 +2104,7 @@
     white-space: nowrap;
     color: var(--color-text-title);
   }
-  /* Composer queue & follow-up suggestions under the last reply (inspired by AI Elements Queue & Suggestion) */
+  /* Composer queue (inspired by AI Elements Queue) */
   .composer-queue {
     max-width: var(--agent-content-max);
     margin: 0 auto var(--agent-space-2);
@@ -2197,60 +2197,6 @@
     border-radius: var(--agent-radius-xs);
     background: transparent;
     color: var(--color-text-light);
-    font-size: 12px;
-    cursor: pointer;
-    &:hover {
-      background: var(--agent-chip-bg);
-      color: var(--color-text-title);
-    }
-  }
-  .follow-ups {
-    margin-top: var(--agent-space-2);
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-  }
-  .follow-up-pill {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 26px;
-    padding: 0 10px;
-    border: 1px solid var(--color-border-default);
-    border-radius: 999px;
-    background: var(--color-bg-normal);
-    color: var(--color-text-default);
-    font-size: 12px;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: border-color 0.12s var(--agent-ease), color 0.12s var(--agent-ease),
-      background-color 0.12s var(--agent-ease);
-    i {
-      font-size: 12px;
-      color: var(--color-main-green);
-    }
-    &:hover {
-      border-color: var(--color-main-green);
-      background: var(--color-bg-primary);
-      color: var(--color-text-title);
-    }
-    &:focus-visible {
-      outline: 2px solid var(--color-main-green);
-      outline-offset: 1px;
-    }
-  }
-  .follow-up-dismiss {
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 22px;
-    height: 22px;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--color-text-tips);
     font-size: 12px;
     cursor: pointer;
     &:hover {

@@ -117,6 +117,7 @@ declare global {
     agentPermissionMode: 'ask' | 'auto'
     agentMaxSteps: number
     agentReasoning: AgentReasoning
+    agentSuggestion: boolean
     openAIAPIHost: string
     openAIAPIKey: string
     model: AIModel

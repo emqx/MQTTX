@@ -240,7 +240,7 @@
         ref="textarea"
         v-model="message"
         rows="1"
-        :placeholder="$t('agent.composerPlaceholder')"
+        :placeholder="placeholder"
         @input="onInput"
         @keydown="onKeydown"
         @keyup="onKeyup"
@@ -418,6 +418,8 @@ export default class AgentComposer extends Vue {
   @Prop({ default: false }) readonly canCompact!: boolean
   /** A compaction summary is currently being generated */
   @Prop({ default: false }) readonly compacting!: boolean
+  /** The `agent.followUps` text to suggest in the empty input */
+  @Prop({ default: '' }) readonly suggestion!: string
   /** Messages queued while the agent is replying */
   @Prop({ default: () => [] }) readonly queuedMessages!: OutgoingMessage[]
   @Prop({ default: false }) readonly queuePaused!: boolean
@@ -451,6 +453,11 @@ export default class AgentComposer extends Vue {
     return Boolean(
       this.message.trim() || this.attachments.length > 0 || this.selectedSkill || this.selectedConnections.length,
     )
+  }
+
+  get placeholder(): string {
+    if (!this.suggestion) return this.$t('agent.composerPlaceholder') as string
+    return this.$t('agent.composerSuggestion', { suggestion: this.$t(`agent.followUps.${this.suggestion}`) }) as string
   }
 
   get reasoningEfforts() {

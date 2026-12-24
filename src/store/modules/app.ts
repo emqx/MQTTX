@@ -54,6 +54,7 @@ const TOGGLE_ENABLE_HARDWARE_ACCELERATION = 'TOGGLE_ENABLE_HARDWARE_ACCELERATION
 const SET_AGENT_PERMISSION_MODE = 'SET_AGENT_PERMISSION_MODE'
 const SET_AGENT_MAX_STEPS = 'SET_AGENT_MAX_STEPS'
 const SET_AGENT_REASONING = 'SET_AGENT_REASONING'
+const SET_AGENT_SUGGESTION = 'SET_AGENT_SUGGESTION'
 const SET_BATCH_PUBLISH_ENABLED = 'SET_BATCH_PUBLISH_ENABLED'
 const SET_BATCH_STORAGE_MODE = 'SET_BATCH_STORAGE_MODE'
 const SET_BATCH_MAX_ITEMS = 'SET_BATCH_MAX_ITEMS'
@@ -113,6 +114,7 @@ const app = {
     agentPermissionMode: electronStore.get('settings.agentPermissionMode', 'ask'),
     agentMaxSteps: normalizeAgentMaxSteps(electronStore.get('settings.agentMaxSteps', DEFAULT_AGENT_MAX_STEPS)),
     agentReasoning: normalizeAgentReasoning(electronStore.get('settings.agentReasoning', DEFAULT_AGENT_REASONING)),
+    agentSuggestion: electronStore.get('settings.agentSuggestion', false) === true,
     batchPublishEnabled: electronStore.get('settings.batchPublishEnabled', false) === true,
     batchStorageMode: normalizeBatchStorageMode(electronStore.get('settings.batchStorageMode')),
     batchMaxItems: normalizeBatchMaxItems(electronStore.get('settings.batchMaxItems')),
@@ -254,6 +256,9 @@ const app = {
     },
     [SET_AGENT_REASONING](state: App, agentReasoning: AgentReasoning) {
       state.agentReasoning = agentReasoning
+    },
+    [SET_AGENT_SUGGESTION](state: App, value: boolean): void {
+      state.agentSuggestion = value
     },
     [SET_BATCH_PUBLISH_ENABLED](state: App, value: boolean): void {
       state.batchPublishEnabled = value
@@ -441,6 +446,11 @@ const app = {
 
       await dispatch('SET_MODEL', { model: migration.model })
       if (migration.agentReasoning) await dispatch('SET_AGENT_REASONING', { agentReasoning: migration.agentReasoning })
+    },
+    // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
+    [SET_AGENT_SUGGESTION]({ commit }: any, payload: App): void {
+      commit(SET_AGENT_SUGGESTION, payload.agentSuggestion)
+      electronStore.set('settings.agentSuggestion', payload.agentSuggestion)
     },
     // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
     [SET_BATCH_PUBLISH_ENABLED]({ commit }: any, payload: App): void {

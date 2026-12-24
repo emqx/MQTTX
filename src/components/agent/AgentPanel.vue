@@ -87,7 +87,6 @@
             :connection-names="connectionNames"
             :error-message="errorMessage"
             :compacting="compacting"
-            :follow-ups="visibleFollowUps"
             @load-more="loadMoreMessages"
             @approve="handleApproval"
             @continue="handleContinue"
@@ -96,7 +95,6 @@
             @copy="copyText"
             @view="viewConnection"
             @suggest="sendMessage"
-            @dismiss-follow-ups="followUps = []"
           />
 
           <agent-credential-card
@@ -124,6 +122,7 @@
             :context-usage="reportedUsage || null"
             :can-compact="canCompact"
             :compacting="compacting"
+            :suggestion="agentSuggestion && !isSending && !isResponseStream ? suggestion : ''"
             :queued-messages="queuedMessages"
             :queue-paused="!!activeQueue && activeQueue.paused"
             @mention-open="refreshConnectionsQuietly"
@@ -173,7 +172,7 @@ import { compactionPartOf, setToolState, toHistoryMessages } from '@/utils/ai/ag
 import { describeAgentError } from '@/utils/ai/agent/errors'
 import { deleteConversationFiles } from '@/utils/ai/agent/files'
 import { conversationToMarkdown, sanitizeExportFilename } from '@/utils/ai/agent/exportMarkdown'
-import { buildFollowUpSuggestions, FollowUpSuggestion } from '@/utils/ai/agent/followUps'
+import { suggestFollowUp } from '@/utils/ai/agent/followUps'
 import { materializeAttachments, OutgoingMessage } from '@/utils/ai/agent/attachments'
 import { ApprovalGate } from '@/utils/ai/agent/approval'
 import type { ApprovalDecision, PermissionMode } from '@/utils/ai/agent/approval'
@@ -230,6 +229,7 @@ export default class AgentPanel extends Vue {
   @Getter('agentPermissionMode') private defaultPermissionMode!: PermissionMode
   @Getter('agentMaxSteps') private agentMaxSteps!: number
   @Getter('agentReasoning') private agentReasoning!: AgentReasoning
+  @Getter('agentSuggestion') private agentSuggestion!: boolean
   @Getter('activeConnection') private activeConnection!: ActiveConnection
 
   // Full screen is the Agent route; the float window is a local flag. The panel is a singleton in
@@ -273,8 +273,8 @@ export default class AgentPanel extends Vue {
   /** Unsent files and drafts stay in memory and belong to their original chat. */
   private drafts = new Map<string, OutgoingMessage>()
   private queues: Record<string, MessageQueue> = {}
-  /** Suggestions for the latest reply, fixed until the next one so that they do not come and go */
-  private followUps: FollowUpSuggestion[] = []
+  /** What to ask next, shown in the empty input; it only changes with a new reply */
+  private suggestion = ''
   private credentialQueue: CredentialPrompt[] = []
   private connections: Pick<ConnectionModel, 'id' | 'name' | 'host' | 'port'>[] = []
   private permissionMode: PermissionMode = 'ask'
@@ -331,15 +331,9 @@ export default class AgentPanel extends Vue {
     return [...this.messages].reverse().find((message) => message.role === 'assistant')?.id ?? ''
   }
 
-  /** A suggestion cannot be sent while the agent is busy or messages are queued */
-  get visibleFollowUps(): FollowUpSuggestion[] {
-    const busy = this.isSending || this.isResponseStream || this.compacting
-    return busy || this.errorMessage || this.queuedMessages.length ? [] : this.followUps
-  }
-
   @Watch('lastReplyId')
-  private refreshFollowUps() {
-    this.followUps = buildFollowUpSuggestions({
+  private refreshSuggestion() {
+    this.suggestion = suggestFollowUp({
       messages: this.messages,
       hasConnection: Boolean(this.currentConnectionName),
       connected: this.currentConnected,

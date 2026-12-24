@@ -34,6 +34,7 @@ describe('Agent credential approval flow', () => {
         activeConnection: () => ({}),
         model: () => 'test',
         agentReasoning: () => 'provider-default',
+        agentSuggestion: () => false,
       },
       methods: { ...panel.methods, emitStatus: () => {} },
     }

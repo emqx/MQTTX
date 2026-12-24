@@ -359,6 +359,22 @@ export default {
     hu: 'Maximális lépések válaszonként (10-200)',
     ko: '응답당 최대 단계 수 (10-200)',
   },
+  agentSuggestion: {
+    zh: '输入框建议',
+    en: 'Input suggestions',
+    tr: 'Giriş önerileri',
+    ja: '入力欄の提案',
+    hu: 'Javaslatok a beviteli mezőben',
+    ko: '입력창 제안',
+  },
+  agentSuggestionDesc: {
+    zh: '回复结束后，在空的输入框里提示接下来可以问什么。建议在本地生成，不消耗 Token。',
+    en: 'After a reply, the empty input suggests what to ask next. Suggestions are picked locally and use no tokens.',
+    tr: 'Yanıttan sonra boş giriş alanı sıradaki soruyu önerir. Öneriler yerel olarak seçilir ve token kullanmaz.',
+    ja: '返信後、空の入力欄に次の質問の候補を表示します。候補はローカルで選ばれ、トークンを消費しません。',
+    hu: 'A válasz után az üres beviteli mező javasolja a következő kérdést. A javaslatok helyben készülnek, és nem használnak tokent.',
+    ko: '응답이 끝나면 빈 입력창에 다음 질문을 제안합니다. 제안은 로컬에서 선택되며 토큰을 사용하지 않습니다.',
+  },
   agentReasoning: {
     zh: '推理强度',
     en: 'Reasoning strength',
