@@ -928,8 +928,6 @@ export default class SubscriptionsList extends Vue {
         max-width: calc(100% - 55px);
         margin-left: 5px;
         display: inline-block;
-        white-space: nowrap;
-        text-overflow: ellipsis;
         overflow: hidden;
       }
       .qos {
