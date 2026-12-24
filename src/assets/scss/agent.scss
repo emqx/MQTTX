@@ -2759,17 +2759,17 @@
   .icon-btn i {
     line-height: 1;
   }
-  /* Title bar: ~14px ink. Element only, except the icons shared with the connection list: the sidebar
-     toggle and the new chat button. */
+  /* Title bar: ~14px ink. Element only, except the sidebar toggle shared with the connection list. */
   .agent-header .icon-btn .iconfont {
-    font-size: 16px; /* icon-show/hide-connections: 14.1x12.1, icon-create-new: 13.8x13.8 */
+    font-size: 16px; /* icon-show/hide-connections: 14.1x12.1 */
   }
   /* Sized by eye rather than equal ink boxes: close sizes keep the stroke weights alike, a circle
      needs a little more room than a square, and corner marks look larger than their ink */
   .agent-header .icon-btn .el-icon-download {
     font-size: 17px;
   }
-  .agent-header .icon-btn .el-icon-time {
+  .agent-header .icon-btn .el-icon-time,
+  .agent-header .icon-btn .el-icon-circle-plus-outline {
     font-size: 18px; /* 15.8x15.8 */
   }
   .agent-header .icon-btn .el-icon-close {
