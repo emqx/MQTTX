@@ -54,9 +54,7 @@ When no connections are saved, the welcome page offers three shortcuts:
 - **Try public broker**: Create a connection named `broker.emqx.io` to `broker.emqx.io:1883` and connect immediately.
 - **Import Data**: Import JSON, YAML, CSV, XML, or Excel files. The app reloads after a successful import.
 
-1. Start your MQTT Broker and MQTTX Desktop. You can create a new client connection in either of the following 3 ways:
-
-   - Click the **+** icon in the left navigation menu.
+1. Start your MQTT Broker and MQTTX Desktop. You can create a new client connection in either of the following 2 ways:
 
    - Click the **+ New Connection** button on the main pane.
 
