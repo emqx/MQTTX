@@ -42,11 +42,20 @@ set -eu
 test "$(wc -l < "$FIXTURES/uploads")" -eq 7
 test "$(tail -1 "$FIXTURES/uploads")" = SHA256SUMS
 [[ "$*" == *'token: test'* ]] || exit 1
-while [[ $1 != --json ]]; do shift; done
+while [[ $1 != --json ]]; do
+  if [[ $1 == --output ]]; then output=$2; fi
+  shift
+done
 [[ $3 == https://www.emqx.com/api/v1/github_releases ]] || exit 1
 jq -e '. == {repo:"emqx/MQTTX",tag:"cli-rs-v0.1.0-preview-rs.1",product:"mqttx-cli-rs"}' <<< "$2" >/dev/null
 echo synced >> "$FIXTURES/calls"
-cat "$FIXTURES/response"
+# On a retry curl rewinds --output, but an error sent to stdout stays there.
+if [[ -n ${output:-} ]]; then
+  cp "$FIXTURES/response" "$output"
+else
+  echo '{"code":503,"success":false}'
+  cat "$FIXTURES/response"
+fi
 MOCK
 chmod +x bin/aws bin/curl bin/gh
 files=(mqttx-cli-rs-{linux,macos}-{x64,arm64} mqttx-cli-rs-win-{x64,arm64}.exe)
@@ -123,6 +132,8 @@ jq .release event.json > current.json
 echo '{"code":200,"success":true,"data":{"msg":"The tag is a prerelease."}}' > response
 reject register "website skipped registration"
 test "$(wc -l < calls)" -eq 1
+echo '{"code":503}{"code":200,"success":true,"data":true}' > response
+reject register "multiple responses in one body"
 echo '{"code":200,"success":true,"data":true}' > response
 bash "$script" register
-test "$(wc -l < calls)" -eq 2
+test "$(wc -l < calls)" -eq 3
