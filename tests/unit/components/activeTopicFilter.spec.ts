@@ -5,6 +5,7 @@ import Vuex from 'vuex'
 import ElementUI from 'element-ui'
 import VueClipboard from 'vue-clipboard2'
 import SubscriptionsList from '@/components/SubscriptionsList.vue'
+import MiddleEllipsis from '@/components/MiddleEllipsis.vue'
 
 const localVue = createLocalVue()
 localVue.use(Vuex)
@@ -67,6 +68,14 @@ describe('Subscription filter state', () => {
     await wrapper.setData({ subsList: [a, b] })
     await wrapper.find('.topic').trigger('click')
     expect(wrapper.emitted('onClickTopic')).to.be.undefined
+    wrapper.destroy()
+  })
+
+  it('shows a manual alias as it is and shortens only topics', async () => {
+    const wrapper = mount()
+    await wrapper.setData({ subsList: [{ ...a, alias: 'My alias' }, b] })
+    expect(wrapper.find('.topic').text()).to.equal('My alias')
+    expect(wrapper.findAll(MiddleEllipsis).wrappers.map((title) => title.props('text'))).to.deep.equal(['b/#'])
     wrapper.destroy()
   })
 })

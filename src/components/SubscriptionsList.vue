@@ -69,7 +69,8 @@
             }"
             @click.stop="stopClick"
           >
-            {{ sub.alias || sub.topic }}
+            <template v-if="sub.alias">{{ sub.alias }}</template>
+            <MiddleEllipsis v-else :text="sub.topic" />
           </a>
         </el-popover>
         <span class="qos">QoS {{ sub.qos }}</span>
@@ -262,6 +263,7 @@ import LeftPanel from '@/components/LeftPanel.vue'
 import MyDialog from '@/components/MyDialog.vue'
 import Contextmenu from '@/components/Contextmenu.vue'
 import KeyValueEditor from '@/components/KeyValueEditor.vue'
+import MiddleEllipsis from '@/components/MiddleEllipsis.vue'
 import useServices from '@/database/useServices'
 import time from '@/utils/time'
 import { getSubscriptionId } from '@/utils/idGenerator'
@@ -276,6 +278,7 @@ import { hasPersistentSession, setSubscribeMQTT5Properties } from '@/utils/subsc
     MyDialog,
     Contextmenu,
     KeyValueEditor,
+    MiddleEllipsis,
   },
 })
 export default class SubscriptionsList extends Vue {
