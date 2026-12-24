@@ -106,7 +106,7 @@ sudo snap install mqttx
 
 ### Quickly establish a connection
 
-Once your broker is ready, click `+` in the left sidebar or **New Connection** to open the connection form.
+Once your broker is ready, click `+` at the top of the connection list and choose **New Connection** to open the connection form.
 
 When no connections are saved, the welcome page offers three shortcuts:
 
