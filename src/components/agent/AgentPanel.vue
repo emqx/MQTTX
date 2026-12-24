@@ -122,7 +122,7 @@
             :context-usage="reportedUsage || null"
             :can-compact="canCompact"
             :compacting="compacting"
-            :suggestion="agentSuggestion && !isSending && !isResponseStream ? suggestion : ''"
+            :suggestion="agentSuggestion ? suggestion : ''"
             :queued-messages="queuedMessages"
             :queue-paused="!!activeQueue && activeQueue.paused"
             @mention-open="refreshConnectionsQuietly"
@@ -327,14 +327,14 @@ export default class AgentPanel extends Vue {
     return userTurns > KEEP_RECENT_TURNS || this.hasMore
   }
 
-  get lastReplyId(): string {
-    return [...this.messages].reverse().find((message) => message.role === 'assistant')?.id ?? ''
+  get lastReply(): AgentMessage | undefined {
+    return [...this.messages].reverse().find((message) => message.role === 'assistant')
   }
 
-  @Watch('lastReplyId')
+  @Watch('lastReply.id')
   private refreshSuggestion() {
     this.suggestion = suggestFollowUp({
-      messages: this.messages,
+      reply: this.lastReply,
       hasConnection: Boolean(this.currentConnectionName),
       connected: this.currentConnected,
     })

@@ -1,5 +1,5 @@
 <template>
-  <div v-if="reasoning" class="reasoning" :class="{ 'is-open': isOpen, 'is-streaming': isStreaming }">
+  <div v-if="reasoning" class="reasoning" :class="{ 'is-open': isOpen }">
     <button
       type="button"
       class="reasoning-trigger"

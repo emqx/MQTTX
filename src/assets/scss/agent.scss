@@ -941,18 +941,15 @@
     color: var(--color-main-green);
   }
 
-  /* Inline activity and results */
+  /* Inline activity and results: as tall as the avatar, so the two centre on each other; so is .reasoning-trigger */
   .thinking,
   .credential-status {
     display: inline-flex;
     align-items: center;
     gap: 8px;
+    min-height: var(--agent-space-6);
     font-size: 13px;
     color: var(--color-text-light);
-  }
-  /* As tall as the avatar, so the two centre on each other; so is .reasoning-trigger */
-  .thinking {
-    min-height: var(--agent-space-6);
   }
   .thinking .el-icon-loading {
     font-size: 13px;
@@ -1091,9 +1088,6 @@
     width: 16px;
     height: 16px;
     font-size: 13px;
-    color: var(--color-text-light);
-  }
-  .reasoning.is-streaming .reasoning-icon {
     color: var(--color-main-green);
   }
   .reasoning-label {

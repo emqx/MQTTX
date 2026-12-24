@@ -32,7 +32,7 @@ describe('Agent suggestion in the input', () => {
     expect(writes).to.deep.equal([['settings.agentSuggestion', true]])
   })
 
-  it('replaces the default placeholder', async () => {
+  it('replaces the default placeholder unless a reply is running', async () => {
     const wrapper = shallowMount(AgentComposer, {
       localVue: createLocalVue(),
       sync: false,
@@ -45,6 +45,10 @@ describe('Agent suggestion in the input', () => {
     wrapper.setProps({ suggestion: 'inspectTopics' })
     await wrapper.vm.$nextTick()
     expect(placeholder()).to.equal('agent.composerSuggestion agent.followUps.inspectTopics')
+
+    wrapper.setProps({ disabled: true })
+    await wrapper.vm.$nextTick()
+    expect(placeholder()).to.equal('agent.composerPlaceholder')
     wrapper.destroy()
   })
 
@@ -57,8 +61,8 @@ describe('Agent suggestion in the input', () => {
         currentConnectionName: 'Demo',
         currentConnected: true,
       },
-      computed: { lastReplyId: computed.lastReplyId },
-      watch: { lastReplyId: watch.lastReplyId },
+      computed: { lastReply: computed.lastReply },
+      watch: { 'lastReply.id': watch['lastReply.id'] },
       methods: { refreshSuggestion: methods.refreshSuggestion },
     })
 

@@ -141,7 +141,7 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
         qos: qos ?? 0,
         retain: retain ?? false,
         properties: {},
-        ...(batch ? { batch } : {}),
+        batch,
       }
       const result = {
         published: true,

@@ -456,7 +456,7 @@ export default class AgentComposer extends Vue {
   }
 
   get placeholder(): string {
-    if (!this.suggestion) return this.$t('agent.composerPlaceholder') as string
+    if (!this.suggestion || this.disabled) return this.$t('agent.composerPlaceholder') as string
     return this.$t('agent.composerSuggestion', { suggestion: this.$t(`agent.followUps.${this.suggestion}`) }) as string
   }
 

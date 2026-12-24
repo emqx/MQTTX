@@ -463,13 +463,9 @@ describe('MQTT tools', () => {
   describe('batch', () => {
     const items = ['one', '{"seq":2}'].map((item) => Buffer.from(item))
     const batchInput = { connectionId: 'c1', topic: 'a/b', payload: 'one\n{"seq":2}\n', batch: true }
-    const errorOf = async (run: () => unknown): Promise<string | undefined> => {
-      try {
-        await run()
-      } catch (error) {
-        return (error as Error).message
-      }
-    }
+    const publish = async (input: object): Promise<any> =>
+      createMessagingTools(deps).publish.execute!(input as any, {} as any)
+    const errorOf = (input: object) => publish(input).catch((error: Error) => error.message)
 
     beforeEach(() => {
       Object.assign(deps.store.getters, { batchPublishEnabled: true, batchMaxItems: 100, batchMaxBytes: 65536 })
@@ -479,7 +475,7 @@ describe('MQTT tools', () => {
       const drafts: PublishDraft[] = []
       view.publish = async (message) => void drafts.push(message)
 
-      const result: any = await createMessagingTools(deps).publish.execute!(batchInput as any, {} as any)
+      const result = await publish(batchInput)
 
       expect(result).to.deep.equal({ published: true, topic: 'a/b', qos: 0, batchCount: 2 })
       expect(drafts).to.have.length(1)
@@ -488,22 +484,17 @@ describe('MQTT tools', () => {
 
     it('says how to turn Batch publishing on and publishes nothing while it is off', async () => {
       deps.store.getters.batchPublishEnabled = false
-      const tools = createMessagingTools(deps)
 
-      const message = await errorOf(() => tools.publish.execute!(batchInput as any, {} as any))
-
-      expect(message).to.contain('update_settings({ batchPublishEnabled: true })')
+      expect(await errorOf(batchInput)).to.contain('update_settings({ batchPublishEnabled: true })')
       expect(publishCalls).to.deep.equal([])
     })
 
     it('reports a rejected message instead of a running timed publish', async () => {
-      const tools = createMessagingTools(deps)
-      const input = { ...batchInput, intervalSeconds: 5 } as any
-      expect(await errorOf(() => tools.publish.execute!(input, {} as any))).to.contain('did not start')
+      const input = { ...batchInput, intervalSeconds: 5 }
+      expect(await errorOf(input)).to.contain('did not start')
 
       view.isTimedPublishing = () => true
-      const result: any = await tools.publish.execute!(input, {} as any)
-      expect(result).to.include({ timedPublishing: true, batchCount: 2 })
+      expect(await publish(input)).to.include({ timedPublishing: true, batchCount: 2 })
     })
 
     it('marks stored batches with their message count', async () => {
