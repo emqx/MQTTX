@@ -6,9 +6,9 @@ use crate::cli::{Common, Session};
 use crate::connection_error::PollError;
 use bytes::Bytes;
 use flowsdk::mqtt_client::{
-    tokio_async_client::PublishOperation, MqttClientError, MqttMessage, PublishCommand,
-    SubscribeCommand, TokioAsyncClientConfig, TokioAsyncMqttClient, TokioMqttEvent,
-    TokioMqttEventHandler,
+    tokio_async_client::{PublishOperation, Qos0Publisher},
+    MqttClientError, MqttMessage, PublishCommand, SubscribeCommand, TokioAsyncClientConfig,
+    TokioAsyncMqttClient, TokioMqttEvent, TokioMqttEventHandler,
 };
 use flowsdk::mqtt_serde::mqttv5::{subscribe::TopicSubscription, Property};
 use std::time::Duration;
@@ -208,8 +208,11 @@ impl Publication {
         }
         if result.qos == 0 {
             // QoS 0 admission alone does not guarantee a local write.
-            self.operation
-                .drain_receipt()
+            let drain = self.operation.drain_receipt();
+            // The drain now tracks the write independently. Release the admission
+            // receipt so the next publish can reuse it while this write finishes.
+            drop(self.operation);
+            drain
                 .drain_through(self.deadline)
                 .await
                 .map_err(|e| PublishFailure::Unknown(e.to_string()))?;
@@ -219,19 +222,45 @@ impl Publication {
 }
 
 impl Client {
+    /// Keep one SDK publisher per benchmark producer across ticks and reconnects.
+    pub fn bench_publisher<'a>(
+        &'a self,
+        topic: &'a str,
+        payload: Bytes,
+        options: &'a PublishOptions,
+    ) -> impl FnMut() -> Result<Publication, String> + 'a {
+        let mut qos0 = (options.qos == 0).then(|| self.0.qos0_publisher());
+        move || self.enqueue(topic, payload.clone(), options, qos0.as_mut())
+    }
+
     pub fn publish(
         &self,
         topic: &str,
         payload: Bytes,
         options: &PublishOptions,
     ) -> Result<Publication, String> {
+        self.enqueue(topic, payload, options, None)
+    }
+
+    fn enqueue(
+        &self,
+        topic: &str,
+        payload: Bytes,
+        options: &PublishOptions,
+        qos0: Option<&mut Qos0Publisher>,
+    ) -> Result<Publication, String> {
         let mut cmd = PublishCommand::from_bytes(topic, payload, options.qos, options.retain);
         cmd.properties = options.properties.clone();
         let deadline = Instant::now() + Duration::from_secs(30);
-        let operation = self
-            .0
-            .try_publish_tracked(cmd, deadline)
-            .map_err(|e| e.to_string())?;
+        let operation = match qos0 {
+            Some(publisher) => publisher
+                .try_publish(cmd, deadline)
+                .map_err(|e| e.to_string())?,
+            None => self
+                .0
+                .try_publish_tracked(cmd, deadline)
+                .map_err(|e| e.to_string())?,
+        };
         Ok(Publication {
             operation,
             deadline,

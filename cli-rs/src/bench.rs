@@ -527,6 +527,7 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
         let topic = topic_for(&c.topic, i, &id, username.as_deref());
         async move {
             let mut state = ConnectionState::default();
+            let mut publish = client.bench_publisher(&topic, body, &opts);
             let mut tick = interval(period);
             tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
             let mut pending = FuturesUnordered::new();
@@ -568,7 +569,7 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
                     _ = tick.tick(), if state.online && pending.len() < max_inflight
                         && (limit == 0 || stats.reserved.load(Relaxed) < limit) => {
                         if stats.started.get().is_some() && stats.reserve(limit) {
-                            match client.publish(&topic, body.clone(), &opts) {
+                            match publish() {
                                 Ok(operation) => pending.push(operation.finish()),
                                 Err(e) => stats.settle(Err(PublishFailure::Failed(e)), limit),
                             }
