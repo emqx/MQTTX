@@ -1,5 +1,5 @@
 import { ChildProcess, spawn } from 'child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { createServer, Server, Socket } from 'net'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -142,6 +142,47 @@ describe('reconnection after connection errors', () => {
       await new Promise((resolve) => setTimeout(resolve, 10))
     }
   }
+
+  it.each(['conn', 'sub'])('limits regular %s to two retries after interrupted handshakes', async (command) => {
+    interruptHandshakes = true
+    const args = command === 'conn' ? [] : ['-t', 'test/reconnect']
+    child = spawn(
+      process.execPath,
+      [
+        'bin/index.js',
+        command,
+        '-h',
+        '127.0.0.1',
+        '-p',
+        String(port),
+        '-rp',
+        '30',
+        '--maximum-reconnect-times',
+        '2',
+        ...args,
+      ],
+      { env: { ...process.env, HOME: directory, USERPROFILE: directory } },
+    )
+    await waitFor(() => child!.exitCode !== null)
+    expect(child!.exitCode).toBe(1)
+    expect(connections).toHaveLength(3)
+  })
+
+  it('uses the configured retry limit when the options file omits it', async () => {
+    interruptHandshakes = true
+    mkdirSync(join(directory, '.mqttx-cli'))
+    writeFileSync(join(directory, '.mqttx-cli', 'config'), '[mqtt]\nmax_reconnect_times = 2')
+    const file = join(directory, 'options.json')
+    writeFileSync(file, JSON.stringify({ conn: { hostname: '127.0.0.1', port, mqttVersion: 4, reconnectPeriod: 30 } }))
+    child = spawn(process.execPath, ['bin/index.js', 'conn', '--load-options', file], {
+      env: { ...process.env, HOME: directory, USERPROFILE: directory },
+    })
+    child.stdout!.on('data', (data) => (output += data.toString()))
+    child.stderr!.on('data', (data) => (output += data.toString()))
+    await waitFor(() => child!.exitCode !== null || connections.length > 3)
+    expect(output).toContain('[2/2]')
+    expect(connections).toHaveLength(3)
+  })
 
   it.each(['conn', 'sub', 'pub'])('recovers a regular %s command after a refused connection', async (command) => {
     await stopBroker()

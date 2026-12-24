@@ -43,17 +43,17 @@ const conn = (options: ConnectOptions) => {
 
   client.on('reconnect', () => {
     retryTimes += 1
-    if (retryTimes > maximumReconnectTimes) {
-      client.end(false, {}, () => {
-        basicLog.reconnectTimesLimit()
-      })
-    } else {
-      basicLog.reconnecting(retryTimes, maximumReconnectTimes)
-    }
+    basicLog.reconnecting(retryTimes, maximumReconnectTimes)
   })
 
   client.on('close', () => {
     basicLog.close()
+    // MQTT.js opens the next socket immediately after emitting 'reconnect'.
+    if (client.reconnecting && !client.disconnecting && retryTimes + 1 > maximumReconnectTimes) {
+      basicLog.reconnectTimesLimit()
+      process.exitCode = 1
+      client.end(true)
+    }
   })
 
   client.on('disconnect', (packet) => {

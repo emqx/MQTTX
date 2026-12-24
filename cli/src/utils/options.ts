@@ -129,7 +129,11 @@ function handleLoadOptions(commandType: CommandType, savePath: boolean | string,
       const data = readFile(filePath).toString()
       const config = parseYamlOrJson(data, isYaml(filePath))
       validateOptions(commandType, filePath, config)
-      const options = { ...config[commandType], ...filterOptions('cli', opts) }
+      const options = {
+        maximumReconnectTimes: opts.maximumReconnectTimes,
+        ...config[commandType],
+        ...filterOptions('cli', opts),
+      }
       if ('willQos' in options && options.willQos !== undefined) {
         options.willQos = parseQoSValue(options.willQos)
       }

@@ -1,5 +1,8 @@
 import { expect } from 'chai'
 import { EventEmitter } from 'events'
+import { MqttClient } from 'mqtt'
+import { generate } from 'mqtt-packet'
+import { Duplex } from 'stream'
 import { Observable } from 'rxjs'
 import { tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
 import { serializeProtobufToBuffer } from '@/utils/protobuf'
@@ -42,6 +45,65 @@ const errorContext = () => {
 }
 
 describe('Desktop message ingest', () => {
+  it('renders and saves queued messages once when they arrive with the reconnect CONNACK', async () => {
+    const saved: MessageModel[] = []
+    const rendered: MessageModel[] = []
+    const client = new MqttClient(
+      () =>
+        new Duplex({
+          read() {},
+          write(_chunk, _encoding, callback) {
+            callback()
+          },
+        }),
+      { clientId: 'session-test', clean: false, keepalive: 0, reconnectPeriod: 10 },
+    )
+    const context = {
+      ...contextFor(),
+      activeConnection: { conn: { client } },
+      changeActiveConnection: () => {},
+      saveMessage: (_: string, messages: MessageModel[]) => saved.push(...messages),
+      renderMessage: (_: string, message: MessageModel) => rendered.push(message),
+    }
+    try {
+      methods.onMessageArrived.call(context, client, 'conn')
+      const connected = new Promise<void>((resolve) => client.once('connect', () => resolve()))
+      client.stream.push(generate({ cmd: 'connack', returnCode: 0, sessionPresent: false }))
+      await connected
+      for (const messageId of [1, 2]) {
+        const reconnect = new Promise<void>((resolve) => client.once('reconnect', () => resolve()))
+        client.stream.destroy()
+        await reconnect
+        if (messageId === 2) methods.setClientsMessageListener.call(context)
+        const received = new Promise<void>((resolve) => client.once('message', () => resolve()))
+        client.stream.push(
+          Buffer.concat([
+            generate({ cmd: 'connack', returnCode: 0, sessionPresent: true }),
+            generate({
+              cmd: 'publish',
+              topic: 'topic',
+              payload: String(messageId),
+              qos: 1,
+              messageId,
+              retain: false,
+              dup: false,
+            }),
+          ]),
+        )
+        await received
+        methods.setClientsMessageListener.call(context)
+        expect(client.listenerCount('message')).to.equal(1)
+      }
+      expect(rendered.map((message) => message.payload)).to.deep.equal(['1', '2'])
+      expect(saved).to.deep.equal(rendered)
+      await client.endAsync(true)
+      expect(client.listenerCount('message')).to.equal(0)
+    } finally {
+      if (!client.disconnected) await client.endAsync(true)
+      tearDownMessagePipeline(client)
+    }
+  })
+
   it('skips a schema failure and continues saving later messages', async function () {
     this.timeout(5000)
     const saved: MessageModel[][] = []
