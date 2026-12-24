@@ -1,68 +1,39 @@
-import { expect, describe, jest } from '@jest/globals'
-import type { IClientOptions } from 'mqtt'
+import { describe, expect, jest } from '@jest/globals'
+import { connect, IClientOptions } from 'mqtt'
 import { createMqttClient } from '../../utils/mqttConnect'
 
-// Mock mqtt.connect
-jest.mock('mqtt', () => ({
-  connect: jest.fn(() => ({
-    on: jest.fn(),
-    handleAuth: undefined,
-  })),
-}))
+jest.mock('mqtt', () => ({ connect: jest.fn(() => ({})) }))
 
 describe('createMqttClient', () => {
-  test('should create MQTT client successfully', () => {
-    const connOpts: IClientOptions = {
-      protocolVersion: 5,
-      hostname: 'localhost',
-      port: 1883,
-      username: 'admin',
-      password: 'public',
-    }
+  beforeEach(() => jest.clearAllMocks())
 
-    const client = createMqttClient(connOpts)
+  it.each<IClientOptions>([
+    { protocolVersion: 4, hostname: 'localhost', port: 1883, username: 'admin', password: 'public' },
+    { protocolVersion: 5, hostname: 'broker.emqx.io', port: 1883 },
+  ])('passes MQTT protocol version $protocolVersion and connection options through unchanged', (options) => {
+    const client = createMqttClient({ ...options })
 
-    expect(client).toBeDefined()
-    expect(typeof client.on).toBe('function')
+    expect(connect).toHaveBeenCalledWith(options)
+    expect(client).toBe(jest.mocked(connect).mock.results[0].value)
+    expect(client.handleAuth).toBeUndefined()
   })
 
-  test('should create MQTT client with hostname broker.emqx.io', () => {
-    const connOpts: IClientOptions = {
+  it('sends the initial SCRAM data and registers the MQTT 5 authentication handler', () => {
+    const client = createMqttClient({
       protocolVersion: 5,
-      hostname: 'broker.emqx.io',
-      port: 1883,
       username: 'admin',
-      password: 'public',
-    }
+      password: Buffer.from('public'),
+      properties: { authenticationMethod: 'SCRAM-SHA-256' },
+    })
 
-    const client = createMqttClient(connOpts)
-
-    expect(client).toBeDefined()
-  })
-
-  test('should create MQTT client for MQTT 3.1.1', () => {
-    const connOpts: IClientOptions = {
-      protocolVersion: 4,
-      hostname: 'localhost',
-      port: 1883,
-      username: 'admin',
-      password: 'public',
-    }
-
-    const client = createMqttClient(connOpts)
-
-    expect(client).toBeDefined()
-  })
-
-  test('should create MQTT client without credentials', () => {
-    const connOpts: IClientOptions = {
-      protocolVersion: 5,
-      hostname: 'localhost',
-      port: 1883,
-    }
-
-    const client = createMqttClient(connOpts)
-
-    expect(client).toBeDefined()
+    expect(connect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        properties: {
+          authenticationMethod: 'SCRAM-SHA-256',
+          authenticationData: expect.any(Buffer),
+        },
+      }),
+    )
+    expect(typeof client.handleAuth).toBe('function')
   })
 })

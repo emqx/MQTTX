@@ -307,17 +307,17 @@ const sub = (options: SubscribeOptions) => {
 
   client.on('reconnect', () => {
     retryTimes += 1
-    if (retryTimes > maximumReconnectTimes) {
-      client.end(false, {}, () => {
-        !outputModeClean && basicLog.reconnectTimesLimit()
-      })
-    } else {
-      !outputModeClean && basicLog.reconnecting(retryTimes, maximumReconnectTimes)
-    }
+    !outputModeClean && basicLog.reconnecting(retryTimes, maximumReconnectTimes)
   })
 
   client.on('close', () => {
     !outputModeClean && basicLog.close()
+    // MQTT.js opens the next socket immediately after emitting 'reconnect'.
+    if (client.reconnecting && !client.disconnecting && retryTimes + 1 > maximumReconnectTimes) {
+      !outputModeClean && basicLog.reconnectTimesLimit()
+      process.exitCode = 1
+      client.end(true)
+    }
   })
 
   client.on('disconnect', (packet) => {
@@ -358,7 +358,6 @@ const benchSub = async (options: BenchSubscribeOptions) => {
   let connectedCount = 0
   let exhaustedCount = 0
   let subscribedCount = 0
-  const allSuccessfulSubs: SubscriptionResult[] = []
   const failedSubs: { clientId: string; subItem: SubscriptionResult }[] = []
 
   process.once('SIGINT', () => {
@@ -424,7 +423,6 @@ const benchSub = async (options: BenchSubscribeOptions) => {
             confirmedSubscriptions = subscriptions.filter((_, index) => grants[index].some((sub) => sub.qos <= 2))
             for (const sub of grants.flat()) {
               if (sub.qos > 2) failedSubs.push({ clientId: opts.clientId!, subItem: sub })
-              else allSuccessfulSubs.push(sub)
               subscribedCount += 1
             }
             retryTimes = 0
@@ -437,10 +435,11 @@ const benchSub = async (options: BenchSubscribeOptions) => {
         }
 
         if (connectedCount === count && subscribedCount === count * topic.length && !isLogged) {
+          const successfulCount = subscribedCount - failedSubs.length
           if (failedSubs.length === 0) {
             logWrapper.success(`All connections subscribed`)
-          } else if (allSuccessfulSubs.length > 0) {
-            logWrapper.warn(`Subscribed ${allSuccessfulSubs.length} of ${subscribedCount} subscriptions`)
+          } else if (successfulCount > 0) {
+            logWrapper.warn(`Subscribed ${successfulCount} of ${subscribedCount} subscriptions`)
           }
 
           if (failedSubs.length > 0) {
@@ -449,7 +448,7 @@ const benchSub = async (options: BenchSubscribeOptions) => {
             })
           }
 
-          if (allSuccessfulSubs.length === 0) {
+          if (successfulCount === 0) {
             process.exit(1)
           }
 
