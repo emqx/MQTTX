@@ -266,6 +266,7 @@ describe('message batches and pagination', () => {
         getMsgListRef: () => list,
         scrollToMessage: () => {},
         scrollToBottom: () => {},
+        animateNewMessage: () => {},
         isScrollBottom: () => true,
         $log: { info: () => {} },
         printMessageLog: () => {},
