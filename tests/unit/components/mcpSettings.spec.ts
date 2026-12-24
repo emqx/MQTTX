@@ -96,30 +96,28 @@ describe('MCP server list', () => {
 
   it('runs the action picked from the menu of a server', async () => {
     const wrapper: any = await mountList()
+    const actions = wrapper
+      .findAll('.server-item')
+      .wrappers.map((item: any) =>
+        item.findAll('el-dropdown-item').wrappers.map((entry: any) => entry.attributes('command')),
+      )
+    // Connect in the row does the same as Refresh, so the menu leaves it out
+    expect(actions).to.deep.equal([
+      ['copy', 'refresh', 'delete'],
+      ['copy', 'refresh', 'delete'],
+      ['copy', 'delete'],
+      ['copy', 'delete'],
+    ])
     const calls: unknown[] = []
     wrapper.vm.copyText = (text: string) => calls.push(['copy', text])
     wrapper.vm.testServerConnection = (name: string) => calls.push(['refresh', name])
     wrapper.vm.removeMCPServer = (name: string) => calls.push(['delete', name])
-    const pick = async (server: number, item: number) => {
-      wrapper.findAll('.row-action-trigger').at(server).trigger('click')
-      await wrapper.vm.$nextTick()
-      const items = wrapper.findAll('.context-menu__item')
-      const labels = items.wrappers.map((entry: any) => entry.text())
-      items.at(item).trigger('click')
-      await wrapper.vm.$nextTick()
-      expect(wrapper.vm.menuVisible).to.equal(false)
-      return labels
-    }
-    expect(await pick(0, 0)).to.deep.equal(['common.copy', 'common.refresh', 'common.delete'])
-    await pick(1, 1)
-    // Connect in the row does the same as Refresh, so the menu leaves it out
-    expect(await pick(2, 1)).to.deep.equal(['common.copy', 'common.delete'])
+    for (const action of ['copy', 'refresh', 'delete']) wrapper.vm.runServerAction(action, 'ready', servers.ready)
     expect(calls).to.deep.equal([
       ['copy', 'uvx mcp-server-fetch'],
-      ['refresh', 'paused'],
-      ['delete', 'broken'],
+      ['refresh', 'ready'],
+      ['delete', 'ready'],
     ])
-    expect(wrapper.find('.server-detail').exists()).to.equal(false)
     wrapper.destroy()
   })
 

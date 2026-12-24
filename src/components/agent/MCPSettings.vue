@@ -126,17 +126,28 @@
               @click="testServerConnection(name, server)"
               >{{ $t('connections.connectBtn') }}</el-button
             >
-            <button
-              type="button"
-              class="row-action-trigger"
-              :class="{ 'menu-open': menuVisible && menuServer === name }"
-              :disabled="isRefreshing(name)"
-              :aria-label="$t('viewer.options')"
-              :title="$t('viewer.options')"
-              @click.stop="openServerMenu(name, $event)"
-            >
-              <i :class="isRefreshing(name) ? 'el-icon-loading' : 'iconfont icon-more'"></i>
-            </button>
+            <el-dropdown trigger="click" @command="(action) => runServerAction(action, name, server)">
+              <button
+                type="button"
+                class="row-action-trigger"
+                :disabled="isRefreshing(name)"
+                :aria-label="$t('viewer.options')"
+                :title="$t('viewer.options')"
+              >
+                <i :class="isRefreshing(name) ? 'el-icon-loading' : 'iconfont icon-more'"></i>
+              </button>
+              <el-dropdown-menu slot="dropdown">
+                <el-dropdown-item command="copy">
+                  <i class="iconfont icon-copy"></i>{{ $t('common.copy') }}
+                </el-dropdown-item>
+                <el-dropdown-item v-if="isConnected(name)" command="refresh">
+                  <i class="iconfont icon-refresh"></i>{{ $t('common.refresh') }}
+                </el-dropdown-item>
+                <el-dropdown-item class="delete-item" command="delete" divided>
+                  <i class="iconfont icon-delete"></i>{{ $t('common.delete') }}
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </el-dropdown>
           </div>
           <el-collapse-transition>
             <div v-if="openServer === name">
@@ -158,22 +169,6 @@
           </el-collapse-transition>
         </div>
       </div>
-      <contextmenu :visible.sync="menuVisible" :anchor="menuAnchor">
-        <a href="javascript:;" class="context-menu__item" @click="runServerAction('copy')">
-          <i class="iconfont icon-copy"></i>{{ $t('common.copy') }}
-        </a>
-        <a
-          v-if="isConnected(menuServer)"
-          href="javascript:;"
-          class="context-menu__item"
-          @click="runServerAction('refresh')"
-        >
-          <i class="iconfont icon-refresh"></i>{{ $t('common.refresh') }}
-        </a>
-        <a href="javascript:;" class="context-menu__item danger" @click="runServerAction('delete')">
-          <i class="iconfont icon-delete"></i>{{ $t('common.delete') }}
-        </a>
-      </contextmenu>
     </div>
   </div>
 </template>
@@ -181,7 +176,6 @@
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator'
 import { Getter } from 'vuex-class'
-import Contextmenu from '@/components/Contextmenu.vue'
 import Editor from '@/components/Editor.vue'
 import { MCPConfig, MCPServer } from '@/types/mcp'
 import { ipcRenderer } from 'electron'
@@ -192,7 +186,6 @@ import { ipcRenderer } from 'electron'
  */
 @Component({
   components: {
-    Contextmenu,
     Editor,
   },
 })
@@ -206,10 +199,6 @@ export default class MCPSettings extends Vue {
   private testingServer: string | null = null
   /** The server whose details are shown */
   private openServer = ''
-  private menuVisible = false
-  /** The server whose menu was opened last */
-  private menuServer = ''
-  private menuAnchor: DOMRect | null = null
   private serverResults: Record<string, any> = {}
   private serverEnabledStatus: Record<string, boolean> = {}
 
@@ -311,21 +300,7 @@ export default class MCPSettings extends Vue {
     return this.isConnected(name) && this.testingServer === name
   }
 
-  private openServerMenu(name: string, event: MouseEvent) {
-    if (this.menuVisible) {
-      this.menuVisible = false
-      return
-    }
-    this.menuAnchor = (event.currentTarget as HTMLElement).getBoundingClientRect()
-    this.menuServer = name
-    this.menuVisible = true
-  }
-
-  private runServerAction(action: 'copy' | 'refresh' | 'delete') {
-    const name = this.menuServer
-    const server = this.mcpConfig.mcpServers[name]
-    this.menuVisible = false
-    if (!server) return
+  private runServerAction(action: 'copy' | 'refresh' | 'delete', name: string, server: MCPServer) {
     if (action === 'copy') this.copyText(this.serverAddress(server))
     if (action === 'refresh') this.testServerConnection(name, server)
     if (action === 'delete') this.removeMCPServer(name)
@@ -633,6 +608,12 @@ export default class MCPSettings extends Vue {
     gap: 16px;
     height: 52px; /* As tall as the other rows on the settings page */
     padding-right: 16px;
+  }
+
+  /* Like the ⋯ of a connection */
+  .server-row .row-action-trigger i {
+    font-size: 20px;
+    color: var(--color-text-title);
   }
 
   /* The whole row up to the switch opens the details */
