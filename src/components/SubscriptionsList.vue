@@ -38,6 +38,7 @@
         <el-popover placement="top" trigger="hover" popper-class="topic-tooltip" :open-delay="600">
           <div class="topic-tooltip-content">
             <div :class="{ invisible: copySuccess }">
+              <p v-if="sub.alias">{{ $t('connections.alias') }}: {{ sub.alias }}</p>
               <p>Topic: {{ sub.topic }}</p>
               <p v-if="sub.subscriptionIdentifier">
                 {{ $tc('connections.subscriptionIdentifier') }}: {{ sub.subscriptionIdentifier }}
@@ -69,8 +70,7 @@
             }"
             @click.stop="stopClick"
           >
-            <template v-if="sub.alias">{{ sub.alias }}</template>
-            <MiddleEllipsis v-else :text="sub.topic" />
+            <MiddleEllipsis :text="sub.alias || sub.topic" />
           </a>
         </el-popover>
         <span class="qos">QoS {{ sub.qos }}</span>
