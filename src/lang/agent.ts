@@ -1522,7 +1522,7 @@ export default {
   },
   suggestionDetails: {
     zero_emqx: {
-      zh: '不用注册和部署，创建后自动连上，直接收发消息',
+      zh: '无需注册和部署，创建后自动连接，即可使用',
       en: 'No sign-up or setup, send and receive messages right away',
       tr: 'Kayıt ve kurulum olmadan hemen mesaj gönderip alın',
       ja: '登録も構築も不要。すぐにメッセージを送受信できます',
@@ -1530,7 +1530,7 @@ export default {
       ko: '가입이나 설치 없이 바로 메시지를 주고받을 수 있습니다',
     },
     mqttx_diagnostics: {
-      zh: '自动检查配置和日志，告诉你问题在哪、怎么解决',
+      zh: '自动检查配置与日志，定位原因并给出方案',
       en: 'Checks settings and logs, then tells you the cause and the fix',
       tr: 'Ayarları ve günlükleri inceler, nedeni ve çözümü gösterir',
       ja: '設定とログを自動で調べ、原因と解決方法を提示します',
@@ -1538,7 +1538,7 @@ export default {
       ko: '설정과 로그를 확인해 원인과 해결 방법을 알려 줍니다',
     },
     client_code: {
-      zh: '为当前连接生成完整代码，拿到就可以直接用',
+      zh: '根据当前连接生成完整的代码，可直接使用',
       en: 'Get complete, ready-to-use code for your current connection',
       tr: 'Geçerli bağlantınız için kullanıma hazır, eksiksiz kod',
       ja: '現在の接続ですぐに使える完全なコードを生成します',
@@ -1547,7 +1547,7 @@ export default {
     },
   },
   trySuggestion: {
-    zh: '试试',
+    zh: '开始',
     en: 'Try',
     tr: 'Dene',
     ja: '試す',

@@ -368,7 +368,7 @@ export default {
     ko: '입력창 제안',
   },
   agentSuggestionDesc: {
-    zh: '回复结束后，由当前模型根据对话内容写出你接下来可能想问的话，显示在空的输入框里，按 Tab 填入。每次会多用少量 Token。',
+    zh: '开启后，每次回复完成时由当前模型根据对话内容生成下一条消息的建议，显示在空输入框中，按 Tab 键填入。每次生成会消耗少量 Token。',
     en: 'After a reply, the current model reads the conversation and suggests your next message in the empty input. Press Tab to fill it in. Each suggestion uses a few extra tokens.',
     tr: 'Yanıttan sonra geçerli model konuşmaya göre bir sonraki mesajınızı boş giriş alanında önerir. Doldurmak için Tab tuşuna basın. Her öneri az miktarda ek token kullanır.',
     ja: '返信後、現在のモデルが会話の内容から次のメッセージを提案し、空の入力欄に表示します。Tab で入力できます。提案のたびにトークンを少し消費します。',
