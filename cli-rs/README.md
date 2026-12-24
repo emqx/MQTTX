@@ -73,6 +73,26 @@ Common aliases include `-rp` for reconnect period, `-se` for session expiry,
 `-im` for message interval, `-up` and `-Cup` for user properties, `-si` for a
 subscription identifier and `-Wt` and `-Wm` for the will topic and message.
 
+## Read and write payload files
+
+```sh
+mqttx sub -h 127.0.0.1 -t demo -q 1 --file-write received.bin --delimiter ''
+# In another terminal, after the subscription is ready
+mqttx pub -h 127.0.0.1 -t demo -q 1 --file-read payload.bin
+mqttx bench pub -h 127.0.0.1 -t demo -c 2 -L 10 --file-read payload.bin
+```
+
+`--file-read` reads the entire file before connecting, including any trailing
+newlines. It takes precedence over `-m`, stdin and `-S`. The file must be smaller
+than 256 MiB. An empty file sends an empty payload. Use `pub -f` to apply a
+format. All benchmark clients reuse the same bytes for each publish.
+
+`--file-write` opens or creates the file in append mode. By default it writes
+the original bytes followed by a newline for each message. Use `--delimiter`
+with a literal string or `''` for no separator. An explicit format such as
+`-f base64` writes the formatted payload. Terminal output and `--output-mode clean`
+still work independently. File errors exit with status 1.
+
 ## Scripts and failure handling
 
 - A successful one-shot publish exits with status 0. Invalid input, a rejected
@@ -81,7 +101,7 @@ subscription identifier and `-Wt` and `-Wm` for the will topic and message.
   64-bit integer. Quote larger identifiers as strings to preserve every digit.
   Decimal and exponent notation use floating point. JSON output keeps large integers.
 - Recognized unsupported features exit with status 2 and a Node CLI hint. These
-  include WebSocket, MQTT 3.1, SCRAM, Protobuf, Avro, file and batch modes,
+  include WebSocket, MQTT 3.1, SCRAM, Protobuf, Avro, `--split`, `--file-save`, batch mode,
   `simulate`, `init`, `check`, `update` and `ls`.
 - In default mode, wait for `Subscribed to <topic>` before publishing. With
   `sub --output-mode clean`, stdout contains only JSON messages, including

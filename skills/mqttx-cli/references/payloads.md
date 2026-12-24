@@ -88,7 +88,7 @@ In 1.13.0, `--output-mode clean` formats the original payload again instead of t
 The output directory must exist. These options are mutually exclusive:
 
 - `--file-save ./capture.bin` saves each message separately, using `capture.bin`, `capture(1).bin`, and so on as files exist. Use `--format binary` for raw bytes and no schema flags when raw wire payload is intended.
-- `--file-write ./messages.txt` appends processed messages to one file, with `--delimiter` (default newline). Pass an explicit delimiter string; the CLI does not generally decode shell escape sequences. This implementation converts data to text during append, so it is not lossless binary concatenation.
+- `--file-write ./messages.txt` appends each payload to one file with a trailing newline. Pass a literal string to `--delimiter` to change the separator. For byte-for-byte concatenation on current builds, use `--format binary --delimiter ''` without schema flags. Older Node builds can convert binary data to text.
 
 ```sh
 mqttx sub -h 127.0.0.1 -p 1883 -l mqtt -V 5.0 \

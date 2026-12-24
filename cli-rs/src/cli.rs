@@ -1,4 +1,5 @@
 use clap::{ArgAction, Args, Parser, Subcommand};
+use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -237,6 +238,12 @@ pub struct PublishProps {
     #[arg(long = "user-properties", value_name = "USERPROPERTIES", num_args = 1.., action = ArgAction::Append, help = "the user properties of MQTT 5.0 (e.g. -up \"name: mqttx cli\")")]
     pub user_properties: Vec<String>,
     #[arg(
+        long,
+        value_name = "PATH",
+        help = "read the entire message body from a file"
+    )]
+    pub file_read: Option<PathBuf>,
+    #[arg(
         short = 'S',
         long = "payload-size",
         value_name = "SIZE",
@@ -314,6 +321,15 @@ pub struct SubCmd {
     pub topic: Vec<String>,
     #[arg(short = 'f', long, value_name = "TYPE", value_parser = crate::payload::FORMATS, help = "format the message body, support base64, json, hex, binary, cbor and msgpack")]
     pub format: Option<String>,
+    #[arg(long, value_name = "PATH", help = "append received payloads to a file")]
+    pub file_write: Option<PathBuf>,
+    #[arg(
+        long,
+        requires = "file_write",
+        value_name = "TEXT",
+        help = "append this text after each payload (default newline, use '' for none)"
+    )]
+    pub delimiter: Option<String>,
     #[arg(long = "output-mode", value_name = "default/clean", default_value = "default", value_parser = ["default", "clean"], help = "use clean for a JSON message stream")]
     pub output_mode: String,
     #[arg(

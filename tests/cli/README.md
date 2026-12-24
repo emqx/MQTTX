@@ -2,8 +2,9 @@
 
 These TypeScript tests run the Node and Rust executables as child processes.
 They check MQTT packets, exit status, readiness and the JSON fields used by
-scripts. Terminal layout, colors and help wording can evolve independently.
-Each child gets its own temporary home directory.
+scripts. The [file cases](cases/files.ts) compare published and appended bytes
+using temporary files. Terminal layout, colors and help wording can evolve
+independently. Each child gets its own temporary home directory.
 
 ## Run locally
 
