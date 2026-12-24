@@ -29,6 +29,8 @@ Coverage baseline: repository `cli/src/index.ts` and handlers. All registered ex
 | `--protocol` | Network | [Usage](connections.md) |
 | `--path` | Network | [Usage](connections.md) |
 | `--ws-headers` | Network | [Usage](connections.md) |
+| `--proxy` | Network | [Usage](connections.md#proxies) |
+| `--proxy-ca` | Network | [Usage](connections.md#proxies) |
 | `--key` | Network | [Usage](connections.md) |
 | `--cert` | Network | [Usage](connections.md) |
 | `--ca` | Network | [Usage](connections.md) |

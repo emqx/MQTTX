@@ -1,3 +1,5 @@
+import { X509Certificate } from 'crypto'
+import { readFileSync } from 'fs'
 import { isIP } from 'net'
 import { domainToASCII } from 'url'
 
@@ -10,6 +12,13 @@ export interface MqttProxyConfig {
   port: number
   username?: string
   encryptedPassword?: string
+}
+
+export function readProxyCa(path: string): Buffer {
+  const ca = readFileSync(path)
+  if (!ca.includes('-----BEGIN CERTIFICATE-----')) throw new Error('Expected a PEM certificate for the HTTPS proxy CA')
+  new X509Certificate(ca)
+  return ca
 }
 
 export function isValidProxyAddress(host: string, port: number): boolean {

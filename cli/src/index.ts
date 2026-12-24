@@ -111,6 +111,7 @@ export class Commander {
         state.getConfig('protocol'),
       )
       .option('--proxy <URL>', 'proxy URL: socks5://, http:// or https:// with optional username and password')
+      .option('--proxy-ca <PATH>', 'path to the PEM CA file for an HTTPS proxy')
       .option('--path <PATH>', 'the path of websocket', '/mqtt')
       .option(
         '-wh, --ws-headers <WSHEADERS...>',
@@ -236,6 +237,7 @@ export class Commander {
         state.getConfig('protocol'),
       )
       .option('--proxy <URL>', 'proxy URL: socks5://, http:// or https:// with optional username and password')
+      .option('--proxy-ca <PATH>', 'path to the PEM CA file for an HTTPS proxy')
       .option('--path <PATH>', 'the path of websocket', '/mqtt')
       .option(
         '-wh, --ws-headers <WSHEADERS...>',
@@ -394,6 +396,7 @@ export class Commander {
         state.getConfig('protocol'),
       )
       .option('--proxy <URL>', 'proxy URL: socks5://, http:// or https:// with optional username and password')
+      .option('--proxy-ca <PATH>', 'path to the PEM CA file for an HTTPS proxy')
       .option('--path <PATH>', 'the path of websocket', '/mqtt')
       .option(
         '-wh, --ws-headers <WSHEADERS...>',
@@ -522,6 +525,7 @@ export class Commander {
         state.getConfig('protocol'),
       )
       .option('--proxy <URL>', 'proxy URL: socks5://, http:// or https:// with optional username and password')
+      .option('--proxy-ca <PATH>', 'path to the PEM CA file for an HTTPS proxy')
       .option('--path <PATH>', 'the path of websocket', '/mqtt')
       .option(
         '-wh, --ws-headers <WSHEADERS...>',
@@ -653,6 +657,7 @@ export class Commander {
         state.getConfig('protocol'),
       )
       .option('--proxy <URL>', 'proxy URL: socks5://, http:// or https:// with optional username and password')
+      .option('--proxy-ca <PATH>', 'path to the PEM CA file for an HTTPS proxy')
       .option('--path <PATH>', 'the path of websocket', '/mqtt')
       .option(
         '-wh, --ws-headers <WSHEADERS...>',
@@ -777,6 +782,7 @@ export class Commander {
         state.getConfig('protocol'),
       )
       .option('--proxy <URL>', 'proxy URL: socks5://, http:// or https:// with optional username and password')
+      .option('--proxy-ca <PATH>', 'path to the PEM CA file for an HTTPS proxy')
       .option('--path <PATH>', 'the path of websocket', '/mqtt')
       .option(
         '-wh, --ws-headers <WSHEADERS...>',
@@ -911,6 +917,7 @@ export class Commander {
         state.getConfig('protocol'),
       )
       .option('--proxy <URL>', 'proxy URL: socks5://, http:// or https:// with optional username and password')
+      .option('--proxy-ca <PATH>', 'path to the PEM CA file for an HTTPS proxy')
       .option('--path <PATH>', 'the path of websocket', '/mqtt')
       .option(
         '-wh, --ws-headers <WSHEADERS...>',

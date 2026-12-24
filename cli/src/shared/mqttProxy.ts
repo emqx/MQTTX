@@ -90,6 +90,7 @@ function openHttpTunnel(
   password: string,
   authority: string,
   signal: AbortSignal,
+  proxyCa?: Buffer,
 ): Promise<Socket> {
   const request = proxy.type === 'https' ? httpsRequest : httpRequest
   const headers: Record<string, string> = { Host: authority }
@@ -108,6 +109,7 @@ function openHttpTunnel(
       // The Host header names the broker, but TLS must authenticate the proxy.
       servername: isIP(proxy.host) ? '' : proxy.host,
       rejectUnauthorized: true,
+      ca: proxyCa,
     }
     const req = request(options)
     req.once('error', reject)
@@ -137,6 +139,7 @@ export function connectViaProxy(
   options: IClientOptions,
   proxy: MqttProxyConfig,
   password: string,
+  proxyCa?: Buffer,
 ): MqttClient {
   const { username } = proxy
   const invalid = validateProxy(proxy, password)
@@ -157,7 +160,7 @@ export function connectViaProxy(
     proxyTunnelPending = true
     const socket =
       proxy.type === 'http' || proxy.type === 'https'
-        ? await openHttpTunnel(proxy, password, `${target.hostname}:${port}`, signal)
+        ? await openHttpTunnel(proxy, password, `${target.hostname}:${port}`, signal, proxyCa)
         : await openSocksTunnel(proxy, password, { host, port }, options.connectTimeout, signal)
     proxyTunnelPending = false
     try {

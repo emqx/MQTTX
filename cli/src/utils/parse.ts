@@ -1,7 +1,7 @@
 import * as fs from 'fs'
 import { isIP } from 'net'
 import { domainToASCII } from 'url'
-import { validateProxy, type MqttProxyConfig } from '../shared/proxyConfig'
+import { readProxyCa, validateProxy, type MqttProxyConfig } from '../shared/proxyConfig'
 import logWrapper from './logWrapper'
 import { getSpecialTypesOption } from '../utils/generator'
 import { processPath } from '../utils/fileUtils'
@@ -398,7 +398,7 @@ export const parseProxy = (value: string) => {
   return { endpoint, password, safeUrl: url.href }
 }
 
-export type ClientOptions = IClientOptions & { proxy?: ReturnType<typeof parseProxy> }
+export type ClientOptions = IClientOptions & { proxy?: ReturnType<typeof parseProxy> & { ca?: Buffer } }
 
 const parseConnectOptions = (
   options: ConnectOptions | PublishOptions | SubscribeOptions,
@@ -467,6 +467,15 @@ const parseConnectOptions = (
       fail('Invalid broker hostname.')
     }
     connectOptions.proxy = parseProxy(options.proxy)
+  }
+  if (options.proxyCa !== undefined) {
+    if (connectOptions.proxy?.endpoint.type !== 'https') return fail('--proxy-ca requires an HTTPS proxy')
+    if (typeof options.proxyCa !== 'string' || !options.proxyCa.trim()) return fail('Invalid --proxy-ca path')
+    try {
+      connectOptions.proxy.ca = readProxyCa(options.proxyCa)
+    } catch (error) {
+      return fail(`Unable to load --proxy-ca: ${(error as Error).message}`)
+    }
   }
 
   if (key) {
