@@ -46,13 +46,13 @@ export default class AgentWelcome extends Vue {
     },
     {
       key: 'diagnose',
-      prompt: 'Find out why my connection fails to connect',
+      prompt: 'Find out why my connection fails to connect: check its settings and logs, then suggest a fix',
       skill: 'mqttx_diagnostics',
     },
     {
       key: 'clientCode',
       prompt:
-        'Write C client code for my current connection with the Eclipse Paho C library: connect, subscribe, publish and reconnect automatically',
+        'Write complete C client code for my current connection: connect, subscribe, publish and reconnect automatically',
       skill: 'client_code',
     },
   ]
