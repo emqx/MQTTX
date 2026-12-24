@@ -71,15 +71,14 @@ describe('Agent approval card', () => {
     timed.destroy()
   })
 
-  it('should show how many messages a batch publish sends', () => {
-    const input = { connectionId: 'c1', topic: 'a', payload: 'one\ntwo\nthree' }
-    const single = mountCard('publish', input)
-    const batch = mountCard('publish', { ...input, batch: true })
+  it('should show a batch like a publish, with its message count', () => {
+    const input = { connectionId: 'c1', topic: 'a', messages: ['{"seq":1}', '{"seq":2}'], qos: 1, intervalSeconds: 5 }
+    const wrapper = mountCard('publish_batch', input)
 
-    expect(single.find('.approval-meta').text()).not.to.contain('Batch')
-    expect(batch.find('.approval-meta').text()).to.contain('Batch × 3')
-    single.destroy()
-    batch.destroy()
+    expect(wrapper.text()).to.contain('2 messages in one batch')
+    expect(wrapper.find('.approval-meta').text()).to.contain('QoS 1').and.contain('Interval 5s')
+    expect(wrapper.find('pre').text()).to.equal('{"seq":1}\n{"seq":2}')
+    wrapper.destroy()
   })
 
   it('should show the target of a script tool called by id', () => {

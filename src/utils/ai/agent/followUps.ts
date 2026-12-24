@@ -14,7 +14,7 @@ export const suggestFollowUp = (options: {
 
   // An earlier failure that the agent recovered from needs no follow-up
   if (tools[tools.length - 1]?.state === 'error') return 'diagnoseLogs'
-  if (used('subscribe', 'publish')) return 'inspectTopics'
+  if (used('subscribe', 'publish', 'publish_batch')) return 'inspectTopics'
   if (used('create_connection', 'create_zero_emqx_connection', 'connect')) return 'publishTest'
   if (/```(js|javascript|ts|typescript)\b/.test(reply.content) && !used('save_script', 'save_files')) {
     return 'saveScript'

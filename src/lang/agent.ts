@@ -653,6 +653,14 @@ export default {
       hu: 'Az MQTTX Agent közzé akar <b>tenni</b> a(z) {topic} témára a(z) {connection} kapcsolaton',
       ko: 'MQTTX Agent가 {connection}에서 {topic}(으)로 <b>발행</b>하려 합니다',
     },
+    publish_batch: {
+      zh: 'MQTTX Agent 想要在 {connection} 上把 {count} 条消息<b>用一个 Batch 发布</b>到 {topic}',
+      en: 'MQTTX Agent wants to <b>publish</b> {count} messages <b>in one batch</b> to {topic} on {connection}',
+      tr: 'MQTTX Agent {connection} üzerinde {topic} konusuna {count} mesajı <b>tek bir Batch olarak yayınlamak</b> istiyor',
+      ja: 'MQTTX Agent は {connection} で {topic} に {count} 件のメッセージを<b>1 つの Batch で発行</b>しようとしています',
+      hu: 'Az MQTTX Agent {count} üzenetet <b>egyetlen Batch-ben</b> akar közzétenni a(z) {topic} témára a(z) {connection} kapcsolaton',
+      ko: 'MQTTX Agent가 {connection}에서 {topic}(으)로 메시지 {count}개를 <b>하나의 Batch로 발행</b>하려 합니다',
+    },
     stop_timed_publish: {
       zh: 'MQTTX Agent 想要<b>停止</b> {connection} 的定时发布',
       en: 'MQTTX Agent wants to <b>stop</b> the timed publish on {connection}',
@@ -792,6 +800,14 @@ export default {
       ko: '구독 취소',
     },
     publish: { zh: '发布', en: 'publish', tr: 'yayınlama', ja: '発行', hu: 'közzététel', ko: '발행' },
+    publish_batch: {
+      zh: 'Batch 发布',
+      en: 'publish batches',
+      tr: 'Batch yayınlama',
+      ja: 'Batch 発行',
+      hu: 'Batch közzététele',
+      ko: 'Batch 발행',
+    },
     stop_timed_publish: {
       zh: '停止定时发布',
       en: 'stop the timed publish',
@@ -2471,6 +2487,24 @@ export default {
         ja: 'ウィジェットを削除しました',
         hu: 'Widget törölve',
         ko: '위젯 삭제됨',
+      },
+    },
+    publish_batch: {
+      running: {
+        zh: '正在用 Batch 发布到 {topic}',
+        en: 'Publishing a batch to {topic}',
+        tr: '{topic} konusuna Batch yayınlanıyor',
+        ja: '{topic} に Batch を発行中',
+        hu: 'Batch közzététele a(z) {topic} témára',
+        ko: '{topic}(으)로 Batch 발행 중',
+      },
+      done: {
+        zh: '已用 Batch 发布到 {topic}',
+        en: 'Published a batch to {topic}',
+        tr: '{topic} konusuna Batch yayınlandı',
+        ja: '{topic} に Batch を発行しました',
+        hu: 'Batch közzétéve a(z) {topic} témára',
+        ko: '{topic}(으)로 Batch 발행됨',
       },
     },
     stop_timed_publish: {

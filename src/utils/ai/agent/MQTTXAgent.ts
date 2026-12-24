@@ -28,7 +28,7 @@ import {
 import { AgentContextUsage, AgentMessage, AIModel } from '@/types/agent'
 import { ApprovalDecision, ApprovalGate, PermissionMode, WaitingState, withApproval } from '@/utils/ai/agent/approval'
 import { AgentToolDeps } from '@/utils/ai/agent/tools/types'
-import { AGENT_ALWAYS_ASK_TOOLS, AGENT_WRITE_TOOLS, createMQTTTools } from '@/utils/ai/agent/tools'
+import { AGENT_ALWAYS_ASK_TOOLS, AGENT_WRITE_TOOLS, createMQTTTools, visibleTools } from '@/utils/ai/agent/tools'
 import { buildAppContext, renderAppContext } from '@/utils/ai/agent/tools/appContext'
 
 const normalizeHost = (url?: string): string => (url ? url.toLowerCase().replace(/\/+$/, '') : '')
@@ -257,7 +257,11 @@ export class MQTTXAgent {
           typeof inputTokens === 'number' && typeof outputTokens === 'number'
             ? inputTokens + outputTokens
             : estimateTokens(messages)
-        return tokens > window * COMPACT_THRESHOLD ? { messages: trimToolResults(messages) } : undefined
+        return {
+          // Checked before every step, so a setting the reply has just changed already counts
+          activeTools: visibleTools(tools, this.deps.store.getters),
+          ...(tokens > window * COMPACT_THRESHOLD ? { messages: trimToolResults(messages) } : {}),
+        }
       },
       ...reasoningOptions,
       temperature: 0.5,

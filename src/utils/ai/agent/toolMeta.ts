@@ -38,6 +38,7 @@ const CATEGORY_TOOLS: Record<Exclude<AgentToolCategory, 'mcp'>, readonly string[
     'subscribe',
     'unsubscribe',
     'publish',
+    'publish_batch',
     'stop_timed_publish',
     'list_messages',
     'get_messages',

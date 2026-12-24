@@ -89,7 +89,7 @@ const updateSchema = z
     batchPublishEnabled: z
       .boolean()
       .optional()
-      .describe('Batch publishing, off by default. Required by publish with batch: true'),
+      .describe('Batch publishing (experimental), off by default. Turning it on adds the publish_batch tool'),
     batchMaxItems: z
       .number()
       .int()

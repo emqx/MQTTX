@@ -66,8 +66,12 @@ import { escapeHtml } from '@/utils/highlightSearch'
 import { AGENT_ALWAYS_ASK_TOOLS } from '@/utils/ai/agent/tools'
 import { parseMCPToolName } from '@/utils/ai/mcp/MCPUtils'
 import { highlightCode } from '@/utils/ai/agent/markdown'
-import { splitBatchLines } from '@/utils/batchPayload'
 
+/** Tools that publish show their options as a line and what they send as it is, not as JSON */
+const PUBLISHED_CONTENT: Record<string, (input: Record<string, any>) => string | undefined> = {
+  publish: ({ payload }) => payload,
+  publish_batch: ({ messages }) => messages?.join('\n'),
+}
 const HEADLINE_FIELDS = new Set(['connectionId', 'topic', 'name'])
 const SECRET_FIELD = /password|secret|token|apikey|^key$|^cert$|^ca$/i
 const PREVIEW_LIMIT = 600
@@ -118,6 +122,7 @@ export default class AgentApprovalCard extends Vue {
       topic: escapeHtml(this.input.topic ?? ''),
       connection: escapeHtml(this.connectionName),
       name: escapeHtml(this.input.name ?? ''),
+      count: this.input.messages?.length,
       server: escapeHtml(mcpName?.server ?? ''),
       tool: escapeHtml(mcpName?.tool ?? this.part.toolName),
     }
@@ -132,15 +137,12 @@ export default class AgentApprovalCard extends Vue {
   }
 
   get meta(): { label: string; value: string }[] {
-    if (this.part.toolName !== 'publish') return []
+    if (!PUBLISHED_CONTENT[this.part.toolName]) return []
     const items = [
       { label: this.$t('agent.approvalQos') as string, value: String(this.input.qos ?? 0) },
       { label: this.$t('agent.approvalRetain') as string, value: String(this.input.retain ?? false) },
       { label: this.$t('agent.approvalFormat') as string, value: String(this.input.payloadType ?? 'Plaintext') },
     ]
-    if (this.input.batch) {
-      items.push({ label: 'Batch', value: `× ${splitBatchLines(this.input.payload ?? '').length}` })
-    }
     // A publish with an interval repeats until it is stopped, which the user must see before allowing it
     if (this.input.intervalSeconds !== undefined) {
       items.push({ label: this.$t('agent.approvalInterval') as string, value: `${this.input.intervalSeconds}s` })
@@ -150,11 +152,12 @@ export default class AgentApprovalCard extends Vue {
 
   get preview() {
     const { toolName } = this.part
-    const { payload, payloadType, script } = this.input
-    if (toolName === 'publish') {
-      if (typeof payload !== 'string') return null
+    const { payloadType, script } = this.input
+    if (PUBLISHED_CONTENT[toolName]) {
+      const content = PUBLISHED_CONTENT[toolName](this.input)
+      if (typeof content !== 'string') return null
       const isJson = String(payloadType ?? '').toLowerCase() === 'json'
-      return renderPreview(payload.slice(0, 200), isJson ? 'json' : '')
+      return renderPreview(content.slice(0, 200), isJson ? 'json' : '')
     }
     // Inline scripts must be shown in full. A script called by id uses the generic preview below.
     if ((toolName === 'test_script' || toolName === 'save_script') && typeof script === 'string') {

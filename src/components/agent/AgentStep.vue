@@ -226,7 +226,7 @@ export default class AgentStep extends Vue {
     const withTitle = input.title
       ? withName.replace(escapeHtml(input.title), `<strong>${escapeHtml(input.title)}</strong>`)
       : withName
-    const showsConnectionSuffix = ['subscribe', 'unsubscribe', 'publish'].includes(this.part.toolName)
+    const showsConnectionSuffix = ['subscribe', 'unsubscribe', 'publish', 'publish_batch'].includes(this.part.toolName)
     const withConnection =
       showsConnectionSuffix && this.connectionName
         ? `${withTitle} <span class="conn">${escapeHtml(this.connectionName)}</span>`

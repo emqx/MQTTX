@@ -3,6 +3,7 @@ import type { ApprovalContext } from '../approval'
 import { AgentToolDeps } from './types'
 import { createConnectionTools } from './connections'
 import { createMessagingTools } from './messaging'
+import { createBatchTools } from './batch'
 import { createAppContextTools } from './appContext'
 import { createSkillTools } from './skills'
 import { createFileTools } from './files'
@@ -26,6 +27,7 @@ export const AGENT_WRITE_TOOLS = new Set([
   'subscribe',
   'unsubscribe',
   'publish',
+  'publish_batch',
   'stop_timed_publish',
   'save_script',
   'delete_script',
@@ -61,10 +63,20 @@ export const AGENT_ALWAYS_ASK_TOOLS = new Set([
   'clear_topic_tree',
 ])
 
+/** Tools of experimental features and the setting that turns each of them on */
+const EXPERIMENTAL_TOOLS: Record<string, string> = {
+  publish_batch: 'batchPublishEnabled',
+}
+
+/** The tools the model sees: an experimental one only while its setting is on */
+export const visibleTools = (tools: ToolSet, getters: AgentToolDeps['store']['getters']): string[] =>
+  Object.keys(tools).filter((name) => !EXPERIMENTAL_TOOLS[name] || getters[EXPERIMENTAL_TOOLS[name]])
+
 /** Every MQTT tool, used to tell MQTT tools apart from MCP tools */
 export const createMQTTTools = (deps: AgentToolDeps, approval?: ApprovalContext): ToolSet => ({
   ...createConnectionTools(deps, approval),
   ...createMessagingTools(deps),
+  ...createBatchTools(deps),
   ...createAppContextTools(deps),
   ...createSkillTools(),
   ...createFileTools(deps),
