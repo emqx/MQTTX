@@ -449,6 +449,34 @@ describe('Desktop batch message pipeline', () => {
       expect(sent).to.deep.equal([])
     })
 
+    it('sends through the new client when the connection reconnected while the history was saved', async () => {
+      context.insertHistory = async () => void (context.client = client('reconnected'))
+      const pending = view.publish(draft(), 'Plaintext')
+      await settle()
+      expect(sent.map((item) => item.client)).to.deep.equal(['reconnected'])
+      sent[0].done()
+      await pending
+    })
+
+    it('asks the Agent about the connection on which a publish failed', async () => {
+      const asked: any[] = []
+      let notification: any
+      Object.assign(context, {
+        enableAgent: true,
+        notifyMsgWithAgent: methods.notifyMsgWithAgent,
+        askAgent: (_text: string, connection: any) => asked.push(connection.id),
+        $createElement: (_tag: string, options: any) => options,
+        $notify: (options: any) => ((notification = options), { close: () => undefined }),
+      })
+      const pending = outcome(view.publish(draft(), 'Plaintext'))
+      await settle()
+      open('c2')
+      sent[0].done(new Error('Not authorized'))
+      await pending
+      notification.message.on.click()
+      expect(asked).to.deep.equal(['c1'])
+    })
+
     it('stores an acknowledged message with the connection it was sent on', async () => {
       const pending = view.publish(draft(), 'Plaintext')
       await settle()

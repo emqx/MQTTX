@@ -2032,7 +2032,7 @@ export default class ConnectionsDetail extends Vue {
     let props = properties ? setPublishMQTT5Properties(properties) : undefined
 
     // The page can show another connection before this publish is sent or acknowledged
-    const { record, client } = this
+    const { record } = this
     const connectionId = record.id
     const fail = (error: Error) => {
       // An Agent publish waits for its own result, so it leaves a timed publish alone
@@ -2048,6 +2048,8 @@ export default class ConnectionsDetail extends Vue {
     if (this.curConnectionId !== connectionId) {
       return fail(new Error(String(this.$t('connections.publishConnectionChanged'))))
     }
+    // Read only now, because a reconnect while the history was saved replaces the client
+    const { client } = this
 
     let wireTopic = topic
     let convertedPayload = ''
@@ -2155,7 +2157,7 @@ export default class ConnectionsDetail extends Vue {
       this.$message.warning(this.$t('connections.batchTimedStopped') as string)
     }
     const errorMsg = error.toString()
-    this.notifyMsgWithAgent(errorMsg)
+    this.notifyMsgWithAgent(errorMsg, { connection: record })
     if (stopTimer) this.stopTimedSend()
     this.$log.error(
       `Failed to publish message for ${record.name}@${record.host}. Error: ${errorMsg}. Stack trace: ${error.stack}`,
@@ -2459,10 +2461,14 @@ export default class ConnectionsDetail extends Vue {
   /** Use a separate prompt when the local notification contains private diagnostic details. */
   private notifyMsgWithAgent(
     msgTitle: string,
-    options: { prompt?: string; callback?: () => void; type?: 'error' | 'warning' } = {},
+    options: {
+      prompt?: string
+      callback?: () => void
+      type?: 'error' | 'warning'
+      connection?: ConnectionModel
+    } = {},
   ) {
-    const { prompt = msgTitle, callback, type = 'error' } = options
-    const connection = this.record
+    const { prompt = msgTitle, callback, type = 'error', connection = this.record } = options
     const click = () => {
       this.askAgent(`${this.$tc('agent.promptError')}\n\`\`\`${prompt}\`\`\``, connection)
       notify.close()
