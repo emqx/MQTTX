@@ -122,6 +122,23 @@ describe('MCP server list', () => {
     wrapper.destroy()
   })
 
+  it('enables a server on Connect but keeps the switch as it was on Refresh', async () => {
+    const wrapper: any = await mountList()
+    const invoke = ipcRenderer.invoke
+    const enabled: Record<string, boolean> = {}
+    ipcRenderer.invoke = async (channel: string, ...args: any[]) => {
+      if (channel === 'mcp:set-server-enabled') enabled[args[0]] = args[1]
+      return channel === 'mcp:test-connection' ? { success: true, message: 'ok', tools: [] } : invoke(channel, ...args)
+    }
+    for (const name of ['ready', 'paused'] as const) wrapper.vm.runServerAction('refresh', name, servers[name])
+    wrapper.findAll('.server-item').at(3).find('el-button').trigger('click')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const expected = { ready: true, paused: false, untested: true }
+    expect(wrapper.vm.serverEnabledStatus).to.include(expected)
+    expect(enabled).to.deep.equal(expected)
+    wrapper.destroy()
+  })
+
   it('opens the details when a connection fails, so the reason is visible', async () => {
     const wrapper: any = await mountList()
     const invoke = ipcRenderer.invoke
