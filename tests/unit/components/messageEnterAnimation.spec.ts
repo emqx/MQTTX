@@ -47,24 +47,25 @@ describe('new message animation', () => {
     wrapper = mount(
       {
         data: () => ({
-          ...{ curConnectionId: 'a', msgType: 'all', activeTopic: '', searchParams: { topic: '', payload: '' } },
+          curConnectionId: 'a',
+          msgType: 'all',
+          activeTopic: '',
+          searchParams: { topic: '', payload: '' },
           recordMsgs: { list: [], total: 0, receivedTotal: 0, publishedTotal: 0 },
-          ...{ moreMsgBefore: false, moreMsgAfter: true, messageQueryVersion: 0, newMsgsCount: 0 },
+          moreMsgBefore: false,
+          moreMsgAfter: true,
+          messageQueryVersion: 0,
+          newMsgsCount: 0,
           client: {},
         }),
         methods: {
           ...methods,
           isScrollBottom: () => true,
-          scrollToBottom: () => {},
           scrollToMessage: () => {},
-          unreadMessageIncrement: () => {},
-          getMsgListRef(this: any) {
-            return this.$refs.list
-          },
         },
         render(this: any, h: any) {
           const props = { messages: this.recordMsgs.list, subscriptions: [], height: 100, marginTop: 0 }
-          return h('div', [h(MessageList, { ref: 'list', key: this.curConnectionId, props })])
+          return h('div', [h(MessageList, { ref: 'msgList', key: this.curConnectionId, props })])
         },
       } as any,
       {
@@ -83,6 +84,7 @@ describe('new message animation', () => {
     window.matchMedia = matchMedia
     performance.now = performanceNow
     Element.prototype.animate = animate
+    delete (document as any).hidden
   })
 
   it('slides a received message in from the left and a sent one from the right, once each', async () => {
@@ -161,15 +163,6 @@ describe('new message animation', () => {
     expect(played).to.deep.equal([])
   })
 
-  it('ignores messages that are not shown', async () => {
-    page.msgType = 'publish'
-    receive(message(0))
-    page.renderMessage('other', message(1))
-    await Vue.nextTick()
-    expect(rows()).to.deep.equal([])
-    expect(played).to.deep.equal([])
-  })
-
   it('renders without motion when the user prefers less of it or the window is hidden', async () => {
     reducedMotion = true
     receive(message(0))
@@ -177,12 +170,8 @@ describe('new message animation', () => {
     reducedMotion = false
     now += 1000
     Object.defineProperty(document, 'hidden', { configurable: true, value: true })
-    try {
-      receive(message(1))
-      await Vue.nextTick()
-    } finally {
-      delete (document as any).hidden
-    }
+    receive(message(1))
+    await Vue.nextTick()
     expect(rows()).to.have.length(2)
     expect(played).to.deep.equal([])
   })

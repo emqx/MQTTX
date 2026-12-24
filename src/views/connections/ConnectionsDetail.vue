@@ -1817,9 +1817,8 @@ export default class ConnectionsDetail extends Vue {
   private recentMsgTimes?: number[]
 
   /**
-   * Slides a new row in: sent from the right, received from the left. It runs on the rendered row, so it never holds
-   * a message back, and only live messages get here, so loading, paging and filtering never play it.
-   * This is not a CSS class because Vue moves every kept row once the list is full, and a move replays CSS animations.
+   * Slides a live message in: sent from the right, received from the left.
+   * Not a CSS class: Vue moves every kept row once the list is full, and a move replays CSS animations.
    */
   private animateNewMessage({ id, out }: MessageModel) {
     const duration = 180
