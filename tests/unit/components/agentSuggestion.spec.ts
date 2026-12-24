@@ -1,3 +1,4 @@
+import '../mocks/browserStorage'
 import { expect } from 'chai'
 import { createLocalVue, shallowMount } from '@vue/test-utils'
 import Vue from 'vue'
@@ -49,6 +50,39 @@ describe('Agent suggestion in the input', () => {
     wrapper.setProps({ disabled: true })
     await wrapper.vm.$nextTick()
     expect(placeholder()).to.equal('agent.composerPlaceholder')
+    wrapper.destroy()
+  })
+
+  it('is filled in by Tab without being sent, and only while the empty input shows it', async () => {
+    const wrapper = shallowMount(AgentComposer, {
+      localVue: createLocalVue(),
+      sync: false,
+      propsData: { model: 'deepseek-flash' },
+      mocks: { $t: (key: string) => key },
+    })
+    const textarea = wrapper.find('textarea')
+    const input = textarea.element as HTMLTextAreaElement
+    const press = async (options = {}) => {
+      const event = new KeyboardEvent('keydown', { key: 'Tab', cancelable: true, ...options })
+      input.dispatchEvent(event)
+      await wrapper.vm.$nextTick()
+      await wrapper.vm.$nextTick()
+      return event.defaultPrevented
+    }
+    expect(await press()).to.equal(false)
+
+    wrapper.setProps({ suggestion: 'inspectTopics' })
+    await wrapper.vm.$nextTick()
+    expect(await press({ shiftKey: true })).to.equal(false)
+    expect(input.value).to.equal('')
+    expect(await press()).to.equal(true)
+    expect(input.value).to.equal('agent.followUps.inspectTopics')
+    expect(wrapper.emitted().input.map(([value]) => value)).to.deep.equal(['agent.followUps.inspectTopics'])
+    expect(wrapper.emitted().send).to.equal(undefined)
+
+    textarea.setValue('My own question')
+    expect(await press()).to.equal(false)
+    expect(input.value).to.equal('My own question')
     wrapper.destroy()
   })
 

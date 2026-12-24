@@ -455,9 +455,15 @@ export default class AgentComposer extends Vue {
     )
   }
 
+  /** The suggestion the empty input shows and Tab fills in */
+  get suggestionText(): string {
+    return this.suggestion && !this.disabled ? (this.$t(`agent.followUps.${this.suggestion}`) as string) : ''
+  }
+
   get placeholder(): string {
-    if (!this.suggestion || this.disabled) return this.$t('agent.composerPlaceholder') as string
-    return this.$t('agent.composerSuggestion', { suggestion: this.$t(`agent.followUps.${this.suggestion}`) }) as string
+    return this.suggestionText
+      ? (this.$t('agent.composerSuggestion', { suggestion: this.suggestionText }) as string)
+      : (this.$t('agent.composerPlaceholder') as string)
   }
 
   get reasoningEfforts() {
@@ -711,6 +717,13 @@ export default class AgentComposer extends Vue {
         }
         return
       }
+    }
+    // Shift+Tab, and Tab without a visible suggestion, keep moving the focus
+    if (event.key === 'Tab' && !event.shiftKey && this.suggestionText && !this.message) {
+      event.preventDefault()
+      this.message = this.suggestionText
+      this.$nextTick(this.onInput)
+      return
     }
     if (event.key === 'Enter') this.handleEnterKey(event)
   }
