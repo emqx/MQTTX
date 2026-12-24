@@ -39,15 +39,20 @@ echo synced >> "$FIXTURES/calls"
 cat "$FIXTURES/response"
 MOCK
 chmod +x bin/aws bin/curl
+files=(mqttx-cli-rs-{linux,macos}-{x64,arm64} mqttx-cli-rs-win-{x64,arm64}.exe)
 (
   cd dist
-  files=(mqttx-cli-rs-{linux,macos}-{x64,arm64} mqttx-cli-rs-win-{x64,arm64}.exe)
   for name in "${files[@]}"; do echo "$name" > "$name"; done
   sha256sum "${files[@]}" > SHA256SUMS
+)
+
+release_event() (
+  cd dist
   sha256sum "${files[@]}" SHA256SUMS | jq -Rn '
     {release:{tag_name:"cli-rs-v0.1.0-preview-rs.1",prerelease:true,draft:false,
-    assets:[inputs | split("  ") | {digest:("sha256:" + .[0]),name:.[1]}]}}' > "$GITHUB_EVENT_PATH"
+    assets:[inputs | split("  ") | {digest:("sha256:" + .[0]),name:.[1]}]}}'
 )
+release_event > "$GITHUB_EVENT_PATH"
 
 reject() {
   if bash "$script" > log 2>&1; then
@@ -59,9 +64,11 @@ reject() {
 asset=mqttx-cli-rs-macos-arm64
 echo '{"code":200,"success":true,"data":true}' > response
 echo corrupt >> "dist/$asset"
-reject "corrupt asset"
+# All seven digests match the event, but the published manifest is stale.
+release_event > mismatch.json
+GITHUB_EVENT_PATH="$PWD/mismatch.json" reject "manifest disagrees with a published binary"
 cp dist/SHA256SUMS manifest
-(cd dist && sha256sum mqttx-cli-rs-{linux,macos}-{x64,arm64} mqttx-cli-rs-win-{x64,arm64}.exe > SHA256SUMS)
+(cd dist && sha256sum "${files[@]}" > SHA256SUMS)
 reject "binaries and manifest replaced after publication"
 mv manifest dist/SHA256SUMS
 echo "$asset" > "dist/$asset"
