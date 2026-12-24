@@ -648,8 +648,7 @@ export default class About extends Vue {
   cursor: pointer;
   transition: all 0.25s ease;
 
-  .iconfont,
-  .el-icon-reading {
+  i {
     font-size: 18px;
     color: var(--color-text-card_icon);
   }
