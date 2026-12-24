@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import type { Socket } from 'node:net'
 import test from 'node:test'
 import { broker, run, target } from './harness'
 import './behavior.test'
@@ -24,8 +26,12 @@ test('the staged executable reports the expected version and exposes all six com
 
 for (const qos of [0, 1, 2]) {
   test('packaged bench pub sends exactly the global limit at QoS ' + qos, async (t) => {
+    const peers = new Set<Socket>()
     const { args, packets } = await broker(t, 5, (p, peer) => {
-      if (p.cmd === 'connect') peer.accept()
+      if (p.cmd === 'connect') {
+        peers.add(peer.socket)
+        peer.accept()
+      }
       if (p.cmd === 'publish' && p.qos > 0) {
         peer.send({ cmd: p.qos === 1 ? 'puback' : 'pubrec', messageId: p.messageId })
       }
@@ -51,6 +57,11 @@ for (const qos of [0, 1, 2]) {
       String(limit),
     ])
     assert.equal((await pub.exit()).code, 0, pub.output())
+    // The child can exit before the peer reads the last QoS 0 packets.
+    // Drain every stream so an extra PUBLISH also fails the count below.
+    assert.equal(peers.size, 4)
+    const signal = AbortSignal.timeout(3000)
+    await Promise.all([...peers].filter((s) => !s.readableEnded).map((s) => once(s, 'end', { signal })))
     assert.equal(packets.filter((p) => p.cmd === 'connect').length, 4)
     const sent = packets.filter((p) => p.cmd === 'publish')
     assert.equal(sent.length, limit)
