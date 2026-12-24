@@ -278,14 +278,13 @@ describe('message batches and pagination', () => {
     it('keeps a late publish outside a reloaded page until history reaches it', async () => {
       const context = await openConnection()
       context.onMessageArrived(client, 'a')
-      context.record = { id: 'a' }
       context.updateMeta = () => {}
       context.logSuccessfulPublish = () => {}
       const sent = { ...incoming[0], out: true }
       stored.push(...incoming.slice(1, 27))
       await context.getMessages()
       const page = stored.slice(-20)
-      const published = context.handleSuccessfulPublish(sent, sent.payload)
+      const published = context.handleSuccessfulPublish(sent, sent.payload, { id: 'a' }, client)
       expect(context.recordMsgs.list).to.deep.equal(page)
       expect(context.recordMsgs.total).to.equal(27)
       expect(context.recordMsgs.publishedTotal).to.equal(1)

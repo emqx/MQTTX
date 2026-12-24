@@ -34,6 +34,11 @@ describe('agent followUps', () => {
     )
   })
 
+  it('reads stored messages, which have null instead of missing parts', () => {
+    const stored = { id: 'u1', role: 'user', content: 'Hello', reasoning: null, parts: null }
+    expect(followUpTranscript([stored as unknown as AgentMessage])).to.equal('[User]\nHello')
+  })
+
   it('leaves out old turns, compaction markers and the start of long messages', () => {
     const older = Array.from({ length: 6 }, (_, index) => ({ id: `${index}`, role: 'user', content: `Old ${index}` }))
     const marker = { id: 'm1', role: 'system', content: 'Compacted' }

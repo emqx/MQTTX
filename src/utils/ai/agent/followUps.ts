@@ -11,8 +11,9 @@ export const followUpTranscript = (messages: AgentMessage[]): string =>
   messages
     .filter(({ role }) => role === 'user' || role === 'assistant')
     .slice(-RECENT_MESSAGES)
-    .map(({ role, content, parts = [] }) => {
-      const tools = parts.flatMap((part) => (part.type === 'tool' ? [`${part.toolName} (${part.state})`] : []))
+    .map(({ role, content, parts }) => {
+      // Null, not missing, in messages read from the database
+      const tools = (parts ?? []).flatMap((part) => (part.type === 'tool' ? [`${part.toolName} (${part.state})`] : []))
       return [
         role === 'user' ? '[User]' : '[Agent]',
         ...(tools.length ? [`Tools used: ${tools.join(', ')}`] : []),

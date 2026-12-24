@@ -58,9 +58,6 @@ export const publishMessage = async (
     return result
   }
   await view.startTimedPublish(message, payloadType, intervalSeconds)
-  if (!view.isTimedPublishing()) {
-    throw new Error('The message was rejected, so timed publishing did not start. Publish it once to see why.')
-  }
   return {
     ...result,
     timedPublishing: true,

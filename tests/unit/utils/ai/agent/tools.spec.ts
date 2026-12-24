@@ -489,11 +489,11 @@ describe('MQTT tools', () => {
       expect(publishCalls).to.deep.equal([])
     })
 
-    it('reports a rejected message instead of a running timed publish', async () => {
-      expect(await errorOf({ intervalSeconds: 5 })).to.contain('did not start')
-
-      view.isTimedPublishing = () => true
+    it('reports why the first message of a timed publish was rejected', async () => {
       expect(await publish({ intervalSeconds: 5 })).to.include({ timedPublishing: true, count: 2 })
+
+      view.startTimedPublish = () => Promise.reject(new Error('Not authorized'))
+      expect(await errorOf({ intervalSeconds: 5 })).to.equal('Not authorized')
     })
 
     it('marks stored batches with their message count', async () => {
@@ -507,6 +507,18 @@ describe('MQTT tools', () => {
       )
 
       expect(result.messages[0].batch).to.deep.equal({ logicalTopic: 'a/b', count: 2 })
+    })
+
+    it('keeps the MQTT version of the connection it waits on when another one is opened', async () => {
+      const current = { ...view, record: { ...connection, mqttVersion: '5.0' } }
+      deps.bridge.current = () => current as ConnectionView
+      const pending = createMessagingTools(deps).wait_for_messages.execute!({ connectionId: 'c1' } as any, {} as any)
+      current.record = { ...connection, id: 'c2', mqttVersion: '3.1.1' }
+      client.emit('message', 'a/b', encodeBatchPayload(messages.map((message) => Buffer.from(message))), {
+        qos: 1,
+        properties: { userProperties: { 'batch-format': 'v1', 'batch-size': '2' } },
+      })
+      expect(((await pending) as any).messages[0].batch).to.deep.equal({ count: 2, logicalTopic: 'a/b' })
     })
 
     it('decodes waited batches on MQTT 5.0 and 3.1.1', async () => {

@@ -160,7 +160,9 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
       if (!view || view.connectionId !== input.connectionId) {
         throw new Error(`Connection ${input.connectionId} is not open in MQTTX. Call connect or open_connection first.`)
       }
+      // The view shows another connection as soon as the user opens one, while this keeps waiting
       const client = view.getClient()
+      const { mqttVersion } = view.record
       if (!client.connected || !client.on || !client.removeListener) {
         throw new Error(`Connection "${view.record.name}" is not connected. Call connect first.`)
       }
@@ -178,7 +180,7 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
         }
         const handler = (topic: string, payload: Buffer, packet?: Partial<IPublishPacket>) => {
           if (input.topic && !matchTopicMethod(input.topic, topic)) return
-          const decoded = receivedBatch(deps, view.record.mqttVersion, topic, payload, packet) ?? decodePayload(payload)
+          const decoded = receivedBatch(deps, mqttVersion, topic, payload, packet) ?? decodePayload(payload)
           messages.push({
             topic,
             ...decoded,
