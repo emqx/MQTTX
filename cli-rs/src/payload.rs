@@ -5,8 +5,29 @@ use base64::{
 };
 use serde::{Serialize, Serializer};
 use serde_json::Value;
+use std::fs::File;
+use std::io::Read;
+use std::path::Path;
 
 pub const FORMATS: [&str; 6] = ["base64", "json", "hex", "binary", "cbor", "msgpack"];
+
+/// Reject large files before allocating, and bound reads from growing files and pipes too.
+pub fn read_file(path: &Path) -> Result<Vec<u8>, String> {
+    const LIMIT: u64 = 256 << 20;
+    let failed = |e| format!("Cannot read {}: {e}", path.display());
+    let file = File::open(path).map_err(failed)?;
+    let size = file.metadata().map_err(failed)?.len();
+    let too_large = || format!("File must be smaller than 256 MiB: {}", path.display());
+    if size >= LIMIT {
+        return Err(too_large());
+    }
+    let mut data = Vec::with_capacity(size as usize);
+    file.take(LIMIT).read_to_end(&mut data).map_err(failed)?;
+    if data.len() as u64 >= LIMIT {
+        return Err(too_large());
+    }
+    Ok(data)
+}
 
 fn json(bytes: &[u8]) -> Result<Value, String> {
     let input = String::from_utf8_lossy(bytes);

@@ -9,7 +9,8 @@ use flowsdk::{
     mqtt_serde::mqttv5::{subscribe::TopicSubscription, Property},
 };
 use std::collections::HashMap;
-use std::io::{self, IsTerminal};
+use std::fs::OpenOptions;
+use std::io::{self, IsTerminal, Write};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt};
 
@@ -203,6 +204,19 @@ pub async fn conn(mut c: ConnCmd) -> i32 {
     }
 }
 
+/// Resolve one payload before connecting, even for a multi-client benchmark.
+pub fn publish_body(props: &PublishProps, message: &str) -> Result<Vec<u8>, String> {
+    if let Some(path) = &props.file_read {
+        return payload::read_file(path);
+    }
+    match &props.payload_size {
+        Some(size) if !size.is_empty() && message == "Hello From MQTTX CLI" => {
+            payload::generate(size)
+        }
+        _ => Ok(message.as_bytes().to_vec()),
+    }
+}
+
 /// Validate one-shot payloads before opening a connection with a potential Will.
 async fn bodies(c: &PubCmd) -> Result<Vec<Vec<u8>>, String> {
     let body = if c.stdin {
@@ -221,19 +235,12 @@ async fn bodies(c: &PubCmd) -> Result<Vec<Vec<u8>>, String> {
                 .collect());
         }
         buf
-    } else if let Some(size) = c
-        .props
-        .payload_size
-        .as_ref()
-        .filter(|s| !s.is_empty() && c.message == "Hello From MQTTX CLI")
-    {
-        payload::generate(size)?
     } else {
-        c.message.as_bytes().to_vec()
+        publish_body(&c.props, &c.message)?
     };
     match c.format.as_deref() {
+        None | Some("binary") => Ok(vec![body]),
         Some(format) => Ok(vec![payload::encode(&body, Some(format))?]),
-        None => Ok(vec![body]),
     }
 }
 
@@ -282,6 +289,10 @@ pub async fn publish(mut c: PubCmd) -> i32 {
         Ok(v) => v,
         Err(e) => return exit_err(&e),
     };
+    // File input takes precedence even on an interactive terminal with -s -M.
+    if c.props.file_read.is_some() {
+        c.stdin = false;
+    }
     let multiline = c.stdin && c.multiline;
     let interactive = multiline && std::io::stdin().is_terminal();
     let messages = if interactive {
@@ -388,15 +399,8 @@ pub async fn publish(mut c: PubCmd) -> i32 {
     0
 }
 
-fn print_message(
-    m: &MqttMessage,
-    format: Option<&str>,
-    clean: bool,
-    verbose: bool,
-    v5: bool,
-) -> io::Result<()> {
-    let topic = &m.topic_name;
-    let decoded = match payload::decode(&m.payload, format) {
+fn decode_message(m: &MqttMessage, format: Option<&str>) -> Option<String> {
+    match payload::decode(&m.payload, format) {
         Ok(v) => v,
         Err(e) => {
             if e.starts_with("SyntaxError:") {
@@ -406,9 +410,19 @@ fn print_message(
             }
             Some(String::from_utf8_lossy(&m.payload).into_owned())
         }
-    };
+    }
+}
+
+fn print_message(
+    m: &MqttMessage,
+    decoded: Option<&str>,
+    clean: bool,
+    verbose: bool,
+    v5: bool,
+) -> io::Result<()> {
+    let topic = &m.topic_name;
     if clean {
-        return log::line(packet::clean(m, v5, decoded.as_deref()));
+        return log::line(packet::clean(m, v5, decoded));
     }
     let label = |l: &str| {
         if log::tty() {
@@ -483,6 +497,15 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
         Ok(users) => users,
         Err(e) => return exit_err(&e),
     };
+    let mut output = if let Some(path) = &c.file_write {
+        match OpenOptions::new().create(true).append(true).open(path) {
+            Ok(file) => Some((path, file)),
+            Err(e) => return exit_err(&format!("Cannot open {}: {e}", path.display())),
+        }
+    } else {
+        None
+    };
+    let delimiter = c.delimiter.as_deref().unwrap_or("\n").as_bytes();
     let session = Session {
         keepalive: 30,
         connect_user_properties: c.conn_user_properties.clone(),
@@ -590,7 +613,23 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
                 continue;
             }
         };
-        if let Err(e) = print_message(&message, c.format.as_deref(), clean, c.verbose, conn.v5) {
+        let decoded = decode_message(&message, c.format.as_deref());
+        if let Some((path, file)) = &mut output {
+            // The default display is lossy UTF-8. Keep the original bytes in the file.
+            let bytes = match (&c.format, &decoded) {
+                (Some(_), Some(text)) => text.as_bytes(),
+                _ => &message.payload[..],
+            };
+            if let Err(e) = file
+                .write_all(bytes)
+                .and_then(|_| file.write_all(delimiter))
+            {
+                drop(el);
+                client.disconnect().await;
+                return exit_err(&format!("Cannot append to {}: {e}", path.display()));
+            }
+        }
+        if let Err(e) = print_message(&message, decoded.as_deref(), clean, c.verbose, conn.v5) {
             // Release the SDK event handler if it is waiting on a full queue.
             drop(el);
             client.disconnect().await;

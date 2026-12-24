@@ -1,7 +1,9 @@
 // bench conn / pub / sub. Each connection is one tokio task (no thread per connection).
 use crate::cli::{BenchCmd, BenchConnCmd, BenchOpts, BenchPubCmd, BenchSubCmd, Common, Session};
 use crate::client::{self, Event, PublishFailure};
-use crate::commands::{exit_err, publish_options, resolve, subscribe_properties, subscriptions};
+use crate::commands::{
+    exit_err, publish_body, publish_options, resolve, subscribe_properties, subscriptions,
+};
 use crate::connection_error::PollError;
 use crate::{log, payload};
 use bytes::Bytes;
@@ -529,7 +531,6 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
         Ok(period) => period,
         Err(e) => return exit_err(&e),
     };
-    let size = generated_size(&c).map(str::to_owned);
     let session = Session {
         keepalive: c.keepalive,
         connect_user_properties: c.conn_user_properties.clone(),
@@ -545,14 +546,10 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
         Ok(o) => Arc::new(o),
         Err(e) => return exit_err(&e),
     };
-    let body = match size {
-        Some(s) => match payload::generate(&s) {
-            Ok(bytes) => bytes,
-            Err(e) => return exit_err(&e),
-        },
-        None => c.message.into_bytes(),
+    let body = match publish_body(&c.props, &c.message) {
+        Ok(bytes) => Bytes::from(bytes),
+        Err(e) => return exit_err(&e),
     };
-    let body = Bytes::from(body);
     let (count, limit, max_inflight) = (p.opts.count, c.limit, c.max_inflight as usize);
     stats.line(format_args!(
         "❯  Starting publish benchmark, connections: {count}, req interval: {}ms, message interval: {}ms",
