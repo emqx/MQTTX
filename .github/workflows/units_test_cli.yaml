@@ -10,6 +10,7 @@ on:
 
 jobs:
   cli_test:
+    if: github.event_name != 'release' || !startsWith(github.event.release.tag_name, 'cli-rs-v')
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
