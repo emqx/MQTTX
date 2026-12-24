@@ -71,18 +71,8 @@ jobs:
           MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
           MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
         run: scripts/macos/setup-keychain.sh
-      - name: Sign
-        run: |
-          for arch in arm64 x64; do
-            binary=release/mqttx-cli-macos-$arch
-            chmod 755 "$binary"
-            codesign --force --sign "$SIGN_IDENTITY" --timestamp --options runtime \
-              --identifier com.electron.mqttx.cli --entitlements "scripts/macos/cli-$arch.plist" "$binary"
-            codesign --verify --strict "$binary"
-          done
-      - name: Notarize
-        if: env.SIGN_IDENTITY != '-'
-        run: node scripts/macos/notarize.js release/mqttx-cli-macos-arm64 release/mqttx-cli-macos-x64
+      - name: Sign and notarize Node CLI
+        run: bash scripts/macos/sign-cli.sh node
       - name: Create Homebrew archives
         run: |
           for arch in arm64 x64; do
@@ -178,13 +168,7 @@ jobs:
       - name: Check the signature
         env:
           ARCH: ${{ matrix.arch }}
-        run: |
-          test "$(lipo -archs "$BINARY")" = "${ARCH/x64/x86_64}"
-          codesign --verify --strict "$BINARY"
-          if [[ $SIGN_IDENTITY != - ]]; then
-            codesign --verify --strict --check-notarization \
-              -R="notarized and anchor apple generic and certificate leaf[subject.CN] = \"$SIGN_IDENTITY\"" "$BINARY"
-          fi
+        run: bash ../scripts/macos/verify-cli.sh "$BINARY" "$ARCH"
       - name: Install and smoke-test the binary
         run: |
           sudo install "$BINARY" /usr/local/bin/mqttx

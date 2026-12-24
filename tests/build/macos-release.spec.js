@@ -54,6 +54,56 @@ describe('macOS release scripts', function () {
   }
 
   if (process.platform !== 'win32') {
+    for (const edition of ['node', 'rust']) {
+      it('signs and verifies both ' + edition + ' CLI binaries with the expected entitlements', () => {
+        const prefix = edition === 'rust' ? 'mqttx-cli-rs' : 'mqttx-cli'
+        const env = {
+          PATH: directory + ':' + process.env.PATH,
+          SIGN_IDENTITY: 'Developer ID Application: Test',
+          MACOS_KEYCHAIN: 'fixture',
+          GITHUB_EVENT_NAME: 'push',
+        }
+        const run = (script, args, overrides = {}) =>
+          spawnSync('bash', [path.join(scripts, script), ...args], {
+            cwd: directory,
+            env: { ...env, ...overrides },
+            encoding: 'utf8',
+          })
+        fs.mkdirSync(path.join(directory, 'release'))
+        for (const arch of ['arm64', 'x64'])
+          fs.writeFileSync(path.join(directory, 'release', prefix + '-macos-' + arch), '')
+        for (const [name, stub] of Object.entries({
+          codesign: 'echo "$*" >> calls',
+          lipo: 'case "$2" in *arm64) echo arm64;; *x64) echo x86_64;; esac',
+          node: 'echo "$*" >> calls',
+        }))
+          fs.writeFileSync(path.join(directory, name), '#!/bin/sh\n' + stub + '\n', { mode: 0o755 })
+        assert.notStrictEqual(run('sign-cli.sh', [edition], { SIGN_IDENTITY: '-' }).status, 0)
+        assert.notStrictEqual(run('sign-cli.sh', [edition], { MACOS_KEYCHAIN: '' }).status, 0)
+        const result = run('sign-cli.sh', [edition])
+        assert.strictEqual(result.status, 0, result.stderr)
+        for (const arch of ['arm64', 'x64']) {
+          const file = 'release/' + prefix + '-macos-' + arch
+          assert.strictEqual(run('verify-cli.sh', [file, arch]).status, 0)
+          assert.notStrictEqual(run('verify-cli.sh', [file, 'wrong']).status, 0)
+        }
+        const calls = fs.readFileSync(path.join(directory, 'calls'), 'utf8').trim().split('\n')
+        assert.strictEqual(calls.filter((c) => c.includes('--timestamp --options runtime')).length, 2)
+        assert.strictEqual(
+          calls.filter((c) => c.includes('--check-notarization') && c.includes(env.SIGN_IDENTITY)).length,
+          2,
+        )
+        assert.strictEqual(
+          calls[4],
+          'scripts/macos/notarize.js release/' + prefix + '-macos-arm64 release/' + prefix + '-macos-x64',
+        )
+        if (edition === 'rust') assert(!calls.some((c) => c.includes('--entitlements')))
+        else
+          for (const arch of ['arm64', 'x64'])
+            assert(calls.some((c) => c.includes('--entitlements scripts/macos/cli-' + arch + '.plist')))
+      })
+    }
+
     it('staples accepted disk images but not executables', () => {
       assert.deepStrictEqual(notarize('MQTTX.dmg', 'Accepted'), {
         status: 0,
