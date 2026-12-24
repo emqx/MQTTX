@@ -133,7 +133,8 @@ against the same broker scenarios. The following points are useful for SDK revie
 | --- | --- |
 | Existing broker session without local state | Use the SDK protocol error. A specific error type would allow a more actionable CLI diagnostic. |
 | TCP and TLS failures | FlowSDK may report both as connection loss. Preserve the reported cause. Distinct error categories would let the CLI stop on permanent TLS errors without parsing text. |
-| QoS 0 throughput | Use tracked writes and wait for the drain receipt. Measure throughput and verify counts with the same workload before considering a batched SDK path. |
+| Benchmark memory | `bench conn` and `bench pub` start with a 1,500-byte receive buffer per connection. It grows on demand. MQTT packet limits are unchanged. |
+| QoS 0 throughput | `bench pub` shares payload bytes and reuses one SDK publisher per client. Each publish still waits for its own local write before counting success. |
 | WebSocket | Follow [FlowSDK transport support](https://github.com/emqx/flowsdk/issues/63). Keep the Node hint until both transport and CLI tests pass. |
 
 The optional macOS script `scripts/bench-pub-compare.sh` requires the Node CLI

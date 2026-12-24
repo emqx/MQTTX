@@ -2,6 +2,53 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { broker, knownNode, run } from '../harness'
 
+test('bench pub preserves every QoS 0 payload after a large CONNACK', async (t) => {
+  const { args, packets, waitForDisconnects } = await broker(t, 5, (p, peer) => {
+    if (p.cmd === 'connect') {
+      // Larger than the initial receive buffer of a benchmark publisher.
+      peer.send({
+        cmd: 'connack',
+        sessionPresent: false,
+        reasonCode: 0,
+        properties: { userProperties: { info: 'a'.repeat(8192) } },
+      })
+    }
+  })
+  const body = 'mqttx'.repeat(512)
+  const cli = run(t, [
+    'bench',
+    'pub',
+    ...args,
+    '-c',
+    '2',
+    '-i',
+    '0',
+    '-q',
+    '0',
+    '-t',
+    'shared/%i',
+    '-m',
+    body,
+    '-up',
+    'source: bench',
+    '-im',
+    '1',
+    '-L',
+    '37',
+    '--max-inflight',
+    '16',
+  ])
+  assert.equal((await cli.exit()).code, 0, cli.output())
+  assert.equal(await waitForDisconnects(), 2)
+  const sent = packets.filter((p) => p.cmd === 'publish')
+  assert.equal(sent.length, 37)
+  for (const packet of sent) {
+    assert.equal(packet.qos, 0)
+    assert.equal(packet.payload.toString(), body)
+    assert.equal(packet.properties?.userProperties?.source, 'bench')
+  }
+})
+
 test('bench pub enforces a global -L and per-connection inflight limit', async (t) => {
   const counts = new Map<number, number>()
   let peak = 0
