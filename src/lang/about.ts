@@ -144,7 +144,7 @@ export default {
     ko: 'AI 에이전트가 내 디바이스에서 일하게 하려면?',
   },
   deviceAgentReply: {
-    zh: '面向物理 AI 的运行框架，让智能体执行任务。',
+    zh: '面向物理 AI 的运行框架，让智能体驱动物理世界',
     en: 'The physical AI harness for your devices.',
     tr: 'Cihazlarınız için fiziksel AI çerçevesi.',
     ja: 'フィジカル AI のための実行基盤。',
