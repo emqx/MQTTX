@@ -16,6 +16,10 @@ use std::time::{Duration, Instant};
 use tokio::sync::{watch, Notify};
 use tokio::time::{interval, sleep, Interval, MissedTickBehavior};
 
+// Connection and publish benchmarks mostly receive small control packets.
+// FlowSDK grows the buffer on demand, independently of the MQTT packet limit.
+const CONTROL_BUFFER_SIZE: usize = 1500;
+
 #[derive(Default)]
 struct Stats {
     connected: AtomicU64,
@@ -435,6 +439,7 @@ async fn conn(c: BenchConnCmd, stats: &Arc<Stats>) -> i32 {
         connect_user_properties: c.user_properties.clone(),
         req_response_info: c.bench.req_response_info,
         inflight: 1,
+        parser_buffer_size: Some(CONTROL_BUFFER_SIZE),
     };
     let p = match plan(c.common, c.bench, session) {
         Ok(p) => p,
@@ -490,6 +495,7 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
         connect_user_properties: c.conn_user_properties.clone(),
         req_response_info: c.bench.req_response_info,
         inflight: c.max_inflight.min(u16::MAX as u32) as u16,
+        parser_buffer_size: Some(CONTROL_BUFFER_SIZE),
     };
     let p = match plan(c.common, c.bench, session) {
         Ok(p) => p,
@@ -611,6 +617,7 @@ async fn subscribe(c: BenchSubCmd, stats: &Arc<Stats>) -> i32 {
         connect_user_properties: c.conn_user_properties.clone(),
         req_response_info: c.bench.req_response_info,
         inflight: 1,
+        parser_buffer_size: None,
     };
     let p = match plan(c.common, c.bench, session) {
         Ok(p) => p,
