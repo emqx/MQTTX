@@ -209,5 +209,8 @@ jobs:
         with:
           name: macos-desktop
           path: dist_electron
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
       - run: node scripts/release-version.js
       - run: PATH="$PWD/scripts/macos/bin:$PATH" scripts/macos/verify-desktop.sh dist_electron ${{ matrix.arch }}

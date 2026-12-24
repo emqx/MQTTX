@@ -239,6 +239,9 @@ jobs:
         with:
           name: rust-preview-${{ needs.version.outputs.version }}
           path: dist
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
       - name: Prepare a draft for manual review
         env:
           GH_TOKEN: ${{ github.token }}
