@@ -7,9 +7,7 @@ import { initializeCloud } from '../../../src/main/cloud'
 import { CloudAuth } from '../../../src/main/cloud/auth'
 import type { CloudSession } from '../../../src/types/cloud'
 
-describe('Cloud initialization isolation', function () {
-  // Expected failures format stack traces against the full webpack bundle's source map.
-  this.timeout(10000)
+describe('Cloud initialization isolation', () => {
   it('accepts the development main frame while rejecting other origins, subframes and packaged HTTP pages', async () => {
     const originalHandle = ipcMain.handle
     const originalLog = console.error
