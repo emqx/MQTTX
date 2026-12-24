@@ -299,7 +299,8 @@ export default class About extends Vue {
 .about-view {
   position: relative;
   padding: 0 16px;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .about-topbar {
@@ -342,11 +343,11 @@ export default class About extends Vue {
 
 .about-container {
   position: relative;
-  height: calc(100% - 60px);
+  min-height: calc(100% - 60px);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: 0 24px;
 }
 
 /* Background Effects */
@@ -528,7 +529,7 @@ export default class About extends Vue {
 .about-right {
   flex: 1;
   min-width: 0;
-  padding: 20px 0;
+  padding: 12px 0;
 }
 
 /* Header */
@@ -643,6 +644,7 @@ export default class About extends Vue {
   color: var(--color-text-default);
   font-size: 14px;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition: all 0.25s ease;
 
