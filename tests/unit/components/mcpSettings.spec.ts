@@ -47,19 +47,38 @@ describe('MCP server list', () => {
     return wrapper
   }
 
-  it('shows one row per server with its state and either the switch or Connect', async () => {
+  it('shows one row per server with its state, the switch or Connect, and its actions', async () => {
     const wrapper = await mountList()
     const rows = wrapper.findAll('.server-item').wrappers.map((item) => ({
       name: item.find('.server-name').text(),
       state: item.find('.server-state').text(),
       hasSwitch: item.find('el-switch').exists(),
-      hasConnect: item.find('el-button').exists(),
+      hasConnect: item.find('el-button[type="primary"]').exists(),
+      actions: item.findAll('el-dropdown-item').wrappers.map((action) => action.attributes('command')),
     }))
     expect(rows).to.deep.equal([
-      { name: 'ready', state: '1 agent.mcpToolCount', hasSwitch: true, hasConnect: false },
-      { name: 'paused', state: 'connections.connected', hasSwitch: true, hasConnect: false },
-      { name: 'broken', state: 'connections.connectFailed', hasSwitch: false, hasConnect: true },
-      { name: 'untested', state: '', hasSwitch: false, hasConnect: true },
+      {
+        name: 'ready',
+        state: '1 agent.mcpToolCount',
+        hasSwitch: true,
+        hasConnect: false,
+        actions: ['copy', 'refresh', 'delete'],
+      },
+      {
+        name: 'paused',
+        state: 'connections.connected',
+        hasSwitch: true,
+        hasConnect: false,
+        actions: ['copy', 'refresh', 'delete'],
+      },
+      {
+        name: 'broken',
+        state: 'connections.connectFailed',
+        hasSwitch: false,
+        hasConnect: true,
+        actions: ['copy', 'delete'],
+      },
+      { name: 'untested', state: '', hasSwitch: false, hasConnect: true, actions: ['copy', 'delete'] },
     ])
     expect(wrapper.find('.server-detail').exists()).to.equal(false)
     wrapper.destroy()
@@ -74,7 +93,6 @@ describe('MCP server list', () => {
         address: detail.find('code').text(),
         tools: detail.findAll('.tool-tag').wrappers.map((tag) => tag.text()),
         error: detail.find('.server-error').exists() ? detail.find('.server-error').text() : '',
-        actions: detail.findAll('el-button').wrappers.map((button) => button.attributes('title')),
       }))
     }
     expect(await toggle(0)).to.deep.equal([
@@ -82,7 +100,6 @@ describe('MCP server list', () => {
         address: 'uvx mcp-server-fetch',
         tools: ['fetch'],
         error: '',
-        actions: ['common.copy', 'common.refresh', 'common.delete'],
       },
     ])
     expect(await toggle(2)).to.deep.equal([
@@ -90,10 +107,26 @@ describe('MCP server list', () => {
         address: 'npx missing',
         tools: [],
         error: 'spawn npx ENOENT',
-        actions: ['common.copy', 'common.delete'],
       },
     ])
     expect(await toggle(2)).to.deep.equal([])
+    wrapper.destroy()
+  })
+
+  it('runs the action picked from the menu of a server', async () => {
+    const wrapper: any = await mountList()
+    const calls: unknown[] = []
+    wrapper.vm.copyText = (text: string) => calls.push(['copy', text])
+    wrapper.vm.testServerConnection = (name: string) => calls.push(['refresh', name])
+    wrapper.vm.removeMCPServer = (name: string) => calls.push(['delete', name])
+    for (const command of ['copy', 'refresh', 'delete']) {
+      wrapper.vm.handleServerCommand(command, 'ready', servers.ready)
+    }
+    expect(calls).to.deep.equal([
+      ['copy', 'uvx mcp-server-fetch'],
+      ['refresh', 'ready'],
+      ['delete', 'ready'],
+    ])
     wrapper.destroy()
   })
 

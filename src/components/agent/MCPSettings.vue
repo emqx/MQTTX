@@ -126,47 +126,43 @@
               @click="testServerConnection(name, server)"
               >{{ $t('connections.connectBtn') }}</el-button
             >
+            <el-dropdown trigger="click" @command="(command) => handleServerCommand(command, name, server)">
+              <el-button
+                type="text"
+                icon="iconfont icon-more"
+                :loading="isConnected(name) && testingServer === name"
+              ></el-button>
+              <el-dropdown-menu slot="dropdown">
+                <el-dropdown-item command="copy">
+                  <i class="iconfont icon-copy"></i>{{ $t('common.copy') }}
+                </el-dropdown-item>
+                <el-dropdown-item v-if="isConnected(name)" command="refresh">
+                  <i class="iconfont icon-refresh"></i>{{ $t('common.refresh') }}
+                </el-dropdown-item>
+                <el-dropdown-item class="delete-item" command="delete" divided>
+                  <i class="iconfont icon-delete"></i>{{ $t('common.delete') }}
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </el-dropdown>
           </div>
-          <div v-if="openServer === name" class="server-detail">
-            <div v-if="isFailed(name)" class="server-error">{{ serverResults[name].message }}</div>
-            <div class="server-command">
-              <code>{{ serverAddress(server) }}</code>
-              <el-button
-                type="text"
-                icon="iconfont icon-copy"
-                :title="$t('common.copy')"
-                :aria-label="$t('common.copy')"
-                @click="copyText(serverAddress(server))"
-              ></el-button>
-              <el-button
-                v-if="isConnected(name)"
-                type="text"
-                icon="iconfont icon-refresh"
-                :title="$t('common.refresh')"
-                :aria-label="$t('common.refresh')"
-                :loading="testingServer === name"
-                @click="testServerConnection(name, server)"
-              ></el-button>
-              <el-button
-                type="text"
-                icon="iconfont icon-delete"
-                class="btn-delete"
-                :title="$t('common.delete')"
-                :aria-label="$t('common.delete')"
-                @click="removeMCPServer(name)"
-              ></el-button>
+          <el-collapse-transition>
+            <div v-if="openServer === name">
+              <div class="server-detail">
+                <div v-if="isFailed(name)" class="server-error">{{ serverResults[name].message }}</div>
+                <code>{{ serverAddress(server) }}</code>
+                <div v-if="serverTools(name).length" class="server-tools">
+                  <el-tag
+                    v-for="tool in serverTools(name)"
+                    :key="tool.name"
+                    size="mini"
+                    class="tool-tag"
+                    :title="tool.description"
+                    >{{ tool.name }}</el-tag
+                  >
+                </div>
+              </div>
             </div>
-            <div v-if="serverTools(name).length" class="server-tools">
-              <el-tag
-                v-for="tool in serverTools(name)"
-                :key="tool.name"
-                size="mini"
-                class="tool-tag"
-                :title="tool.description"
-                >{{ tool.name }}</el-tag
-              >
-            </div>
-          </div>
+          </el-collapse-transition>
         </div>
       </div>
     </div>
@@ -293,6 +289,20 @@ export default class MCPSettings extends Vue {
   /** The URL of a remote server, or the command line of a local one */
   private serverAddress(server: MCPServer): string {
     return server.url || [server.command, ...(server.args ?? [])].join(' ')
+  }
+
+  private handleServerCommand(command: string, name: string, server: MCPServer) {
+    switch (command) {
+      case 'copy':
+        this.copyText(this.serverAddress(server))
+        break
+      case 'refresh':
+        this.testServerConnection(name, server)
+        break
+      case 'delete':
+        this.removeMCPServer(name)
+        break
+    }
   }
 
   /**
@@ -599,6 +609,19 @@ export default class MCPSettings extends Vue {
     padding-right: 16px;
   }
 
+  .server-row .el-button--text {
+    padding: 0;
+    color: var(--color-text-default);
+
+    &:hover {
+      color: var(--color-main-green);
+    }
+    .icon-more {
+      position: relative;
+      top: 1px; /* The dots sit high in the glyph */
+    }
+  }
+
   /* The whole row up to the switch opens the details */
   .server-toggle {
     flex: 1;
@@ -618,7 +641,7 @@ export default class MCPSettings extends Vue {
 
   .server-row .server-toggle i {
     font-size: 14px;
-    transition: transform 0.15s ease;
+    transition: transform 0.2s ease-in-out;
 
     &.is-open {
       transform: rotate(90deg);
@@ -643,6 +666,17 @@ export default class MCPSettings extends Vue {
     }
   }
 
+  /* In step with the arrow */
+  .server-list .collapse-transition {
+    transition-duration: 0.2s;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .server-toggle i,
+    .server-list .collapse-transition {
+      transition: none !important;
+    }
+  }
+
   /* Lines up with the server name */
   .server-detail {
     display: flex;
@@ -657,30 +691,9 @@ export default class MCPSettings extends Vue {
     word-break: break-word;
   }
 
-  .server-command {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-
-    code {
-      flex: 1;
-      min-width: 0;
-      color: var(--color-text-default);
-      word-break: break-all;
-    }
-
-    .el-button {
-      margin-left: 0;
-      padding: 0;
-      color: var(--color-text-default);
-
-      &:hover {
-        color: var(--color-main-green);
-      }
-      &.btn-delete:hover {
-        color: var(--color-minor-red);
-      }
-    }
+  .server-detail code {
+    color: var(--color-text-default);
+    word-break: break-all;
   }
 
   .server-tools {
