@@ -84,6 +84,13 @@
                 <path d="M7 17L17 7M17 7H7M17 7V17" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
             </button>
+            <button type="button" class="link-btn" @click="goToLink(blogLink)">
+              <i class="el-icon-reading"></i>
+              <span>{{ $t('about.blog') }}</span>
+              <svg class="arrow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+                <path d="M7 17L17 7M17 7H7M17 7V17" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
           </div>
 
           <!-- EMQ Messages -->
@@ -265,6 +272,10 @@ export default class About extends Vue {
 
   get faqLink(): string {
     return gaCustomLinks(this.getterLang).about.faq
+  }
+
+  get blogLink(): string {
+    return gaCustomLinks(this.getterLang).about.blog
   }
 
   private checkUpdate(): void {
@@ -635,7 +646,8 @@ export default class About extends Vue {
   cursor: pointer;
   transition: all 0.25s ease;
 
-  .iconfont {
+  .iconfont,
+  .el-icon-reading {
     font-size: 18px;
     color: var(--color-text-card_icon);
   }

@@ -23,6 +23,14 @@ export default {
     hu: 'Weboldal',
     ko: '웹사이트',
   },
+  blog: {
+    zh: '博客',
+    en: 'Blog',
+    tr: 'Blog',
+    ja: 'ブログ',
+    hu: 'Blog',
+    ko: '블로그',
+  },
   support: {
     zh: '支持',
     en: 'Support',
