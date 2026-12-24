@@ -2050,6 +2050,8 @@
     color: var(--color-text-title);
     font: inherit;
     line-height: 1.55;
+    /* As tall as the text or, while it is empty, the placeholder */
+    field-sizing: content;
     min-height: 24px;
     max-height: 186px;
     padding: 2px 0;
@@ -2489,8 +2491,7 @@
     white-space: nowrap;
   }
   // Icon-font glyphs centered on the first text line
-  .skill-ico,
-  .suggestion .s-ico {
+  .skill-ico {
     flex: none;
     width: 20px;
     line-height: 20px;
@@ -2580,7 +2581,7 @@
   .skill-menu .opt:hover {
     background: var(--color-bg-primary);
   }
-  /* One line per skill so all seven fit without scrolling */
+  /* One line per skill so all of them fit without scrolling */
   .skill-menu .opt > div {
     flex: 1;
     min-width: 0;
@@ -2693,9 +2694,11 @@
     display: none;
   }
   &.is-empty .composer-wrap .menu {
-    top: 100%;
+    /* Below the composer, but still usable when a long draft expands it */
+    --menu-top: min(100%, 33cqh);
+    top: var(--menu-top);
     bottom: auto;
-    max-height: calc(100cqh - var(--start-top) - 130px);
+    max-height: calc(100cqh - var(--start-top) - var(--menu-top) - 40px);
     overflow-y: auto;
   }
   .welcome {
@@ -2769,7 +2772,7 @@
     margin-bottom: 14px;
   }
   .suggestion .s-ico {
-    width: auto;
+    line-height: 20px;
     color: var(--color-text-title);
   }
   .suggestion .s-try {
@@ -2812,6 +2815,7 @@
     }
     .s-ico {
       width: 20px;
+      text-align: center;
     }
     .s-try,
     .s-desc {

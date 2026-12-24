@@ -1031,64 +1031,6 @@ export default {
     hu: 'Kérdezzen, / készségek, @ kapcsolat',
     ko: '질문을 입력하세요, / 스킬, @ 연결',
   },
-  followUps: {
-    diagnoseLogs: {
-      zh: '查看日志并定位原因',
-      en: 'Inspect logs for root cause',
-      tr: 'Günlükleri incele',
-      ja: 'ログを確認して原因を調査',
-      hu: 'Naplók vizsgálata',
-      ko: '로그 확인 및 원인 분석',
-    },
-    publishTest: {
-      zh: '发送一条测试消息',
-      en: 'Publish a test message',
-      tr: 'Test mesajı yayınla',
-      ja: 'テストメッセージを送信',
-      hu: 'Tesztüzenet közzététele',
-      ko: '테스트 메시지 발행',
-    },
-    inspectTopics: {
-      zh: '查看主题树概览',
-      en: 'Inspect topic tree',
-      tr: 'Konu ağacını incele',
-      ja: 'トピックツリーを確認',
-      hu: 'Témafa megtekintése',
-      ko: '토픽 트리 확인',
-    },
-    saveScript: {
-      zh: '保存为自定义脚本',
-      en: 'Save as custom script',
-      tr: 'Özel betik olarak kaydet',
-      ja: 'カスタムスクリプトとして保存',
-      hu: 'Mentés egyéni szkriptként',
-      ko: '사용자 스크립트로 저장',
-    },
-    cliCommand: {
-      zh: '生成等效 CLI 命令',
-      en: 'Generate CLI command',
-      tr: 'CLI komutu oluştur',
-      ja: '同等の CLI コマンドを作成',
-      hu: 'CLI parancs generálása',
-      ko: '동일한 CLI 명령 생성',
-    },
-    diagnoseConnect: {
-      zh: '排查未连接原因',
-      en: 'Diagnose connection',
-      tr: 'Bağlantıyı tanıla',
-      ja: '接続エラーを診断',
-      hu: 'Kapcsolat diagnosztizálása',
-      ko: '연결 문제 진단',
-    },
-    summarize: {
-      zh: '总结关键结论与下一步',
-      en: 'Summarize & next steps',
-      tr: 'Özetle ve sonraki adımlar',
-      ja: '要点と次のステップを整理',
-      hu: 'Összegzés és következő lépések',
-      ko: '핵심 요약 및 다음 단계',
-    },
-  },
   mentions: {
     title: {
       zh: '连接',
@@ -1553,7 +1495,7 @@ export default {
     ko: '생각함',
   },
   suggestions: {
-    zeroEmqx: {
+    zero_emqx: {
       zh: '创建免费的 Broker',
       en: 'Create a free broker',
       tr: 'Ücretsiz broker oluştur',
@@ -1561,7 +1503,7 @@ export default {
       hu: 'Ingyenes broker létrehozása',
       ko: '무료 브로커 만들기',
     },
-    diagnose: {
+    mqttx_diagnostics: {
       zh: '排查连接失败',
       en: 'Diagnose a connection',
       tr: 'Bağlantı sorununu bul',
@@ -1569,7 +1511,7 @@ export default {
       hu: 'Kapcsolati hiba keresése',
       ko: '연결 문제 진단',
     },
-    clientCode: {
+    client_code: {
       zh: '编写 C 客户端代码',
       en: 'Write C client code',
       tr: 'C istemci kodu yaz',
@@ -1579,7 +1521,7 @@ export default {
     },
   },
   suggestionDetails: {
-    zeroEmqx: {
+    zero_emqx: {
       zh: '不用注册和部署，创建后自动连上，直接收发消息',
       en: 'No sign-up or setup, send and receive messages right away',
       tr: 'Kayıt ve kurulum olmadan hemen mesaj gönderip alın',
@@ -1587,7 +1529,7 @@ export default {
       hu: 'Regisztráció és telepítés nélkül küldhet és fogadhat üzeneteket',
       ko: '가입이나 설치 없이 바로 메시지를 주고받을 수 있습니다',
     },
-    diagnose: {
+    mqttx_diagnostics: {
       zh: '自动检查配置和日志，告诉你问题在哪、怎么解决',
       en: 'Checks settings and logs, then tells you the cause and the fix',
       tr: 'Ayarları ve günlükleri inceler, nedeni ve çözümü gösterir',
@@ -1595,7 +1537,7 @@ export default {
       hu: 'Megmutatja, mi a hiba oka, és hogyan javítható',
       ko: '설정과 로그를 확인해 원인과 해결 방법을 알려 줍니다',
     },
-    clientCode: {
+    client_code: {
       zh: '为当前连接生成完整代码，拿到就可以直接用',
       en: 'Get complete, ready-to-use code for your current connection',
       tr: 'Geçerli bağlantınız için kullanıma hazır, eksiksiz kod',

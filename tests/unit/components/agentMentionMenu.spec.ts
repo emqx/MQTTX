@@ -48,7 +48,6 @@ const context = (overrides: Record<string, unknown> = {}): any => ({
   handleEnterKey: methods.handleEnterKey,
   handleInput: () => undefined,
   clearAttachments: () => undefined,
-  resize: () => undefined,
   focus: () => undefined,
   warn: () => undefined,
   $emit: () => undefined,

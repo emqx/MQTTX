@@ -418,7 +418,7 @@ export default class AgentComposer extends Vue {
   @Prop({ default: false }) readonly canCompact!: boolean
   /** A compaction summary is currently being generated */
   @Prop({ default: false }) readonly compacting!: boolean
-  /** The `agent.followUps` text to suggest in the empty input */
+  /** The message to suggest in the empty input */
   @Prop({ default: '' }) readonly suggestion!: string
   /** Messages queued while the agent is replying */
   @Prop({ default: () => [] }) readonly queuedMessages!: OutgoingMessage[]
@@ -457,7 +457,7 @@ export default class AgentComposer extends Vue {
 
   /** The suggestion the empty input shows and Tab fills in */
   get suggestionText(): string {
-    return this.suggestion && !this.disabled ? (this.$t(`agent.followUps.${this.suggestion}`) as string) : ''
+    return this.disabled ? '' : this.suggestion
   }
 
   get placeholder(): string {
@@ -737,15 +737,7 @@ export default class AgentComposer extends Vue {
   }
 
   private onInput() {
-    this.resize()
     this.handleInput(this.message)
-  }
-
-  private resize() {
-    const el = this.$refs.textarea as HTMLTextAreaElement
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 186)}px`
   }
 
   /** Keep the original text and files, without carrying transient preview URLs between chats. */
@@ -773,10 +765,7 @@ export default class AgentComposer extends Vue {
     this.message = draft?.content ?? ''
     this.composing = false
     this.handleInput(this.message)
-    this.$nextTick(() => {
-      this.closeMenus()
-      this.resize()
-    })
+    this.$nextTick(this.closeMenus)
   }
 
   private buildOutgoingMessage(): OutgoingMessage | null {

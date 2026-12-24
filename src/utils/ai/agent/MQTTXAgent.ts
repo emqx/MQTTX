@@ -14,6 +14,8 @@ import { buildReasoningCallOptions } from '@/utils/ai/reasoning'
 import type { AgentReasoning } from '@/utils/ai/reasoning'
 import { COMPACT_THRESHOLD, estimateTokens, getContextWindow, trimToolResults } from '@/utils/ai/agent/contextBudget'
 import compactPrompt from '@/utils/ai/prompts/compact.txt'
+import followUpPrompt from '@/utils/ai/prompts/followUp.txt'
+import { cleanFollowUp, followUpTranscript } from '@/utils/ai/agent/followUps'
 import { loadMCPTools } from '@/utils/ai/mcp/MCPUtils'
 import {
   applyStreamPart,
@@ -158,16 +160,46 @@ export class MQTTXAgent {
   }
 
   /**
-   * The provider client of the current settings, for both the replies and the summary call
+   * Writes the message the user would most likely send next, with the same model and without thinking.
+   * `abort()` cancels it like a reply.
+   *
+   * @param messages The conversation, ending with the latest reply
    */
-  private async createModel() {
+  public async suggestFollowUp(messages: AgentMessage[]): Promise<string> {
+    const controller = new AbortController()
+    this.abortController = controller
+    const { model, reasoningOptions } = await this.createModel('none')
+    const { text } = await generateText({
+      model,
+      system: followUpPrompt,
+      prompt: followUpTranscript(messages),
+      abortSignal: controller.signal,
+      // Not worth a second try
+      maxRetries: 0,
+      ...reasoningOptions,
+    })
+    return cleanFollowUp(text)
+  }
+
+  /**
+   * The provider client of the current settings, for the replies and the one-off calls
+   *
+   * @param reasoning The strength `reasoningOptions` asks for
+   */
+  private async createModel(reasoning = this.reasoning) {
     // An Azure deployment id carries a `deployment-` prefix that the provider does not take
     const isAzure = this.model.includes('deployment-')
     const actualModel = (isAzure ? this.model.replace('deployment-', '') : this.model) as AIModel
     const providerType = this.determineProviderType(actualModel, this.openAIAPIHost, isAzure)
     return {
       actualModel,
-      providerType,
+      // The strength is one unified AI SDK option; each provider package maps it to its own field
+      reasoningOptions: buildReasoningCallOptions({
+        reasoning,
+        provider: providerType,
+        modelSupportsReasoning: supportsReasoning(actualModel),
+        efforts: getReasoningEfforts(actualModel),
+      }),
       model: getModelProvider({
         model: actualModel,
         baseURL: this.openAIAPIHost,
@@ -228,16 +260,7 @@ export class MQTTXAgent {
    * @param tools Tools the model can call
    */
   private async createAgent(instructions: string, tools: ToolSet) {
-    const { model, actualModel, providerType } = await this.createModel()
-
-    // The strength is one unified AI SDK option; each provider package maps it to its own field
-    const reasoningOptions = buildReasoningCallOptions({
-      reasoning: this.reasoning,
-      provider: providerType,
-      modelSupportsReasoning: supportsReasoning(actualModel),
-      efforts: getReasoningEfforts(actualModel),
-    })
-
+    const { model, actualModel, reasoningOptions } = await this.createModel()
     const window = getContextWindow(actualModel)
 
     return new ToolLoopAgent({
@@ -260,7 +283,7 @@ export class MQTTXAgent {
         return {
           // Checked before every step, so a setting the reply has just changed already counts
           activeTools: visibleTools(tools, this.deps.store.getters),
-          ...(tokens > window * COMPACT_THRESHOLD ? { messages: trimToolResults(messages) } : {}),
+          messages: tokens > window * COMPACT_THRESHOLD ? trimToolResults(messages) : undefined,
         }
       },
       ...reasoningOptions,

@@ -1,20 +1,22 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
 import { createLocalVue, shallowMount } from '@vue/test-utils'
-import Vue from 'vue'
 import AgentComposer from '@/components/agent/AgentComposer.vue'
 import AgentPanel from '@/components/agent/AgentPanel.vue'
 import app from '@/store/modules/app'
-import type { AgentMessage } from '@/types/agent'
 
 const Store = require('electron-store')
 
-const reply = (id: string, toolName: string): AgentMessage => ({
-  id,
-  role: 'assistant',
-  content: 'Done',
-  parts: [{ type: 'tool', toolCallId: `${id}-tool`, toolName, input: {}, state: 'done', output: {} }],
-})
+const suggestion = 'Publish a test message to factory/line1/temp'
+
+/** A composer as the panel mounts it, without a suggestion */
+const mountComposer = () =>
+  shallowMount(AgentComposer, {
+    localVue: createLocalVue(),
+    sync: false,
+    propsData: { model: 'deepseek-flash' },
+    mocks: { $t: (key: string) => key },
+  })
 
 describe('Agent suggestion in the input', () => {
   it('is off by default and saves the switch', () => {
@@ -34,18 +36,13 @@ describe('Agent suggestion in the input', () => {
   })
 
   it('replaces the default placeholder unless a reply is running', async () => {
-    const wrapper = shallowMount(AgentComposer, {
-      localVue: createLocalVue(),
-      sync: false,
-      propsData: { model: 'deepseek-flash' },
-      mocks: { $t: (key: string) => key },
-    })
+    const wrapper = mountComposer()
     const placeholder = () => wrapper.find('textarea').attributes('placeholder')
     expect(placeholder()).to.equal('agent.composerPlaceholder')
 
-    wrapper.setProps({ suggestion: 'inspectTopics' })
+    wrapper.setProps({ suggestion })
     await wrapper.vm.$nextTick()
-    expect(placeholder()).to.equal('agent.followUps.inspectTopics [Tab]')
+    expect(placeholder()).to.equal(`${suggestion} [Tab]`)
 
     wrapper.setProps({ disabled: true })
     await wrapper.vm.$nextTick()
@@ -54,12 +51,7 @@ describe('Agent suggestion in the input', () => {
   })
 
   it('is filled in by Tab without being sent, and only while the empty input shows it', async () => {
-    const wrapper = shallowMount(AgentComposer, {
-      localVue: createLocalVue(),
-      sync: false,
-      propsData: { model: 'deepseek-flash' },
-      mocks: { $t: (key: string) => key },
-    })
+    const wrapper = mountComposer()
     const textarea = wrapper.find('textarea')
     const input = textarea.element as HTMLTextAreaElement
     const press = async (options = {}) => {
@@ -71,13 +63,13 @@ describe('Agent suggestion in the input', () => {
     }
     expect(await press()).to.equal(false)
 
-    wrapper.setProps({ suggestion: 'inspectTopics' })
+    wrapper.setProps({ suggestion })
     await wrapper.vm.$nextTick()
     expect(await press({ shiftKey: true })).to.equal(false)
     expect(input.value).to.equal('')
     expect(await press()).to.equal(true)
-    expect(input.value).to.equal('agent.followUps.inspectTopics')
-    expect(wrapper.emitted().input.map(([value]) => value)).to.deep.equal(['agent.followUps.inspectTopics'])
+    expect(input.value).to.equal(suggestion)
+    expect(wrapper.emitted().input.map(([value]) => value)).to.deep.equal([suggestion])
     expect(wrapper.emitted().send).to.equal(undefined)
 
     textarea.setValue('My own question')
@@ -86,36 +78,40 @@ describe('Agent suggestion in the input', () => {
     wrapper.destroy()
   })
 
-  it('only changes with a new reply', async () => {
-    const { computed, methods, watch } = (AgentPanel as any).options
-    const panel: any = new Vue({
-      data: {
-        messages: [] as AgentMessage[],
-        suggestion: '',
-        currentConnectionName: 'Demo',
-        currentConnected: true,
+  it('is only requested while the setting is on, and dropped once another reply has started', async () => {
+    const { refreshSuggestion } = (AgentPanel as any).options.methods
+    const messages = [{ id: 'a1', role: 'assistant', content: 'Subscribed' }]
+    const requests: unknown[] = []
+    let answer: Promise<string> = Promise.resolve(suggestion)
+    const aiAgent = {
+      suggestFollowUp: (sent: unknown) => {
+        requests.push(sent)
+        return answer
       },
-      computed: { lastReply: computed.lastReply },
-      watch: { 'lastReply.id': watch['lastReply.id'] },
-      methods: { refreshSuggestion: methods.refreshSuggestion },
-    })
+    }
+    const warnings: string[] = []
+    const panel: any = { agentSuggestion: false, aiAgent, messages, suggestion: '' }
+    panel.$log = { warn: (text: string) => warnings.push(text) }
 
-    panel.messages.push(reply('a1', 'list_connections'))
-    await panel.$nextTick()
-    expect(panel.suggestion).to.equal('cliCommand')
+    await refreshSuggestion.call(panel)
+    await refreshSuggestion.call({ ...panel, agentSuggestion: true, isResponseStream: true })
+    expect(requests).to.have.length(0)
 
-    panel.currentConnected = false
-    panel.messages.push({ id: 'u1', role: 'user', content: 'Publish' })
-    await panel.$nextTick()
-    expect(panel.suggestion).to.equal('cliCommand')
+    panel.agentSuggestion = true
+    await refreshSuggestion.call(panel)
+    expect(requests).to.deep.equal([messages])
+    expect(panel.suggestion).to.equal(suggestion)
 
-    panel.messages.push(reply('a2', 'publish'))
-    await panel.$nextTick()
-    expect(panel.suggestion).to.equal('inspectTopics')
-
-    panel.messages = []
-    await panel.$nextTick()
+    panel.suggestion = ''
+    const late = refreshSuggestion.call(panel)
+    panel.aiAgent = {}
+    await late
     expect(panel.suggestion).to.equal('')
-    panel.$destroy()
+
+    panel.aiAgent = aiAgent
+    answer = Promise.reject(new Error('Rate limited'))
+    await refreshSuggestion.call(panel)
+    expect(panel.suggestion).to.equal('')
+    expect(warnings).to.have.length(1)
   })
 })

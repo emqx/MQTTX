@@ -6,7 +6,7 @@
     @wheel.passive="onWheel"
     @touchstart.passive="onTouchStart"
   >
-    <div ref="column" class="column conversation">
+    <div ref="column" class="column">
       <template v-for="message in messages">
         <div v-if="message.role === 'user'" :key="message.id" class="turn-user">
           <div class="user-message">

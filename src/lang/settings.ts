@@ -368,12 +368,12 @@ export default {
     ko: '입력창 제안',
   },
   agentSuggestionDesc: {
-    zh: '回复结束后，在空的输入框里提示接下来可以问什么，按 Tab 填入。建议在本地生成，不消耗 Token。',
-    en: 'After a reply, the empty input suggests what to ask next, and Tab fills it in. Suggestions are picked locally and use no tokens.',
-    tr: 'Yanıttan sonra boş giriş alanı sıradaki soruyu önerir ve Tab tuşu onu doldurur. Öneriler yerel olarak seçilir ve token kullanmaz.',
-    ja: '返信後、空の入力欄に次の質問の候補を表示し、Tab で入力できます。候補はローカルで選ばれ、トークンを消費しません。',
-    hu: 'A válasz után az üres beviteli mező javasolja a következő kérdést, amelyet a Tab kitölt. A javaslatok helyben készülnek, és nem használnak tokent.',
-    ko: '응답이 끝나면 빈 입력창에 다음 질문을 제안하며 Tab으로 입력할 수 있습니다. 제안은 로컬에서 선택되며 토큰을 사용하지 않습니다.',
+    zh: '回复结束后，由当前模型根据对话内容写出你接下来可能想问的话，显示在空的输入框里，按 Tab 填入。每次会多用少量 Token。',
+    en: 'After a reply, the current model reads the conversation and suggests your next message in the empty input. Press Tab to fill it in. Each suggestion uses a few extra tokens.',
+    tr: 'Yanıttan sonra geçerli model konuşmaya göre bir sonraki mesajınızı boş giriş alanında önerir. Doldurmak için Tab tuşuna basın. Her öneri az miktarda ek token kullanır.',
+    ja: '返信後、現在のモデルが会話の内容から次のメッセージを提案し、空の入力欄に表示します。Tab で入力できます。提案のたびにトークンを少し消費します。',
+    hu: 'A válasz után az aktuális modell a beszélgetés alapján javaslatot tesz a következő üzenetre az üres beviteli mezőben, amelyet a Tab kitölt. Minden javaslat kevés további tokent használ.',
+    ko: '응답이 끝나면 현재 모델이 대화 내용을 바탕으로 다음 메시지를 빈 입력창에 제안하며 Tab으로 입력할 수 있습니다. 제안할 때마다 토큰을 조금 더 사용합니다.',
   },
   agentReasoning: {
     zh: '推理强度',

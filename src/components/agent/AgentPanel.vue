@@ -175,7 +175,6 @@ import { compactionPartOf, setToolState, toHistoryMessages } from '@/utils/ai/ag
 import { describeAgentError } from '@/utils/ai/agent/errors'
 import { deleteConversationFiles } from '@/utils/ai/agent/files'
 import { conversationToMarkdown, sanitizeExportFilename } from '@/utils/ai/agent/exportMarkdown'
-import { suggestFollowUp } from '@/utils/ai/agent/followUps'
 import { materializeAttachments, OutgoingMessage } from '@/utils/ai/agent/attachments'
 import { ApprovalGate } from '@/utils/ai/agent/approval'
 import type { ApprovalDecision, PermissionMode } from '@/utils/ai/agent/approval'
@@ -278,7 +277,7 @@ export default class AgentPanel extends Vue {
   /** Unsent files and drafts stay in memory and belong to their original chat. */
   private drafts = new Map<string, OutgoingMessage>()
   private queues: Record<string, MessageQueue> = {}
-  /** What to ask next, shown in the empty input; it only changes with a new reply */
+  /** What to ask next, written by the model after a reply and shown in the empty input */
   private suggestion = ''
   private credentialQueue: CredentialPrompt[] = []
   private connections: Pick<ConnectionModel, 'id' | 'name' | 'host' | 'port'>[] = []
@@ -331,19 +330,6 @@ export default class AgentPanel extends Vue {
   get canCompact(): boolean {
     const userTurns = this.messages.filter((message) => message.role === 'user').length
     return userTurns > KEEP_RECENT_TURNS || this.hasMore
-  }
-
-  get lastReply(): AgentMessage | undefined {
-    return [...this.messages].reverse().find((message) => message.role === 'assistant')
-  }
-
-  @Watch('lastReply.id')
-  private refreshSuggestion() {
-    this.suggestion = suggestFollowUp({
-      reply: this.lastReply,
-      hasConnection: Boolean(this.currentConnectionName),
-      connected: this.currentConnected,
-    })
   }
 
   /** The route is the only source of full screen; the float window is a local flag */
@@ -748,6 +734,7 @@ export default class AgentPanel extends Vue {
     }
     this.conversationId = id
     this.errorMessage = null
+    this.suggestion = ''
     this.showHistory = false
     this.estimatedTokens = 0
   }
@@ -1062,6 +1049,9 @@ export default class AgentPanel extends Vue {
   private async generateAIResponse(model = this.model, forceCompact = false): Promise<void> {
     // The names are only needed while rendering tool steps, so this does not block the request
     this.refreshConnections().catch((error) => this.$log.warn(`[Agent] Failed to refresh connection names: ${error}`))
+    // A suggestion still being written for the last reply comes too late
+    this.aiAgent?.abort()
+    this.suggestion = ''
     const agent = this.initializeAgent(model)
 
     this.isSending = true
@@ -1277,7 +1267,22 @@ export default class AgentPanel extends Vue {
     this.resetResponseState()
     void this.refreshContextUsage()
 
-    if (outcome === 'complete' && !this.startCancelled) await this.sendNextQueued()
+    if (outcome === 'complete' && !this.startCancelled) {
+      await this.sendNextQueued()
+      void this.refreshSuggestion()
+    }
+  }
+
+  /** Every suggestion is a request of its own, so it is only made while the setting is on */
+  private async refreshSuggestion(): Promise<void> {
+    const agent = this.aiAgent
+    if (!this.agentSuggestion || !agent || this.isSending || this.isResponseStream) return
+    try {
+      const suggestion = await agent.suggestFollowUp(this.messages)
+      if (agent === this.aiAgent) this.suggestion = suggestion
+    } catch (error) {
+      if (agent === this.aiAgent) this.$log.warn(`[Agent] Failed to suggest a message: ${describeAgentError(error)}`)
+    }
   }
 
   private resetResponseState(): void {

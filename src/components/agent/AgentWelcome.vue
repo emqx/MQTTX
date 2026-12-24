@@ -12,8 +12,8 @@
           <i class="s-ico" :class="skillIcons[s.skill]"></i>
           <span class="s-try">{{ $t('agent.trySuggestion') }}</span>
         </span>
-        <span class="s-title">{{ $t(`agent.suggestions.${s.key}`) }}</span>
-        <span class="s-desc">{{ $t(`agent.suggestionDetails.${s.key}`) }}</span>
+        <span class="s-title">{{ $t(`agent.suggestions.${s.skill}`) }}</span>
+        <span class="s-desc">{{ $t(`agent.suggestionDetails.${s.skill}`) }}</span>
       </button>
     </div>
     <div class="composer-hint">{{ $t('agent.disclaimer') }}</div>
@@ -26,11 +26,9 @@ import type { OutgoingMessage } from '@/utils/ai/agent/attachments'
 import { AgentSkillName, SKILL_ICONS } from '@/utils/ai/agent/skills'
 
 interface Suggestion {
-  /** Its texts in `agent.suggestions` and `agent.suggestionDetails` */
-  key: string
-  prompt: string
-  /** Sent with the Skill attached, as if picked from the `/` menu */
+  /** Sent with the prompt, as if picked from the `/` menu; also names its texts in `agent.suggestions` */
   skill: AgentSkillName
+  prompt: string
 }
 
 @Component
@@ -40,20 +38,17 @@ export default class AgentWelcome extends Vue {
 
   private suggestions: Suggestion[] = [
     {
-      key: 'zeroEmqx',
-      prompt: 'Create a free Zero EMQX Cloud broker, connect to it and subscribe to demo/#',
       skill: 'zero_emqx',
+      prompt: 'Create a free Zero EMQX Cloud broker, connect to it and subscribe to demo/#',
     },
     {
-      key: 'diagnose',
-      prompt: 'Find out why my connection fails to connect: check its settings and logs, then suggest a fix',
       skill: 'mqttx_diagnostics',
+      prompt: 'Find out why my connection fails to connect: check its settings and logs, then suggest a fix',
     },
     {
-      key: 'clientCode',
+      skill: 'client_code',
       prompt:
         'Write complete C client code for my current connection: connect, subscribe, publish and reconnect automatically',
-      skill: 'client_code',
     },
   ]
 

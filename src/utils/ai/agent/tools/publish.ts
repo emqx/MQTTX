@@ -30,8 +30,16 @@ export const assertConnected = (view: ConnectionView): void => {
 /** Publishes through the connection page, once or every intervalSeconds. `options` are the page's own extra options */
 export const publishMessage = async (
   deps: AgentToolDeps,
-  { connectionId, topic, payload, qos, retain, payloadType, intervalSeconds }: z.infer<typeof publishInput>,
-  options: Partial<PublishDraft> = {},
+  {
+    connectionId,
+    topic,
+    payload,
+    qos = 0,
+    retain = false,
+    payloadType = 'Plaintext',
+    intervalSeconds,
+  }: z.infer<typeof publishInput>,
+  options: Pick<PublishDraft, 'batch'> = {},
 ) => {
   const view = await deps.bridge.open(connectionId)
   assertConnected(view)
@@ -39,17 +47,17 @@ export const publishMessage = async (
     out: true,
     topic,
     payload,
-    qos: qos ?? 0,
-    retain: retain ?? false,
+    qos,
+    retain,
     properties: {},
     ...options,
   }
-  const result = { published: true, topic, qos: qos ?? 0 }
+  const result = { published: true, topic, qos }
   if (!intervalSeconds) {
-    await view.publish(message, payloadType ?? 'Plaintext')
+    await view.publish(message, payloadType)
     return result
   }
-  await view.startTimedPublish(message, payloadType ?? 'Plaintext', intervalSeconds)
+  await view.startTimedPublish(message, payloadType, intervalSeconds)
   if (!view.isTimedPublishing()) {
     throw new Error('The message was rejected, so timed publishing did not start. Publish it once to see why.')
   }

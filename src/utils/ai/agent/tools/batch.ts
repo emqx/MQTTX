@@ -2,7 +2,7 @@ import { z } from 'zod/v4'
 import { tool, ToolSet } from 'ai'
 import type { IPublishPacket } from 'mqtt'
 import { pick } from 'lodash'
-import { decodeBatch } from '@/utils/batchPublishing'
+import { BatchMetadata, decodeBatch } from '@/utils/batchPublishing'
 import { batchHexPreview, storeBatchItems } from '@/utils/batchPayload'
 import { mqttVersionDict } from '@/utils/constant'
 import { AgentToolDeps } from './types'
@@ -11,10 +11,8 @@ import { publishInput, publishMessage } from './publish'
 
 /* Everything the Agent knows about Batch publishing, an experimental feature that is off by default */
 
-export interface BatchSummary {
-  count: number
-  /** The topic without the `$batch/{count}/` prefix of MQTT 3.1.1 */
-  logicalTopic: string
+/** `logicalTopic` is the topic without the `$batch/{count}/` prefix of MQTT 3.1.1 */
+export interface BatchSummary extends Omit<BatchMetadata, 'carrier'> {
   error?: string
   /** Only the first messages were stored (batch storage mode "summary") */
   summary?: boolean
