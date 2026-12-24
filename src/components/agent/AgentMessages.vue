@@ -6,11 +6,6 @@
     @wheel.passive="onWheel"
     @touchstart.passive="onTouchStart"
   >
-    <agent-welcome
-      v-if="messages.length === 0 && !isSending && !streamingMessage"
-      @suggest="$emit('suggest', $event)"
-    />
-
     <div ref="column" class="column conversation">
       <template v-for="message in messages">
         <div v-if="message.role === 'user'" :key="message.id" class="turn-user">
@@ -213,12 +208,11 @@ import { resolveArchiveSync } from '@/utils/ai/agent/files'
 import { AgentSkillName, SKILL_ICONS, renderSkillChip } from '@/utils/ai/agent/skills'
 import { isConnectionConnected } from '@/utils/ai/agent/mentions'
 import { compactionPartOf, getPartsText } from '@/utils/ai/agent/messageParts'
-import AgentWelcome from './AgentWelcome.vue'
 import AgentThinking from './AgentThinking.vue'
 import AgentIcon from './AgentIcon.vue'
 import BlockRender from './BlockRender.vue'
 
-@Component({ components: { AgentWelcome, AgentThinking, AgentIcon, BlockRender } })
+@Component({ components: { AgentThinking, AgentIcon, BlockRender } })
 export default class AgentMessages extends Vue {
   /** Live client per connection id, for the state dot of a mentioned connection */
   @Getter('activeConnection') private activeConnection!: ActiveConnection

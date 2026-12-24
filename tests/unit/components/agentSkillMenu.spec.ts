@@ -15,12 +15,14 @@ const context = (overrides: Record<string, unknown> = {}): any => ({
   filteredSkills: AGENT_SKILLS,
   selectedSkill: null,
   composing: false,
+  $refs: {},
   $nextTick: (callback: () => void) => callback(),
   focus: () => undefined,
   handleInput: () => undefined,
   closeSkillMenu: methods.closeSkillMenu,
   closeMenus: methods.closeMenus,
   moveSkillSelection: methods.moveSkillSelection,
+  showSelectedOption: methods.showSelectedOption,
   confirmSkillSelection: methods.confirmSkillSelection,
   applySkill: methods.applySkill,
   ...overrides,
@@ -38,6 +40,15 @@ describe('Agent skill menu', () => {
 
     methods.moveSkillSelection.call(ctx, -1)
     expect(ctx.skillMenuIndex).to.equal(AGENT_SKILLS.length - 1)
+  })
+
+  it('should keep the highlighted skill in view when the menu scrolls', () => {
+    const scrolled: unknown[] = []
+    const selected = { scrollIntoView: (options: unknown) => scrolled.push(options) }
+    const querySelector = (selector: string) => (selector === '.opt.sel' ? selected : null)
+
+    methods.moveSkillSelection.call(context({ $refs: { skillMenu: { querySelector } } }), 1)
+    expect(scrolled).to.deep.equal([{ block: 'nearest' }])
   })
 
   it('should select the highlighted skill with Enter', () => {

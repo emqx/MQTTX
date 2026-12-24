@@ -79,7 +79,9 @@
             </div>
           </div>
 
+          <h2 v-if="isEmpty" class="welcome-title">{{ $t('agent.welcomeTitle') }}</h2>
           <agent-messages
+            v-show="!isEmpty"
             ref="messages"
             :messages="messages"
             :streaming-message="streamingMessage"
@@ -94,7 +96,6 @@
             @retry="regenerate"
             @copy="copyText"
             @view="viewConnection"
-            @suggest="sendMessage"
           />
 
           <agent-credential-card
@@ -138,6 +139,7 @@
             @update:agentReasoning="setReasoning"
             @open-settings="goToSettings"
           />
+          <agent-welcome v-if="isEmpty" @suggest="sendMessage" />
         </div>
       </div>
     </div>
@@ -157,6 +159,7 @@ import AgentSidebar from './AgentSidebar.vue'
 import AgentMessages from './AgentMessages.vue'
 import AgentComposer from './AgentComposer.vue'
 import AgentCredentialCard from './AgentCredentialCard.vue'
+import AgentWelcome from './AgentWelcome.vue'
 import { AgentAttachmentPart, AgentContextUsage, AgentMessage, AgentMessagePart } from '@/types/agent'
 import { MQTTXAgent } from '@/utils/ai/agent/MQTTXAgent'
 import {
@@ -220,7 +223,9 @@ const CONNECTION_CHANGE_TOOLS = new Set([
   'delete_connection',
 ])
 
-@Component({ components: { AgentHeader, AgentSidebar, AgentMessages, AgentComposer, AgentCredentialCard } })
+@Component({
+  components: { AgentHeader, AgentSidebar, AgentMessages, AgentComposer, AgentCredentialCard, AgentWelcome },
+})
 export default class AgentPanel extends Vue {
   @Getter('openAIAPIHost') private openAIAPIHost!: string
   @Getter('openAIAPIKey') private openAIAPIKey!: string
@@ -292,8 +297,9 @@ export default class AgentPanel extends Vue {
   private awaitingNotice: { close: () => void } | null = null
   private namesSyncedFor = new Set<string>()
 
+  /** Shows the start page: the title, the composer and the suggestions */
   get isEmpty(): boolean {
-    return this.messages.length === 0 && !this.isSending && !this.streamingMessage
+    return this.messages.length === 0 && !this.isLoading && !this.isSending && !this.streamingMessage
   }
 
   /** Context window of the model in use, for the meter in the composer */

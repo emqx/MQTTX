@@ -76,7 +76,7 @@
       </label>
     </div>
 
-    <div class="menu skill-menu" :class="{ show: skillMenuOpen }" data-test="skill-menu" @click.stop>
+    <div ref="skillMenu" class="menu skill-menu" :class="{ show: skillMenuOpen }" data-test="skill-menu" @click.stop>
       <button
         v-for="(skill, index) in filteredSkills"
         :key="skill.name"
@@ -560,6 +560,7 @@ export default class AgentComposer extends Vue {
     const length = this.filteredSkills.length
     if (!length) return
     this.skillMenuIndex = (this.skillMenuIndex + delta + length) % length
+    this.showSelectedOption('skillMenu')
   }
 
   private confirmSkillSelection() {
@@ -621,9 +622,13 @@ export default class AgentComposer extends Vue {
     const length = this.filteredConnections.length
     if (!length) return
     this.mentionMenuIndex = (this.mentionMenuIndex + delta + length) % length
+    this.showSelectedOption('mentionMenu')
+  }
+
+  /** Keeps the option picked with the arrow keys in view when its menu scrolls */
+  private showSelectedOption(menu: 'skillMenu' | 'mentionMenu') {
     this.$nextTick(() => {
-      const menu = this.$refs.mentionMenu as HTMLElement | undefined
-      const selected = menu?.querySelector('.opt.sel') as HTMLElement | null
+      const selected = (this.$refs[menu] as HTMLElement | undefined)?.querySelector('.opt.sel')
       selected?.scrollIntoView({ block: 'nearest' })
     })
   }

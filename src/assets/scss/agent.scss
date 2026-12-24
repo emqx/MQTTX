@@ -2666,45 +2666,63 @@
   }
 
   /* Welcome */
-  .welcome {
-    display: none;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    padding-top: 40px;
+  /* An empty chat is a start page: the title, the composer below it, then the suggestions.
+     The composer starts at a fixed share of the panel, so its menus know how much room is left below. */
+  &.is-empty {
+    --start-top: 34cqh;
   }
-  &.is-empty .welcome {
-    display: flex;
-  }
-  &.is-empty .conversation {
-    display: none;
-  }
-  .welcome .mark {
-    width: 52px;
-    height: 52px;
-    border-radius: var(--agent-radius-lg);
-    border: 1px solid var(--color-border-default);
-    background: var(--color-bg-normal);
+  .welcome-title {
+    flex: none;
     display: grid;
-    place-items: center;
-    margin-bottom: 16px;
-    box-shadow: 0 6px 18px var(--color-shadow-card);
-  }
-  .welcome h2 {
-    margin: 0 0 6px;
+    place-content: end center;
+    height: calc(var(--start-top) - 48px);
+    margin: 0;
+    padding: 0 var(--agent-space-4) 20px;
     color: var(--color-text-title);
     font-size: 20px;
-    font-weight: 600;
+    font-weight: 500;
+    line-height: 1.4;
+    text-align: center;
   }
-  .welcome p {
-    margin: 0 0 var(--agent-space-6);
-    color: var(--color-text-light);
-    max-width: 420px;
-    line-height: 1.6;
+  &.is-full .welcome-title {
+    padding-bottom: 28px;
+    font-size: 26px;
   }
-  /* Plain rows, as wide as the longest one so the group stays centred under the title */
+  &.is-empty .composer-wrap::before,
+  &.is-empty .composer-wrap .composer-hint {
+    display: none;
+  }
+  &.is-empty .composer-wrap .menu {
+    top: 100%;
+    bottom: auto;
+    max-height: calc(100cqh - var(--start-top) - 130px);
+    overflow-y: auto;
+  }
+  .welcome {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: var(--agent-space-2);
+    padding: var(--agent-space-1) var(--agent-space-3) var(--agent-space-2);
+  }
+  &.is-full .welcome {
+    padding: var(--agent-space-2) var(--agent-space-6) var(--agent-space-3);
+  }
   .suggestions {
-    max-width: 100%;
+    min-height: 0;
+    overflow-y: auto;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--agent-space-3);
+    width: 100%;
+    max-width: var(--agent-content-max);
+    margin: 0 auto;
+  }
+  &.is-narrow .suggestions {
+    grid-template-columns: 1fr;
+    gap: var(--agent-space-2);
   }
   // The permission pill keeps its icon and tooltip so the connection chip has room
   &.is-narrow .pill.mode .mode-label {
@@ -2724,30 +2742,61 @@
   }
   .suggestion {
     display: flex;
-    gap: 10px;
-    width: 100%;
-    padding: var(--agent-space-2) var(--agent-space-3);
-    border: 0;
-    border-radius: var(--agent-radius-sm);
-    background: transparent;
-    color: var(--color-text-default);
-    font-size: 14px;
-    line-height: 20px;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding: var(--agent-space-3);
+    border: 1px solid var(--color-border-default);
+    border-radius: var(--agent-radius-md);
+    background: var(--color-bg-normal);
     text-align: left;
+    line-height: 20px;
     cursor: pointer;
   }
   .suggestion:hover {
     background: var(--color-bg-item);
-    color: var(--color-text-title);
+  }
+  .suggestion:focus-visible {
+    outline-offset: -2px;
+  }
+  .suggestion .s-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: var(--agent-space-2);
   }
   .suggestion .s-ico {
-    color: inherit;
+    color: var(--color-text-title);
   }
-  .suggestion code {
-    background: var(--color-bg-code);
-    padding: 0 4px;
-    border-radius: 3px;
+  .suggestion .s-try {
+    padding: 0 10px;
+    border: 1px solid var(--color-border-default);
+    border-radius: 100px;
+    background: var(--color-bg-normal);
+    color: var(--color-text-title);
     font-size: 12px;
+  }
+  .suggestion .s-title {
+    color: var(--color-text-title);
+    font-size: 13px;
+  }
+  .suggestion .s-desc {
+    color: var(--color-text-light);
+    font-size: 12px;
+  }
+  /* One line each when the panel is narrow */
+  &.is-narrow .suggestion {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--agent-space-2);
+    padding: var(--agent-space-2) var(--agent-space-3);
+    .s-head {
+      margin: 0;
+    }
+    .s-try,
+    .s-desc {
+      display: none;
+    }
   }
 
   /* Icon fonts: the font-size per glyph compensates the different ink sizes so a row looks even.

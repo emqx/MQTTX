@@ -37,6 +37,7 @@ const context = (overrides: Record<string, unknown> = {}): any => ({
   closeSkillMenu: methods.closeSkillMenu,
   closeMenus: methods.closeMenus,
   moveMentionSelection: methods.moveMentionSelection,
+  showSelectedOption: methods.showSelectedOption,
   confirmMentionSelection: methods.confirmMentionSelection,
   applyConnection: methods.applyConnection,
   selectConnection: methods.selectConnection,
