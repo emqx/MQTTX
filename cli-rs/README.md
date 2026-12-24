@@ -119,7 +119,7 @@ subscription identifier and `-Wt` and `-Wm` for the will topic and message.
 
 For the build matrix and release checks, see [Releasing a preview](RELEASING.md).
 
-The preview pins FlowSDK 0.8.4. The SDK's Tokio client owns TCP, Rustls, the
+The preview pins FlowSDK 0.8.5. The SDK's Tokio client owns TCP, Rustls, the
 reconnect timer, session state, protocol replay, topic aliases and operation
 receipts. MQTTX maps configuration and SDK events, controls when a command
 stops, and owns scheduling, statistics, exit status and presentation. The
