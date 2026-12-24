@@ -2714,7 +2714,7 @@
     min-height: 0;
     overflow-y: auto;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, 1fr);
     gap: var(--agent-space-3);
     width: 100%;
     max-width: var(--agent-content-max);
@@ -2766,6 +2766,7 @@
     margin-bottom: var(--agent-space-2);
   }
   .suggestion .s-ico {
+    width: auto;
     color: var(--color-text-title);
   }
   .suggestion .s-try {
@@ -2792,6 +2793,9 @@
     padding: var(--agent-space-2) var(--agent-space-3);
     .s-head {
       margin: 0;
+    }
+    .s-ico {
+      width: 20px;
     }
     .s-try,
     .s-desc {

@@ -18,12 +18,7 @@ describe('Agent start page', () => {
       card.trigger('click')
     })
     const sent = wrapper.emitted().suggest.map(([message]) => message)
-    expect(sent.map((message) => message.skill.skill)).to.deep.equal([
-      'zero_emqx',
-      'mqttx_cli',
-      'mqttx_diagnostics',
-      'client_code',
-    ])
+    expect(sent.map((message) => message.skill.skill)).to.deep.equal(['zero_emqx', 'mqttx_diagnostics', 'client_code'])
     expect(sent.every((message) => message.content)).to.equal(true)
     wrapper.destroy()
   })

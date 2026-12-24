@@ -45,18 +45,13 @@ export default class AgentWelcome extends Vue {
       skill: 'zero_emqx',
     },
     {
-      key: 'cli',
-      prompt: 'Give me the MQTTX CLI command to subscribe with my current connection',
-      skill: 'mqttx_cli',
-    },
-    {
       key: 'diagnose',
       prompt: 'Find out why my connection fails to connect',
       skill: 'mqttx_diagnostics',
     },
     {
       key: 'clientCode',
-      prompt: 'Write Python client code for my current connection',
+      prompt: 'Write C client code for my current connection',
       skill: 'client_code',
     },
   ]
