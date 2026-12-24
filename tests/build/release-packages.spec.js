@@ -224,6 +224,72 @@ if (process.platform !== 'win32') {
       assert.strictEqual(release('published', { GITHUB_REF: `refs/tags/v${test}` }).status, 1)
     })
 
+    it('stages a preview draft once and leaves S3 untouched', () => {
+      const preview = '0.1.0-preview-rs.1'
+      const tag = 'cli-rs-v' + preview
+      const names = ['linux', 'macos', 'win'].flatMap((os) =>
+        ['x64', 'arm64'].map((arch) => `mqttx-cli-rs-${os}-${arch}${os === 'win' ? '.exe' : ''}`),
+      )
+      fs.emptyDirSync(file(''))
+      for (const name of names) fs.writeFileSync(file(name), name)
+      fs.writeFileSync(
+        file('SHA256SUMS'),
+        names.map((name) => createHash('sha256').update(name).digest('hex') + '  ' + name + '\n').join(''),
+      )
+      fs.writeFileSync(path.join(work, 'notes.md'), 'Preview')
+      const stage = (ref) =>
+        spawnSync(process.execPath, [path.join(root, 'scripts/stage-release.js'), 'preview', preview, ...names], {
+          cwd: file(''),
+          encoding: 'utf8',
+          env: {
+            PATH: work + '/bin:' + process.env.PATH,
+            ROOT: work,
+            GH_REPO: 'emqx/MQTTX',
+            GITHUB_EVENT_NAME: 'push',
+            GITHUB_REF: 'refs/tags/' + ref,
+            GITHUB_SHA: 'abc123',
+          },
+        })
+      assert.notStrictEqual(stage('v' + preview).status, 0)
+      assert(!fs.existsSync(path.join(work, 'draft')))
+      const result = stage(tag)
+      assert.strictEqual(result.status, 0, result.stderr)
+      const log = fs.readFileSync(path.join(work, 'log'), 'utf8')
+      assert.match(log, /--draft .*--notes-file .*--prerelease --latest=false/)
+      assert.match(log, /github 6\ngithub 1\n$/)
+      assert.deepStrictEqual(fs.readdirSync(path.join(work, 'cdn')), [])
+      const retry = stage(tag)
+      assert.notStrictEqual(retry.status, 0)
+      assert.match(retry.stderr, /release already exists/)
+      assert.strictEqual(fs.readFileSync(path.join(work, 'log'), 'utf8'), log)
+    })
+
+    it('registers the regular release with the original repository and tag only', () => {
+      const script = path.join(root, 'scripts/release-register.sh')
+      fs.writeFileSync(
+        path.join(work, 'bin/curl'),
+        `#!/bin/sh
+set -eu
+while [ "$1" != --json ]; do shift; done
+[ "$3" = https://www.emqx.com/api/v1/github_releases ]
+echo "$2" > "$ROOT/payload"
+echo '{"code":200,"data":true,"success":true}'
+`,
+      )
+      const env = {
+        PATH: work + '/bin:' + process.env.PATH,
+        ROOT: work,
+        GH_REPO: 'emqx/MQTTX',
+        TOKEN: 'test',
+        GITHUB_EVENT_NAME: 'release',
+        GITHUB_REF_NAME: 'v1.14.1',
+      }
+      const result = spawnSync('bash', [script], { env, encoding: 'utf8' })
+      assert.strictEqual(result.status, 0, result.stderr)
+      assert.deepStrictEqual(fs.readJsonSync(path.join(work, 'payload')), { repo: 'emqx/MQTTX', tag: 'v1.14.1' })
+      assert.notStrictEqual(spawnSync('bash', [script], { env: { ...env, GITHUB_REF_NAME: 'v1.14.1-test' } }).status, 0)
+    })
+
     it('never stages a manual run or a mismatched tag', () => {
       for (const env of [{ GITHUB_EVENT_NAME: 'workflow_dispatch' }, { GITHUB_REF: 'refs/tags/v1.14.1-test' }]) {
         const { status, log } = release('stable', env)
