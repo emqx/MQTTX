@@ -3,31 +3,43 @@ import { tool, ToolSet } from 'ai'
 import type { IPublishPacket } from 'mqtt'
 import { matchTopicMethod } from '@/utils/topicMatch'
 import { AgentToolDeps } from './types'
-import { BatchSummary, receivedBatch, storedBatch } from './batch'
+import { BatchContent, receivedBatch, storedBatch } from './batch'
 import { now, truncatePayload, withTimeout } from './helpers'
 import { assertConnected, publishInput, publishMessage, QoS } from './publish'
 import { emitAgentDataChanged } from '../agentEvents'
 
 const SUBSCRIBE_TIMEOUT = 15000
 
-interface ReceivedMessage {
-  topic: string
+interface PayloadContent {
   payload: string
+  encoding?: 'base64'
+  truncated?: boolean
+}
+
+type ReceivedMessage = (PayloadContent | BatchContent) & {
+  topic: string
   qos: QoS
   retain: boolean
   direction: 'received'
   createAt: string
-  encoding?: 'base64' | 'hex'
-  batch?: BatchSummary
 }
 
 /** Decodes an inbound payload, falling back to base64 when it is not valid UTF-8 */
-const decodePayload = (buffer: Buffer | string): Pick<ReceivedMessage, 'payload' | 'encoding'> => {
+const decodePayload = (buffer: Buffer | string): PayloadContent => {
   const data = Buffer.isBuffer(buffer) ? buffer : Buffer.from(String(buffer))
   try {
-    return { payload: new TextDecoder('utf-8', { fatal: true }).decode(data) }
+    return truncatePayload(new TextDecoder('utf-8', { fatal: true }).decode(data))
   } catch {
-    return { payload: data.toString('base64'), encoding: 'base64' }
+    return { ...truncatePayload(data.toString('base64')), encoding: 'base64' }
+  }
+}
+
+const parseMeta = (meta?: string): Record<string, any> => {
+  try {
+    return JSON.parse(meta || '{}') ?? {}
+  } catch {
+    // Imported messages can have any text here
+    return {}
   }
 }
 
@@ -130,15 +142,20 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
       })
       return {
         total: result.total,
-        messages: result.list.map((message) => ({
-          topic: message.topic,
-          ...truncatePayload(message.payload),
-          qos: message.qos,
-          retain: message.retain,
-          direction: message.out ? 'published' : 'received',
-          createAt: message.createAt,
-          ...storedBatch(message.meta),
-        })),
+        messages: result.list.map((message) => {
+          const meta = parseMeta(message.meta)
+          return {
+            topic: message.topic,
+            ...(storedBatch(message, meta) ?? truncatePayload(message.payload)),
+            qos: message.qos,
+            retain: message.retain,
+            direction: message.out ? 'published' : 'received',
+            createAt: message.createAt,
+            // Without them a script that returns its input looks as if it never ran
+            script: meta.functionName,
+            schema: meta.schemaName,
+          }
+        }),
       }
     },
   }),
@@ -180,11 +197,9 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
         }
         const handler = (topic: string, payload: Buffer, packet?: Partial<IPublishPacket>) => {
           if (input.topic && !matchTopicMethod(input.topic, topic)) return
-          const decoded = receivedBatch(deps, mqttVersion, topic, payload, packet) ?? decodePayload(payload)
           messages.push({
             topic,
-            ...decoded,
-            ...truncatePayload(decoded.payload),
+            ...(receivedBatch(deps, mqttVersion, topic, payload, packet) ?? decodePayload(payload)),
             qos: (packet?.qos ?? 0) as QoS,
             retain: packet?.retain ?? false,
             direction: 'received',

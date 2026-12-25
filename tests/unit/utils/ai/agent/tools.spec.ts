@@ -465,13 +465,15 @@ describe('MQTT tools', () => {
     const messages = ['one', '{"seq":2}']
     const payload = encodeBatchPayload(messages.map((message) => Buffer.from(message)))
     const properties = { userProperties: { 'batch-format': 'v1', 'batch-size': '2' } }
-    /** What get_messages returns for stored messages with this metadata */
-    const readStored = async (metas: (string | undefined)[]): Promise<any[]> => {
-      const list = metas.map((meta) => ({ topic: 'a/b', payload: 'x', meta }))
+    /** What get_messages returns for these stored messages */
+    const readMessages = async (stored: object[]): Promise<any[]> => {
+      const list = stored.map((message) => ({ topic: 'a/b', payload: 'x', ...message }))
       deps.services.messageService.get = async () => ({ total: list.length, list } as any)
       const { get_messages } = createMessagingTools(deps)
       return ((await get_messages.execute!({ connectionId: 'c1' } as any, {} as any)) as any).messages
     }
+    const batchMeta = (batch: object = {}, meta: object = {}) =>
+      JSON.stringify({ batch: { carrier: 'property', logicalTopic: 'a/b', count: 2, ...batch }, ...meta })
     const publish = async (input: object = {}): Promise<any> =>
       createBatchTools(deps).publish_batch.execute!(
         { connectionId: 'c1', topic: 'a/b', messages, ...input } as any,
@@ -520,33 +522,68 @@ describe('MQTT tools', () => {
 
     it('keeps the other stored messages when one has invalid metadata', async () => {
       const metas = ['not-json', 'null', undefined]
-      const stored = await readStored(metas)
+      const stored = await readMessages(metas.map((meta) => ({ meta })))
 
       expect(stored.map(({ payload, batch }: any) => [payload, batch])).to.deep.equal(metas.map(() => ['x', undefined]))
     })
 
-    it('names the format of stored batches', async () => {
-      const batch = { carrier: 'property', logicalTopic: 'a/b', count: 2 }
-      const metas = [
-        { batch, msgType: 'Hex' },
-        { batch: { ...batch, payloadType: 'Base64' } },
-        { batch: { ...batch, error: 'TRUNCATED_ITEM' }, msgType: 'Plaintext' },
-      ]
-      const stored = await readStored(metas.map((meta) => JSON.stringify(meta)))
-
-      expect(stored.map(({ batch, encoding }: any) => [batch.payloadType, encoding])).to.deep.equal([
-        ['Hex', undefined],
-        ['Base64', undefined],
-        // A batch that cannot be decoded is stored as a hex preview
-        [undefined, 'hex'],
+    it('returns every message of a stored batch with its position', async () => {
+      const [received, published] = await readMessages([
+        { payload: JSON.stringify(messages), meta: batchMeta({}, { msgType: 'Plaintext', payloadBytes: 14 }) },
+        { payload: messages.join('\n'), out: true, meta: batchMeta({ payloadType: 'JSON' }) },
       ])
+
+      const numbered = { '1/2': 'one', '2/2': '{"seq":2}' }
+      const batch = { logicalTopic: 'a/b', count: 2, messages: numbered }
+      expect(received.batch).to.deep.equal({ ...batch, payloadType: 'Plaintext' })
+      expect(published.batch).to.deep.equal({ ...batch, payloadType: 'JSON' })
+      expect(received).not.to.have.any.keys('payload', 'truncated')
     })
 
-    it('marks stored batches with their message count', async () => {
-      const meta = { batch: { carrier: 'property', logicalTopic: 'a/b', count: 2 }, payloadBytes: 14 }
-      const [stored] = await readStored([JSON.stringify(meta)])
+    it('counts the messages that a summary did not store', async () => {
+      const meta = batchMeta({ count: 300, summary: true })
+      const [stored] = await readMessages([{ payload: JSON.stringify(['a', { b64: '/w==' }]), meta }])
 
-      expect(stored.batch).to.deep.equal({ logicalTopic: 'a/b', count: 2 })
+      expect(stored.batch.messages).to.deep.equal({ '1/300': 'a', '2/300': { b64: '/w==' } })
+      expect(stored.batch).to.include({ count: 300, summary: true })
+    })
+
+    it('cuts a long batch at the length limit of one payload', async () => {
+      const long = ['x'.repeat(1500), 'y'.repeat(1500), 'z']
+      const many = Array.from({ length: 5000 }, () => '')
+      const [cut, short] = await readMessages([
+        { payload: JSON.stringify(long), meta: batchMeta({ count: 3 }) },
+        { payload: JSON.stringify(many), meta: batchMeta({ count: 5000 }) },
+      ])
+
+      expect(cut.truncated).to.equal(true)
+      expect(Object.keys(cut.batch.messages)).to.deep.equal(['1/3', '2/3'])
+      expect(cut.batch.messages['1/3']).to.equal(long[0])
+      expect(cut.batch.messages['2/3']).to.match(/^y{490,500}$/)
+      // The positions count as well, or thousands of empty messages would not be cut
+      expect(short.truncated).to.equal(true)
+      expect(Object.keys(short.batch.messages).join('')).to.have.length.within(1900, 2000)
+    })
+
+    it('returns a stored batch as it is when it cannot be split', async () => {
+      const [undecoded, imported] = await readMessages([
+        { payload: '00ff', meta: batchMeta({ error: 'TRUNCATED_ITEM' }, { msgType: 'Plaintext' }) },
+        { payload: 'not-json', meta: batchMeta() },
+      ])
+
+      // A batch that cannot be decoded is stored as a hex preview
+      expect(undecoded).to.include({ payload: '00ff', encoding: 'hex' })
+      expect(undecoded.batch).to.deep.equal({ logicalTopic: 'a/b', count: 2, error: 'TRUNCATED_ITEM' })
+      expect(imported.payload).to.equal('not-json')
+      expect(imported.batch.count).to.equal(2)
+    })
+
+    it('names the script and schema that a message went through', async () => {
+      const meta = JSON.stringify({ functionName: 'expand.js', schemaName: 'test.proto' })
+      const [scripted, plain] = await readMessages([{ meta }, {}])
+
+      expect(scripted).to.include({ payload: 'x', script: 'expand.js', schema: 'test.proto' })
+      expect([plain.script, plain.schema]).to.deep.equal([undefined, undefined])
     })
 
     it('keeps the MQTT version of the connection it waits on when another one is opened', async () => {
@@ -555,7 +592,7 @@ describe('MQTT tools', () => {
       const pending = createMessagingTools(deps).wait_for_messages.execute!({ connectionId: 'c1' } as any, {} as any)
       current.record = { ...connection, id: 'c2', mqttVersion: '3.1.1' }
       client.emit('message', 'a/b', payload, { qos: 1, properties })
-      expect(((await pending) as any).messages[0].batch).to.deep.equal({ count: 2, logicalTopic: 'a/b' })
+      expect(((await pending) as any).messages[0].batch).to.include({ count: 2, logicalTopic: 'a/b' })
     })
 
     it('decodes waited batches on MQTT 5.0 and 3.1.1', async () => {
@@ -566,13 +603,12 @@ describe('MQTT tools', () => {
         client.emit('message', topic, payload, packet)
         return ((await pending) as any).messages[0]
       }
+      const batch = { count: 2, logicalTopic: 'a/b', messages: { '1/2': 'one', '2/2': '{"seq":2}' } }
       const property = await wait('a/b', payload, { qos: 1, properties }, '5.0')
-      expect(JSON.parse(property.payload)).to.deep.equal(messages)
-      expect(property.batch).to.deep.equal({ count: 2, logicalTopic: 'a/b' })
+      expect(property.batch).to.deep.equal(batch)
 
       const topic = await wait('$batch/2/a/b', payload, { qos: 1 }, '3.1.1')
-      expect(JSON.parse(topic.payload)).to.deep.equal(messages)
-      expect(topic.batch).to.deep.equal({ count: 2, logicalTopic: 'a/b' })
+      expect(topic.batch).to.deep.equal(batch)
 
       const broken = await wait('$batch/3/a/b', payload, { qos: 1 }, '3.1.1')
       expect(broken).to.include({ payload: payload.toString('hex'), encoding: 'hex' })
