@@ -1436,11 +1436,8 @@
   }
   .step-row .tool-name,
   .steps-head .tool-names {
-    font-family: var(--agent-mono);
-    font-size: 11px;
-    color: var(--color-text-tips);
-    background: transparent;
-    padding: 0;
+    font-size: 12px;
+    color: var(--color-text-light);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

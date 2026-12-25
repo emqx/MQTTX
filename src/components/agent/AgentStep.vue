@@ -12,7 +12,7 @@
       </span>
       <i class="step-cat-ico" :class="toolMeta.icon" aria-hidden="true"></i>
       <span class="label" :class="{ shimmer: part.state === 'running' }" v-html="label"></span>
-      <code v-if="showsToolName" class="tool-name">{{ part.toolName }}</code>
+      <span v-if="showsToolName" class="tool-name">{{ part.toolName }}</span>
       <span v-if="stateBadge" class="step-badge" :class="`tone-${stateBadge.tone}`">{{ $t(stateBadge.i18nKey) }}</span>
       <a v-if="viewConnectionId" class="view" href="javascript:;" @click.stop="$emit('view', viewConnectionId)">{{
         $t('agent.view')
