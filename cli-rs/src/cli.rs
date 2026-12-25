@@ -252,6 +252,14 @@ pub struct PublishProps {
     pub payload_size: Option<String>,
 }
 
+impl PublishProps {
+    pub fn generated_size(&self, message: &str) -> Option<&str> {
+        self.payload_size
+            .as_deref()
+            .filter(|s| !s.is_empty() && message == "Hello From MQTTX CLI")
+    }
+}
+
 #[derive(Args, Debug)]
 pub struct PubCmd {
     #[arg(short = 't', long, value_parser = crate::arguments::publish_topic, value_name = "TOPIC", required = true, help = "the message topic")]
@@ -326,8 +334,10 @@ pub struct SubCmd {
     #[arg(
         long,
         requires = "file_write",
+        num_args = 0..=1,
+        default_missing_value = "true",
         value_name = "TEXT",
-        help = "append this text after each payload (default newline, use '' for none)"
+        help = "append a separator (default newline, '' for none, bare flag appends 'true')"
     )]
     pub delimiter: Option<String>,
     #[arg(long = "output-mode", value_name = "default/clean", default_value = "default", value_parser = ["default", "clean"], help = "use clean for a JSON message stream")]

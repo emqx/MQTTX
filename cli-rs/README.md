@@ -89,9 +89,13 @@ format. All benchmark clients reuse the same bytes for each publish.
 
 `--file-write` opens or creates the file in append mode. By default it writes
 the original bytes followed by a newline for each message. Use `--delimiter`
-with a literal string or `''` for no separator. An explicit format such as
+with a literal string or `''` for no separator. A bare `--delimiter` appends
+the text `true`, matching the Node CLI. An explicit format such as
 `-f base64` writes the formatted payload. Terminal output and `--output-mode clean`
-still work independently. File errors exit with status 1.
+still work independently. Binary file extensions such as `.bin` and `.pcap`
+select `-f binary` unless you specify a format. In this mode, clean JSON
+includes the original bytes in both `payload.data` and `packet.payload.data`.
+Other extensions default to UTF-8 display text. File errors exit with status 1.
 
 ## Scripts and failure handling
 
@@ -134,7 +138,7 @@ still work independently. File errors exit with status 1.
 - `bench pub` starts publishing only after all clients connect. With a
   combined target of at most 100,000 messages/s and payloads up to 4 KiB,
   the default is a single Tokio event loop. This keeps pacing and write
-  confirmations on the same thread. Higher targets and larger payloads
+  confirmations on the same thread. Higher targets, larger payloads and pipes
   use the worker pool. Set `TOKIO_WORKER_THREADS` to use a specific pool
   size on any workload. These choices do not change the requested rate,
   connection count or in-flight limit.

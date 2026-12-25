@@ -183,20 +183,21 @@ pub fn use_current_thread(c: &BenchPubCmd) -> bool {
     let Ok(period) = publish_interval(c.message_interval) else {
         return false;
     };
-    let bytes = match generated_size(c) {
-        Some(size) => payload::parse_size(size).unwrap_or(usize::MAX),
-        None => c.message.len(),
-    };
     const MAX_RATE: f64 = 100_000.0;
     const MAX_PAYLOAD: usize = 4096;
-    bytes <= MAX_PAYLOAD && f64::from(c.bench.count) <= MAX_RATE * period.as_secs_f64()
-}
-
-fn generated_size(c: &BenchPubCmd) -> Option<&str> {
-    c.props
-        .payload_size
-        .as_deref()
-        .filter(|s| !s.is_empty() && c.message == "Hello From MQTTX CLI")
+    if f64::from(c.bench.count) > MAX_RATE * period.as_secs_f64() {
+        return false;
+    }
+    // File input overrides -m and -S. Never open a pipe to estimate its size.
+    if let Some(path) = &c.props.file_read {
+        return path
+            .metadata()
+            .is_ok_and(|m| m.is_file() && m.len() <= MAX_PAYLOAD as u64);
+    }
+    match c.props.generated_size(&c.message) {
+        Some(size) => payload::parse_size(size).is_ok_and(|n| n <= MAX_PAYLOAD),
+        None => c.message.len() <= MAX_PAYLOAD,
+    }
 }
 
 // Preserve the phase set by each client's CONNACK without waking up on
@@ -546,7 +547,7 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
         Ok(o) => Arc::new(o),
         Err(e) => return exit_err(&e),
     };
-    let body = match publish_body(&c.props, &c.message).await {
+    let body = match publish_body(&c.props, c.message).await {
         Ok(bytes) => Bytes::from(bytes),
         Err(e) => return exit_err(&e),
     };
@@ -836,6 +837,9 @@ mod tests {
         assert!(!use_current_thread(&c));
         c.message = "explicit message".into();
         assert!(use_current_thread(&c));
+        c.props.file_read = Some(std::env::current_exe().unwrap());
+        assert!(!use_current_thread(&c));
+        c.props.file_read = None;
         c.message = "a".repeat(8192);
         assert!(!use_current_thread(&c));
     }

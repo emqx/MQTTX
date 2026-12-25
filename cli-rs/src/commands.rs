@@ -205,7 +205,7 @@ pub async fn conn(mut c: ConnCmd) -> i32 {
 }
 
 /// Resolve one payload before connecting, even for a multi-client benchmark.
-pub async fn publish_body(props: &PublishProps, message: &str) -> Result<Vec<u8>, String> {
+pub async fn publish_body(props: &PublishProps, message: String) -> Result<Vec<u8>, String> {
     if let Some(path) = &props.file_read {
         // Opening or reading a pipe can block while bench is waiting for Ctrl+C.
         let input = path.clone();
@@ -213,16 +213,14 @@ pub async fn publish_body(props: &PublishProps, message: &str) -> Result<Vec<u8>
             .await
             .map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
     }
-    match &props.payload_size {
-        Some(size) if !size.is_empty() && message == "Hello From MQTTX CLI" => {
-            payload::generate(size)
-        }
-        _ => Ok(message.as_bytes().to_vec()),
+    match props.generated_size(&message) {
+        Some(size) => payload::generate(size),
+        None => Ok(message.into_bytes()),
     }
 }
 
 /// Validate one-shot payloads before opening a connection with a potential Will.
-async fn bodies(c: &PubCmd) -> Result<Vec<Vec<u8>>, String> {
+async fn bodies(c: &mut PubCmd) -> Result<Vec<Vec<u8>>, String> {
     let body = if c.stdin {
         let mut buf = vec![];
         tokio::io::stdin()
@@ -240,7 +238,7 @@ async fn bodies(c: &PubCmd) -> Result<Vec<Vec<u8>>, String> {
         }
         buf
     } else {
-        publish_body(&c.props, &c.message).await?
+        publish_body(&c.props, std::mem::take(&mut c.message)).await?
     };
     match c.format.as_deref() {
         None | Some("binary") => Ok(vec![body]),
@@ -302,7 +300,7 @@ pub async fn publish(mut c: PubCmd) -> i32 {
     let messages = if interactive {
         Vec::new()
     } else {
-        match bodies(&c).await {
+        match bodies(&mut c).await {
             Ok(v) => v,
             Err(e) => return exit_err(&e),
         }
@@ -502,6 +500,9 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
         Err(e) => return exit_err(&e),
     };
     let mut output = if let Some(path) = &c.file_write {
+        if c.format.is_none() && payload::binary_file(path) {
+            c.format = Some("binary".into());
+        }
         match OpenOptions::new().create(true).append(true).open(path) {
             Ok(file) => Some((path, file)),
             Err(e) => return exit_err(&format!("Cannot open {}: {e}", path.display())),
