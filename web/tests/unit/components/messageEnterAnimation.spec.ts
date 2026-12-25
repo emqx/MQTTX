@@ -23,8 +23,8 @@ const message = (index: number, out = false) =>
 
 describe('Web new message animation', () => {
   const { matchMedia } = window
-  const { requestAnimationFrame } = env
-  const performanceNow = performance.now
+  // Replaced as a whole, because Node 18 ignores a new `performance.now`
+  const { requestAnimationFrame, performance } = env
   const { animate, getBoundingClientRect } = Element.prototype
   let wrapper: Wrapper<Vue>
   let page: any
@@ -43,7 +43,7 @@ describe('Web new message animation', () => {
     reducedMotion = false
     now = 1000
     rowTop = 0
-    performance.now = () => now
+    env.performance = { now: () => now }
     env.requestAnimationFrame = (callback: () => void) => setTimeout(callback, 10)
     window.matchMedia = (() => ({ matches: reducedMotion })) as any
     Element.prototype.animate = function (this: HTMLElement, { transform }: any, { delay }: any) {
@@ -79,7 +79,7 @@ describe('Web new message animation', () => {
   afterEach(() => {
     wrapper.destroy()
     window.matchMedia = matchMedia
-    performance.now = performanceNow
+    env.performance = performance
     env.requestAnimationFrame = requestAnimationFrame
     Element.prototype.animate = animate
     Element.prototype.getBoundingClientRect = getBoundingClientRect
