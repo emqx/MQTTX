@@ -8,10 +8,7 @@
         class="suggestion"
         @click="$emit('suggest', message(s))"
       >
-        <span class="s-head">
-          <i class="s-ico" :class="skillIcons[s.skill]"></i>
-          <span class="s-try">{{ $t('agent.trySuggestion') }}</span>
-        </span>
+        <i class="s-ico" :class="skillIcons[s.skill]"></i>
         <span class="s-title">{{ $t(`agent.suggestions.${s.skill}`) }}</span>
         <span class="s-desc">{{ $t(`agent.suggestionDetails.${s.skill}`) }}</span>
       </button>

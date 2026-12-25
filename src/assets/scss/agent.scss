@@ -2711,7 +2711,7 @@
     padding: var(--agent-space-2) var(--agent-space-3);
   }
   &.is-full .welcome {
-    padding: 20px var(--agent-space-6) var(--agent-space-3);
+    padding: var(--agent-space-3) var(--agent-space-6);
   }
   .suggestions {
     min-height: 0;
@@ -2751,9 +2751,9 @@
     flex-direction: column;
     gap: var(--agent-space-1);
     min-width: 0;
-    padding: 14px 14px 18px;
+    padding: 14px;
     border: 1px solid var(--color-border-default);
-    border-radius: var(--agent-radius-lg);
+    border-radius: var(--agent-radius-md);
     background: var(--color-bg-normal);
     text-align: left;
     line-height: 20px;
@@ -2765,23 +2765,10 @@
   .suggestion:focus-visible {
     outline-offset: -2px;
   }
-  .suggestion .s-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 14px;
-  }
   .suggestion .s-ico {
+    margin-bottom: var(--agent-space-2);
     line-height: 20px;
-    color: var(--color-text-title);
-  }
-  .suggestion .s-try {
-    padding: 2px 12px;
-    border: 1px solid var(--color-border-default);
-    border-radius: 100px;
-    background: var(--color-bg-normal);
-    color: var(--color-text-title);
-    font-size: 12px;
+    color: var(--color-main-green);
   }
   .suggestion .s-title {
     color: var(--color-text-title);
@@ -2790,17 +2777,12 @@
   .suggestion .s-desc {
     color: var(--color-text-light);
     font-size: 12px;
+    text-wrap: balance;
   }
   &.is-full .suggestion {
-    padding: 18px 18px 28px;
-    .s-head {
-      margin-bottom: 20px;
-    }
+    padding: var(--agent-space-4);
     .s-title {
       font-size: 14px;
-    }
-    .s-desc {
-      font-size: 13px;
     }
   }
   /* One line each when the panel is narrow */
@@ -2809,15 +2791,11 @@
     align-items: center;
     gap: var(--agent-space-2);
     padding: var(--agent-space-2) var(--agent-space-3);
-    border-radius: var(--agent-radius-md);
-    .s-head {
-      margin: 0;
-    }
     .s-ico {
       width: 20px;
+      margin: 0;
       text-align: center;
     }
-    .s-try,
     .s-desc {
       display: none;
     }

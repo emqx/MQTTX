@@ -1546,14 +1546,6 @@ export default {
       ko: '현재 연결에 바로 쓸 수 있는 전체 코드를 생성합니다',
     },
   },
-  trySuggestion: {
-    zh: '开始',
-    en: 'Try',
-    tr: 'Dene',
-    ja: '試す',
-    hu: 'Próba',
-    ko: '써보기',
-  },
   skills: {
     remove: {
       zh: '移除技能',
