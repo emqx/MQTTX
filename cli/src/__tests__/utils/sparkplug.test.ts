@@ -1,4 +1,4 @@
-import { decodeSparkplug, encodeSparkplug } from '../../utils/sparkplug'
+import { decodeSparkplug, encodeSparkplug } from '../../shared/sparkplug'
 import convertPayload from '../../utils/convertPayload'
 
 describe('Sparkplug B', () => {

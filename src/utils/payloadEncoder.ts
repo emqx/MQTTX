@@ -1,7 +1,7 @@
 import cbor from 'cbor'
 import { pack, unpack } from 'msgpackr'
 import validFormatJson from './validFormatJson'
-import { decodeSparkplug, encodeSparkplug } from './sparkplug'
+import { decodeSparkplug, encodeSparkplug } from '../../cli/src/shared/sparkplug'
 import { jsonStringify } from './jsonUtils'
 
 export const willPayloadTypeOptions: PayloadType[] = ['Plaintext', 'JSON', 'Base64', 'Hex', 'CBOR', 'MsgPack']
