@@ -105,8 +105,11 @@ export const filterConnections = (
       return byNameThenId(a, b)
     })
 
-/** One line telling the model which connections the user mentioned; name and id only */
+/**
+ * One line telling the model which connections a message is about; name and id only.
+ * The user did not type the current one, so it does not say "mentioned by the user".
+ */
 export const renderConnectionPrompt = (mentions: Array<{ connectionId: string; name: string }>): string => {
   const list = mentions.map((mention) => `"${mention.name}" (id: ${mention.connectionId})`).join(', ')
-  return `[Connections mentioned by the user: ${list}] Read them with get_connection before using them.`
+  return `[Connections attached to this message: ${list}] Read them with get_connection before using them.`
 }

@@ -184,7 +184,7 @@
     </div>
 
     <div class="composer">
-      <div v-if="selectedSkill || selectedConnections.length || attachments.length" class="composer-tray">
+      <div v-if="selectedSkill || mentionedConnections.length || attachments.length" class="composer-tray">
         <div v-if="selectedSkill" class="skill-chip" data-test="skill-chip">
           <i class="chip-ico" :class="skillIcon(selectedSkill.skill)"></i>
           <span class="chip-name" :title="skillChipLabel">{{ skillChipLabel }}</span>
@@ -193,7 +193,7 @@
           </button>
         </div>
         <div
-          v-for="connection in selectedConnections"
+          v-for="connection in mentionedConnections"
           :key="connection.id"
           class="mention-chip"
           data-test="connection-chip"
@@ -394,7 +394,7 @@ export default class AgentComposer extends Vue {
   @Prop({ default: DEFAULT_AGENT_REASONING }) readonly agentReasoning!: AgentReasoning
   /** Connections offered by the `@` menu */
   @Prop({ default: () => [] }) readonly connections!: ConnectionMention[]
-  /** Id of the connection the user is looking at; its mention is listed first */
+  /** Id of the connection the user is looking at; it is listed first and mentioned by default */
   @Prop({ default: '' }) readonly currentConnectionId!: string
   /** Tokens in the context of the conversation on screen; 0 hides the meter */
   @Prop({ default: 0 }) readonly contextTokens!: number
@@ -434,6 +434,8 @@ export default class AgentComposer extends Vue {
   private mentionQuery: MentionQuery | null = null
   private mentionDismissed = false
   private selectedConnections: Array<{ id: string; name: string }> = []
+  /** The user took the current connection out of the input */
+  private currentRemoved = false
 
   get modelLabel(): string {
     return getModelLabel(this.model)
@@ -564,6 +566,17 @@ export default class AgentComposer extends Vue {
     return filterConnections(this.mentionQuery?.query ?? '', this.connections, this.currentConnectionId)
   }
 
+  /** What the chips show and a message carries: the user's own choice, or else the current connection */
+  get mentionedConnections(): Array<{ id: string; name: string }> {
+    if (this.selectedConnections.length || this.currentRemoved) return this.selectedConnections
+    return this.connections.filter(({ id }) => id === this.currentConnectionId).map(({ id, name }) => ({ id, name }))
+  }
+
+  @Watch('currentConnectionId')
+  private onCurrentConnectionChanged() {
+    this.currentRemoved = false
+  }
+
   private connectionEndpointOf(connection: ConnectionMention): string {
     return connectionEndpoint(connection)
   }
@@ -645,12 +658,14 @@ export default class AgentComposer extends Vue {
   /** Adds a connection once, so mentioning the same connection twice keeps one chip */
   private selectConnection(connection: { id: string; name: string }) {
     if (!connection.id) return
+    if (connection.id === this.currentConnectionId) this.currentRemoved = false
     if (this.selectedConnections.some((selected) => selected.id === connection.id)) return
     this.selectedConnections.push({ ...connection })
   }
 
   private removeConnection(id: string) {
     this.selectedConnections = this.selectedConnections.filter((connection) => connection.id !== id)
+    if (id === this.currentConnectionId) this.currentRemoved = true
   }
 
   /** The `@word` is only complete once the IME composition ended */
@@ -756,6 +771,8 @@ export default class AgentComposer extends Vue {
     const outgoing = this.snapshotDraft()
     if (!outgoing) return null
     outgoing.content = outgoing.content.replace(/\s+/g, ' ').trim()
+    // A draft keeps only what the user chose, a message also the connection that was current when it was sent
+    outgoing.connections = this.mentionedConnections.map((connection) => ({ ...connection }))
     if (containsPem(outgoing.content)) {
       this.warn('agent.attachments.needsFile')
       return null

@@ -569,7 +569,7 @@ describe('messageParts', () => {
 
       const text = (messages[0] as { content: any[] }).content[0].text
       expect(text).to.equal(
-        '[Connections mentioned by the user: "Local broker" (id: c1), "Prod" (id: c2)] ' +
+        '[Connections attached to this message: "Local broker" (id: c1), "Prod" (id: c2)] ' +
           'Read them with get_connection before using them.\n' +
           'connect to it',
       )
@@ -591,8 +591,8 @@ describe('messageParts', () => {
 
       const text = (messages[0] as { content: any[] }).content[0].text
       expect(text.indexOf('[Skill selected by the user')).to.equal(0)
-      expect(text.indexOf('[Connections mentioned by the user')).to.be.greaterThan(0)
-      expect(text.indexOf('[Connections mentioned by the user')).to.be.lessThan(text.indexOf('check it'))
+      expect(text.indexOf('[Connections attached to this message')).to.be.greaterThan(0)
+      expect(text.indexOf('[Connections attached to this message')).to.be.lessThan(text.indexOf('check it'))
     })
 
     it('should send a user message that only mentions a connection', () => {
@@ -609,7 +609,7 @@ describe('messageParts', () => {
         {
           type: 'text',
           text:
-            '[Connections mentioned by the user: "Local broker" (id: c1)] ' +
+            '[Connections attached to this message: "Local broker" (id: c1)] ' +
             'Read them with get_connection before using them.',
         },
       ])

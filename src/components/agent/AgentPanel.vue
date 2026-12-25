@@ -349,9 +349,20 @@ export default class AgentPanel extends Vue {
     return this.isResponseStream ? this.conversationId : null
   }
 
-  /** Id of the connection the user is looking at, so its mention is listed first */
+  /** The connection the user is looking at */
+  get currentConnection(): { id: string; name: string } | null {
+    const view = connectionBridge.current()
+    return view && { id: view.connectionId, name: view.record.name }
+  }
+
   get currentConnectionId(): string {
-    return connectionBridge.current()?.connectionId ?? ''
+    return this.currentConnection?.id ?? ''
+  }
+
+  /** The input shows it by name, and one that was just created or renamed is not in the list yet */
+  @Watch('currentConnection')
+  private onCurrentConnectionChanged(current: { id: string; name: string } | null) {
+    if (this.showAgent && current && this.connectionNames[current.id] !== current.name) this.refreshConnectionsQuietly()
   }
 
   /** Id -> name, for the tool steps and the chips of sent messages */
