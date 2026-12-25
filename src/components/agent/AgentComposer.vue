@@ -256,7 +256,7 @@
           :aria-label="$t('agent.attachments.add')"
           @click="openFilePicker"
         >
-          <i class="el-icon-paperclip"></i>
+          <i class="el-icon-plus"></i>
         </button>
         <button
           class="pill mode"
@@ -293,7 +293,7 @@
           data-test="queue-send"
           @click="enqueue"
         >
-          <i class="el-icon-plus"></i>
+          <i class="el-icon-position"></i>
         </button>
         <button
           v-if="isResponseStreaming"
