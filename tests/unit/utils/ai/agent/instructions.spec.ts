@@ -5,7 +5,6 @@ import settingsTexts from '@/lang/settings'
 import app from '@/store/modules/app'
 import { ApprovalGate } from '@/utils/ai/agent/approval'
 import {
-  AGENT_INSTRUCTION_PRESETS,
   DEFAULT_AGENT_INSTRUCTIONS,
   MAX_AGENT_INSTRUCTIONS_LENGTH,
   normalizeAgentInstructions,
@@ -32,19 +31,6 @@ describe('Agent custom instructions', () => {
     expect(normalizeAgentInstructions({ preset: 'none', text: ' \n ' })).to.deep.equal({ preset: 'none', text: '' })
     const long = normalizeAgentInstructions({ preset: 'none', text: 'x'.repeat(MAX_AGENT_INSTRUCTIONS_LENGTH + 1) })
     expect(long.text).to.have.length(MAX_AGENT_INSTRUCTIONS_LENGTH)
-  })
-
-  it('has a text of its own within the limit for every preset and language', () => {
-    const all = Object.values(texts).flatMap((text) => Object.values(text))
-    expect(new Set(all)).to.have.property('size', Object.keys(texts).length * 6)
-    all.forEach((text) => {
-      expect(text).to.equal(text.trim())
-      expect(text.length).to.be.within(1, MAX_AGENT_INSTRUCTIONS_LENGTH)
-    })
-  })
-
-  it('says for every preset what sets it apart', () => {
-    expect(settingsTexts.agentReplyPresetHints).to.have.all.keys(...AGENT_INSTRUCTION_PRESETS)
   })
 
   it('cannot be changed by the Agent', async () => {

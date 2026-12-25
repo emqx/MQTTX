@@ -60,10 +60,11 @@ describe('Agent reply preset and custom instructions in the settings', () => {
     expect(wrapper.find('label[for]').attributes('for')).to.equal(field().attributes('id'))
   })
 
-  it('has a label for every preset', () => {
+  it('has a label and a hint for every preset', () => {
     open()
     const { presets } = wrapper.vm as unknown as { presets: string[] }
-    expect(presets).to.have.members(Object.keys(settingsTexts.agentReplyPresets))
+    expect(settingsTexts.agentReplyPresets).to.have.all.keys(presets)
+    expect(settingsTexts.agentReplyPresetHints).to.have.all.keys(presets)
   })
 
   it('saves a chosen preset at once and leaves the text of the user alone', () => {

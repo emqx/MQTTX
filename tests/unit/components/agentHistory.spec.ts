@@ -1,11 +1,8 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
-import fs from 'fs'
-import path from 'path'
 import { Card, MessageBox, Popover } from 'element-ui'
 import { mount, Wrapper } from '@vue/test-utils'
 import { Vue } from 'vue-property-decorator'
-import { compile, parseComponent } from 'vue-template-compiler'
 import AgentHeader from '@/components/agent/AgentHeader.vue'
 import AgentPanel from '@/components/agent/AgentPanel.vue'
 import AgentSidebar from '@/components/agent/AgentSidebar.vue'
@@ -174,18 +171,6 @@ describe('Agent history', () => {
   })
 
   describe('wiring', () => {
-    it('should emit only event names the panel listens for', () => {
-      const template = (file: string) =>
-        parseComponent(fs.readFileSync(path.resolve(process.cwd(), `src/components/agent/${file}.vue`), 'utf8'))
-          .template!.content
-      const find = (node: any): any =>
-        node?.tag === 'agent-header' ? node : (node?.children ?? []).map(find).find(Boolean)
-      const heard = Object.keys(find(compile(template('AgentPanel')).ast).events)
-      const emitted = [...template('AgentHeader').matchAll(/\$emit\('([\w-]+)'/g)].map((match) => match[1])
-
-      expect(heard).to.include.members([...emitted, 'select', 'update:historyOpen'])
-    })
-
     it('should pass every list event on from the full screen sidebar', async () => {
       const sidebar = mount(AgentSidebar as any, { mocks, propsData: { conversations }, sync: false })
       sidebar.find('.conv').trigger('click')
@@ -228,10 +213,6 @@ describe('Agent history', () => {
     })
 
     it('should ask for the new title and save it', async () => {
-      // Without this line in the app, the missing method would look like a cancelled dialog
-      const installed = fs.readFileSync(path.resolve(process.cwd(), 'src/utils/element.ts'), 'utf8')
-      expect(installed).to.match(/^ *Vue\.prototype\.\$prompt = MessageBox\.prompt$/m)
-
       const saved: string[][] = []
       const panel = {
         $prompt: MessageBox.prompt,

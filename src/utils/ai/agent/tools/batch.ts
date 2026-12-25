@@ -12,7 +12,7 @@ import { publishInput, publishMessage } from './publish'
 /* Everything the Agent knows about Batch publishing, an experimental feature that is off by default */
 
 /** `logicalTopic` is the topic without the `$batch/{count}/` prefix of MQTT 3.1.1 */
-export interface BatchSummary extends Omit<BatchMetadata, 'carrier'> {
+interface BatchSummary extends Omit<BatchMetadata, 'carrier'> {
   error?: string
   /** Only the first messages were stored (batch storage mode "summary") */
   summary?: boolean
