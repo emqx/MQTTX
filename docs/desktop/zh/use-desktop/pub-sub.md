@@ -34,11 +34,19 @@
 
 ![mqttx-message](/images/mqttx-message.png)
 
-在发布区的 `payload` 选项中选择 `Base64`、`Hex`、`JSON`、`Plaintext`、`CBOR` 或 `MsgPack`。消息列表上方的格式选项用于解码接收的消息。
+在发布区的 `payload` 选项中选择 `Base64`、`Hex`、`JSON`、`Plaintext`、`CBOR`、`MsgPack` 或 `Sparkplug B`。消息列表上方的格式选项用于解码接收的消息。
 
 > **注意：** CBOR 和 MsgPack 是高效的二进制格式，相比 JSON 可减小 Payload 体积；两者均使用 JSON 作为输入和输出。
 
-如需使用 `Protobuf` 或 `Avro` 编解码，打开**脚本 > 编解码**。
+在发布区选择 `Sparkplug B`，输入以下 JSON 并发送。MQTTX 使用内置的 Protobuf 定义编码，无需配置自定义 Schema。示例中的 `datatype` 为 `9`，表示 Float，对应的值写在 `float_value` 中。
+
+```json
+{"metrics":[{"name":"Temperature","datatype":9,"float_value":25.5}]}
+```
+
+在消息列表上方选择 `Sparkplug B`，即可将收到的二进制消息解码为相同结构的 JSON。遗嘱消息（Will）和批量发布（Batch）不支持此格式。开启 Batch 时，MQTTX 会提示将发布格式切换为 `Plaintext`，确认后生效。
+
+如需使用自定义 `Protobuf` 或 `Avro` Schema，打开**脚本 > 编解码**。
 
 使用发布区的箭头浏览之前发布过的 Payload。右键点击消息，可复制其 Payload 或主题。
 
@@ -73,7 +81,7 @@ Batch 发布默认关闭。打开**设置 > 高级**并开启**启用 Batch 发�
 
 支持 `Plaintext`、`JSON`、`Hex` 和 `Base64`，每行按所选格式编码：JSON 每行写一个完整的值，Hex 写成 `01 FF` 这样的字节，Base64 写成 `QQ==` 这样的编码文本。空行是一条空消息，末尾的换行不算一条。某一行格式不对时，会提示出错的行，并且无法发送。
 
-> **注意：** 如果当前设置与 Batch 冲突，例如格式为 `JSON`、`CBOR` 或 `MsgPack`，或 QoS 为 2，勾选 Batch 时 MQTTX 会列出需要修改的设置，确认后才修改。开启后仍可以重新选择 `JSON`。Payload Format Indicator 需要保持关闭。
+> **注意：** 如果当前设置与 Batch 冲突，例如格式为 `JSON`、`CBOR`、`MsgPack` 或 `Sparkplug B`，或 QoS 为 2，勾选 Batch 时 MQTTX 会列出需要修改的设置，确认后才修改。开启后仍可以重新选择 `JSON`。Payload Format Indicator 需要保持关闭。
 
 ### MQTT 5.0 与 3.1.1 的区别
 
