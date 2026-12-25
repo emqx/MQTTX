@@ -5,7 +5,7 @@ script="$(cd "$(dirname "$0")" && pwd)/distribute-preview.sh"
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 cd "$root"
-mkdir bin dist bucket
+mkdir bin dist bucket verified
 export PATH="$PWD/bin:$PATH" FIXTURES="$PWD" GITHUB_EVENT_PATH="$PWD/event.json"
 export VERSION=0.1.0-preview-rs.1 AWS_S3_BUCKET=fixtures TOKEN=test GH_REPO=emqx/MQTTX
 export GITHUB_REF_NAME="cli-rs-v$VERSION" GITHUB_EVENT_NAME=release GITHUB_SHA=commit
@@ -58,8 +58,28 @@ else
 fi
 MOCK
 chmod +x bin/aws bin/curl bin/gh
+
+reject() {
+  if bash "$script" "$1" > log 2>&1; then
+    echo "Unexpected success: $2" >&2
+    exit 1
+  fi
+}
+
 files=(mqttx-cli-rs-{linux,macos}-{x64,arm64} mqttx-cli-rs-win-{x64,arm64}.exe)
 for name in "${files[@]}"; do echo "$name" > "dist/$name"; done
+for asset in mqttx-cli-rs-macos-{x64,arm64}; do
+  reject bundle "missing macOS verification"
+  grep -q "Missing or mismatched native verification for $asset" log
+  (cd dist && shasum -a 256 "$asset") > "verified/$asset.sha256"
+done
+for asset in mqttx-cli-rs-macos-{x64,arm64}; do
+  echo changed >> "dist/$asset"
+  reject bundle "changed bytes for $asset"
+  grep -q "Missing or mismatched native verification for $asset" log
+  echo "$asset" > "dist/$asset"
+done
+test ! -e dist/SHA256SUMS
 bash "$script" bundle
 mv dist published
 
@@ -71,13 +91,6 @@ release_event() (
 )
 release_event > "$GITHUB_EVENT_PATH"
 jq .release event.json > current.json
-
-reject() {
-  if bash "$script" "$1" > log 2>&1; then
-    echo "Unexpected success: $2" >&2
-    exit 1
-  fi
-}
 
 # Each upload runs on a fresh runner.
 upload() (

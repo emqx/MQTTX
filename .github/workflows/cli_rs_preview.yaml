@@ -192,12 +192,21 @@ jobs:
         run: |
           chmod 755 "dist/$ASSET"
           bash scripts/macos/verify-cli.sh "dist/$ASSET" "$ARCH"
+          (cd dist && shasum -a 256 "$ASSET") > "$ASSET.sha256"
       - uses: actions/setup-node@v6
         with:
           node-version-file: cli/.nvmrc
           architecture: ${{ matrix.arch }}
       - name: Test the signed executable
-        run: bash cli-rs/scripts/test-package.sh
+        run: |
+          bash cli-rs/scripts/test-package.sh
+          (cd dist && shasum -a 256 -c "../$ASSET.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-macos-${{ matrix.arch }}
+          path: ${{ env.ASSET }}.sha256
+          if-no-files-found: error
+          retention-days: 7
 
   bundle:
     needs: [version, build, verify-macos]
@@ -211,8 +220,19 @@ jobs:
           pattern: mqttx-cli-rs-*
           merge-multiple: true
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: verified-macos-*
+          merge-multiple: true
+          path: verified
       - name: Check the asset set and generate checksums
-        run: bash cli-rs/scripts/distribute-preview.sh bundle
+        run: |
+          bash cli-rs/scripts/distribute-preview.sh bundle
+          {
+            echo '### Verified macOS executables'
+            printf 'Commit %s (%s)\n\n' "$GITHUB_SHA" "$GITHUB_EVENT_NAME"
+            grep '  mqttx-cli-rs-macos-' dist/SHA256SUMS | sed 's/^/    /'
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: rust-preview-${{ needs.version.outputs.version }}

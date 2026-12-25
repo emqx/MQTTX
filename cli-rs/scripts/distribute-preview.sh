@@ -34,6 +34,13 @@ case $1 in
   bundle)
     cd dist
     check_files "${assets[@]}"
+    # Each native runner verified the signature and tested these exact bytes.
+    for asset in mqttx-cli-rs-macos-{x64,arm64}; do
+      sha256sum "$asset" | cmp - "../verified/$asset.sha256" || {
+        echo "::error::Missing or mismatched native verification for $asset" >&2
+        exit 1
+      }
+    done
     sha256sum "${assets[@]}" > SHA256SUMS
     sha256sum --check SHA256SUMS
     ;;

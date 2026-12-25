@@ -36,7 +36,15 @@ The workflow builds with locked dependencies on native x64 and arm64 runners
 for Ubuntu 22.04 (glibc), macOS 15 and Windows. The signing runner submits
 both macOS binaries to Apple. Separate native runners verify the signatures,
 notarization and architecture, then run the package tests on the signed bytes.
-Checksums are generated after those jobs succeed.
+Each native runner records the verified binary's SHA256 and checks it again
+after the package tests. The bundle job requires both records and checks the
+downloaded files against them before creating `SHA256SUMS`. The records stay
+in Actions and do not add files to the release.
+
+Record the run URL, commit and both macOS digests from the bundle job summary
+in [#2243](https://github.com/emqx/MQTTX/issues/2243). Match the digests to
+the two entries in that run's manifest. Repeat this check on the tag run,
+which signs a fresh build. A PR run only verifies ad hoc signatures.
 
 The combined `rust-preview-<version>` artifact must contain the six
 [platform files](README.md) and `SHA256SUMS`. Verify with
