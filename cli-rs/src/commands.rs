@@ -8,7 +8,6 @@ use flowsdk::{
     mqtt_client::MqttMessage,
     mqtt_serde::mqttv5::{subscribe::TopicSubscription, Property},
 };
-use serde_json::json;
 use std::collections::HashMap;
 use std::io::{self, IsTerminal};
 use std::time::Duration;
@@ -409,12 +408,7 @@ fn print_message(
         }
     };
     if clean {
-        let shown = match &decoded {
-            Some(s) => json!(s),
-            None => packet::buffer(&m.payload),
-        };
-        let out = json!({"topic": topic, "payload": shown, "packet": packet::publish(m, v5, true)});
-        return log::line(serde_json::to_string_pretty(&out).unwrap());
+        return log::line(packet::clean(m, v5, decoded.as_deref()));
     }
     let label = |l: &str| {
         if log::tty() {
@@ -428,7 +422,7 @@ fn print_message(
         items.push(format!(
             "{}: {}",
             label("mqtt-packet"),
-            packet::publish(m, v5, false)
+            packet::verbose(m, v5)
         ));
     }
     items.push(format!("{}: {}", label("received_at"), log::iso_now()));

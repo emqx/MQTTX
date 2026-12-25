@@ -1,9 +1,22 @@
 //! The script-facing JSON representation of a received publication.
 use flowsdk::{mqtt_client::MqttMessage, mqtt_serde::mqttv5::Property};
+use serde::Serialize;
 use serde_json::{json, Map, Value};
 
-pub fn buffer(bytes: &[u8]) -> Value {
-    json!({ "type": "Buffer", "data": bytes })
+// Serialize the slice directly. A Value per byte is particularly costly
+// with arbitrary-precision JSON numbers and large binary messages.
+#[derive(Serialize)]
+struct Buffer<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    data: &'a [u8],
+}
+
+fn buffer(data: &[u8]) -> Buffer<'_> {
+    Buffer {
+        kind: "Buffer",
+        data,
+    }
 }
 
 fn append(map: &mut Map<String, Value>, key: &str, value: Value) {
@@ -34,7 +47,7 @@ fn properties(props: &[Property]) -> Value {
             Property::PayloadFormatIndicator(v) => ("payloadFormatIndicator", json!(*v != 0)),
             Property::MessageExpiryInterval(v) => ("messageExpiryInterval", json!(v)),
             Property::ResponseTopic(v) => ("responseTopic", json!(v)),
-            Property::CorrelationData(v) => ("correlationData", buffer(v)),
+            Property::CorrelationData(v) => ("correlationData", json!(buffer(v))),
             Property::TopicAlias(v) => ("topicAlias", json!(v)),
             Property::SubscriptionIdentifier(id) => ("subscriptionIdentifier", json!(id)),
             _ => continue,
@@ -83,35 +96,73 @@ fn publish_remaining_length(
     len
 }
 
-pub fn publish(m: &MqttMessage, v5: bool, include_payload: bool) -> Value {
-    let mut packet = json!({
-        "cmd": "publish", "retain": m.retain, "qos": m.qos, "dup": m.dup, "topic": m.topic_name
-    });
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Packet<'a> {
+    cmd: &'static str,
+    retain: bool,
+    qos: u8,
+    dup: bool,
+    topic: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    length: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    payload: Option<Buffer<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    message_id: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    properties: Option<Value>,
+}
+
+fn publish(m: &MqttMessage, v5: bool, include_payload: bool) -> Packet<'_> {
     // FlowSDK resolves aliases before delivery. The original wire topic length
     // is unavailable in this case, so do not invent a remaining length.
-    if !m
+    let alias = m
         .properties
         .iter()
-        .any(|p| matches!(p, Property::TopicAlias(_)))
-    {
-        packet["length"] = json!(publish_remaining_length(
-            &m.topic_name,
-            m.payload.len(),
-            m.qos,
-            &m.properties,
-            v5
-        ));
+        .any(|p| matches!(p, Property::TopicAlias(_)));
+    Packet {
+        cmd: "publish",
+        retain: m.retain,
+        qos: m.qos,
+        dup: m.dup,
+        topic: &m.topic_name,
+        length: (!alias).then(|| {
+            publish_remaining_length(&m.topic_name, m.payload.len(), m.qos, &m.properties, v5)
+        }),
+        payload: include_payload.then(|| buffer(&m.payload)),
+        message_id: m.packet_id,
+        properties: (!m.properties.is_empty()).then(|| properties(&m.properties)),
     }
-    if include_payload {
-        packet["payload"] = buffer(&m.payload);
+}
+
+pub fn verbose(m: &MqttMessage, v5: bool) -> String {
+    serde_json::to_string(&publish(m, v5, false)).unwrap()
+}
+
+pub fn clean(m: &MqttMessage, v5: bool, decoded: Option<&str>) -> String {
+    #[derive(Serialize)]
+    #[serde(untagged)]
+    enum Payload<'a> {
+        Text(&'a str),
+        Binary(Buffer<'a>),
     }
-    if let Some(id) = m.packet_id {
-        packet["messageId"] = json!(id);
+    #[derive(Serialize)]
+    struct Message<'a> {
+        topic: &'a str,
+        payload: Payload<'a>,
+        packet: Packet<'a>,
     }
-    if !m.properties.is_empty() {
-        packet["properties"] = properties(&m.properties);
-    }
-    packet
+
+    serde_json::to_string_pretty(&Message {
+        topic: &m.topic_name,
+        payload: match decoded {
+            Some(text) => Payload::Text(text),
+            None => Payload::Binary(buffer(&m.payload)),
+        },
+        packet: publish(m, v5, true),
+    })
+    .unwrap()
 }
 
 #[cfg(test)]
@@ -146,12 +197,39 @@ mod tests {
                 Property::SubscriptionIdentifier(128),
             ],
         );
-        let packet = publish(&m, true, true);
+        let packet = serde_json::to_value(publish(&m, true, true)).unwrap();
         assert_eq!(packet["length"], 144);
         assert_eq!(
             packet["properties"]["subscriptionIdentifier"],
             json!([1, 128])
         );
         assert_eq!(packet["payload"], json!({"type":"Buffer","data":[98]}));
+    }
+
+    #[test]
+    fn clean_output_keeps_raw_bytes_separate_from_display_text() {
+        let m = MqttMessage::new_with_prop(
+            0,
+            "a".into(),
+            None,
+            vec![0, 128, 255],
+            false,
+            false,
+            vec![],
+        );
+        let raw = json!({"type":"Buffer","data":[0,128,255]});
+        let packet = json!({"cmd":"publish","retain":false,"qos":0,"dup":false,
+            "topic":"a","length":7,"payload":raw});
+        for (text, shown) in [(None, raw), (Some("0080ff"), json!("0080ff"))] {
+            let expected = json!({"topic":"a","payload":shown,"packet":packet});
+            assert_eq!(
+                clean(&m, true, text),
+                serde_json::to_string_pretty(&expected).unwrap()
+            );
+        }
+        assert_eq!(
+            verbose(&m, false),
+            r#"{"cmd":"publish","retain":false,"qos":0,"dup":false,"topic":"a","length":6}"#
+        );
     }
 }
