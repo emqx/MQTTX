@@ -65,6 +65,7 @@
             v-clipboard:success="onCopySuccess"
             href="javascript:;"
             class="topic"
+            :aria-label="sub.alias || sub.topic"
             :style="{
               color: topicTextColor(sub.color, theme),
             }"
