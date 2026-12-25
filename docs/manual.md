@@ -345,7 +345,7 @@ Every time MQTTX is closed, the current log file is renamed with a UTC timestamp
 
 The Viewer in the left menu bar provides MQTT data visualization:
 
-- **Topic Tree** (Beta): shows received topics and messages as a hierarchy, with search, a graphical view, and syncing of historical messages from a connection. Drag the divider to resize the details panel; its width is remembered. The Sub-Topics area shows direct children with their count and depth. See [Topic Tree](https://mqttx.app/docs/advanced#topic-tree-beta) for display limits.
+- **Topic Tree**: shows received topics and messages as a hierarchy, with search, a graphical view, and syncing of historical messages from a connection. Drag the divider to resize the details panel; its width is remembered. The Sub-Topics area shows direct children with their count and depth. See [Topic Tree](https://mqttx.app/docs/advanced#topic-tree) for display limits.
 - **Dashboard**: displays values from live messages with Big Number, Line, or Gauge widgets. Choose a connection, topic pattern, and payload field for each widget, then drag and resize it to arrange the dashboard. Select a time range to view historical data. See [Dashboard](https://mqttx.app/docs/advanced#dashboard) for configuration and history limits.
 - **Traffic Monitor**: charts the broker's sent and received traffic from the `$SYS` system topics. Opening it from the connection page subscribes to `$SYS/#` automatically.
 
