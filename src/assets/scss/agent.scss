@@ -2828,7 +2828,7 @@
   }
   /* Composer row: pills and the model selector share height/radius; icons are centered */
   .pill.attach i {
-    font-size: 16px; /* el-icon-plus: 13.0x13.0 */
+    font-size: 12px; /* el-icon-plus: 10.2x10.2, as wide as the lock next to it */
     line-height: 1;
   }
   .mode-ico {
