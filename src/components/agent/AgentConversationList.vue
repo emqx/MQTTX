@@ -41,10 +41,10 @@
     </div>
     <contextmenu :visible.sync="menuVisible" v-bind="menuConfig" :anchor="menuAnchor">
       <a href="javascript:;" class="context-menu__item" @click="choose('rename')">
-        <i class="iconfont icon-edit"></i>{{ $t('agent.rename') }}
+        <i class="iconfont icon-edit"></i><span class="label-gap">{{ $t('agent.rename') }}</span>
       </a>
       <a href="javascript:;" class="context-menu__item danger" @click="choose('delete')">
-        <i class="iconfont icon-delete"></i>{{ $t('agent.delete') }}
+        <i class="iconfont icon-delete"></i><span class="label-gap">{{ $t('agent.delete') }}</span>
       </a>
     </contextmenu>
   </div>
