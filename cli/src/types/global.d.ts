@@ -20,7 +20,7 @@ declare global {
 
   type QoS = 0 | 1 | 2
 
-  type FormatType = 'base64' | 'json' | 'hex' | 'cbor' | 'binary'
+  type FormatType = 'base64' | 'json' | 'hex' | 'cbor' | 'binary' | 'msgpack' | 'sparkplug'
 
   type OutputMode = 'clean' | 'default'
 

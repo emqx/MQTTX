@@ -68,6 +68,14 @@ const convertMsgPack = (value: Buffer | string, action: Action) => {
  * @returns The converted payload.
  */
 const convertPayload = (payload: Buffer | string, format?: FormatType, action: Action = 'decode') => {
+  if (format === 'sparkplug') {
+    const { encodeSparkplug, decodeSparkplug }: typeof import('../shared/sparkplug') = require('../shared/sparkplug')
+    try {
+      return action === 'encode' ? encodeSparkplug(payload.toString()) : decodeSparkplug(Buffer.from(payload))
+    } catch (err) {
+      return handleError(err, payload, action)
+    }
+  }
   const actions = {
     encode: {
       base64: () => Buffer.from(payload.toString(), 'base64'),

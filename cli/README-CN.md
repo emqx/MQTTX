@@ -255,7 +255,7 @@ mqttx sub --help
 | -rp, --reconnect-period \<MILLISECONDS\>           | 自动重连的间隔时间，通过设置为 0 来禁用自动重连，默认为 1000ms                             |
 | --maximum-reconnect-times \<NUMBER\>               | 最大重连次数，默认为 10                                                                    |
 | -up, --user-properties \<USERPROPERTIES...\>       | MQTT 5.0 用户属性，例如：-up "name: mqttx cli"                                             |
-| -f, --format \<TYPE\>                              | 消息格式化类型，支持 base64、json、hex、binary、cbor 和 msgpack                                                     |
+| -f, --format \<TYPE\>                              | 消息格式化类型，支持 base64、json、hex、binary、cbor、msgpack 和 sparkplug                                                     |
 | -v, --verbose                                    | 在接收到的 Payload 前显示当前 Topic                                                        |
 | --output-mode \<default/clean\>                    | 选择默认或简洁模式，简洁模式会输出完整的数据包，允许用户使用 jq 这类工具自由管理输出       |
 | -Wt, --will-topic \<TOPIC\>                        | 遗嘱消息的 Topic                                                                           |
@@ -304,7 +304,7 @@ mqttx pub --help
 | -M, --multiline                                  | 可以通过多行发布多条消息                                                                   |
 | -u, --username \<USER\>                            | 连接到 MQTT Broker 的用户名                                                                |
 | -P, --password \<PASS\>                            | 连接到 MQTT Broker 的密码                                                                  |
-| -f, --format \<TYPE\>                              | 输入消息的格式类型，支持 base64、json、hex、binary、cbor 和 msgpack                                               |
+| -f, --format \<TYPE\>                              | 输入消息的格式类型，支持 base64、json、hex、binary、cbor、msgpack 和 sparkplug                                               |
 | -l, --protocol \<PROTO\>                           | 连接时的协议，支持 mqtt、mqtts、ws、wss，默认为 mqtt                                       |
 | --path \<PATH\>                                    | websocket 的路径，默认为 /mqtt                                                             |
 | --key \<PATH\>                                     | key 文件的路径                                                                             |

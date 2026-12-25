@@ -669,7 +669,7 @@ import useServices from '@/database/useServices'
 import { emptyToNull } from '@/utils/handleString'
 import { getClientId } from '@/utils/idGenerator'
 import { getMQTTProtocol, getDefaultRecord } from '@/utils/mqttUtils'
-import { payloadTypeOptions, payloadTypeToEditorLang, validatePayloadByType } from '@/utils/payloadEncoder'
+import { payloadTypeToEditorLang, validatePayloadByType, willPayloadTypeOptions } from '@/utils/payloadEncoder'
 import KeyValueEditor from '@/components/KeyValueEditor.vue'
 import { LeftValues } from '@/utils/styles'
 import { parseCloudConnection } from '@/utils/cloudConnection'
@@ -697,7 +697,7 @@ export default class ConnectionForm extends Vue {
 
   private willMessageVisible = true
   private advancedVisible = true
-  private payloadTypeOptions: PayloadType[] = payloadTypeOptions
+  private payloadTypeOptions: PayloadType[] = willPayloadTypeOptions
   private suggestConnections: ConnectionModel[] | [] = []
   private collectionOptions: { id: string; label: string }[] = []
   private oldName = ''
