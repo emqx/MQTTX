@@ -55,12 +55,34 @@ const createPanel = () => {
     buildDeps: () => ({}),
     initializeAgent(model?: string) {
       const agent = methods.initializeAgent.call(this, model)
-      agent.generateResponse = () => agent.onStreamStart()
+      agent.generateResponse = async () => undefined
       return agent
     },
   }
   return { panel, sent, errors, warnings, composer }
 }
+
+describe('Agent reply start', () => {
+  it('shows that it waits until the first part of the reply takes its place', async () => {
+    const { panel } = createPanel()
+    const { requestAnimationFrame } = window
+    let showUpdate!: FrameRequestCallback
+    window.requestAnimationFrame = (callback) => {
+      showUpdate = callback
+      return 1
+    }
+    try {
+      await panel.generateAIResponse()
+      panel.aiAgent.onUpdate({ parts: [{ type: 'reasoning', text: 'thinking' }] })
+      expect([panel.isSending, panel.streamingMessage]).to.deep.equal([true, null])
+      showUpdate(0)
+      expect(panel.isSending).to.equal(false)
+      expect(panel.streamingMessage.parts).to.have.length(1)
+    } finally {
+      window.requestAnimationFrame = requestAnimationFrame
+    }
+  })
+})
 
 describe('Agent conversation queue', () => {
   it('sends a single queued message per completed reply in FIFO order', async () => {

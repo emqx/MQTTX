@@ -83,7 +83,6 @@ export class MQTTXAgent {
   private abortController: AbortController | null = null
 
   // Callback handlers
-  public onStreamStart: (() => void) | null = null
   public onUpdate: ((responseMessage: AgentMessage) => void) | null = null
   /** Token usage of the last finished step, for the context meter and breakdown popover */
   public onUsage: ((usage: AgentContextUsage) => void) | null = null
@@ -106,7 +105,6 @@ export class MQTTXAgent {
     allowedTools: Set<string>
     maxSteps: number
     reasoning: AgentReasoning
-    onStreamStart?: () => void
     onUpdate?: (responseMessage: AgentMessage) => void
     onUsage?: (usage: AgentContextUsage) => void
     onError?: (error: unknown, partialMessage: AgentMessage) => void
@@ -122,7 +120,6 @@ export class MQTTXAgent {
     this.allowedTools = options.allowedTools
     this.maxSteps = options.maxSteps
     this.reasoning = options.reasoning
-    this.onStreamStart = options.onStreamStart || null
     this.onUpdate = options.onUpdate || null
     this.onUsage = options.onUsage || null
     this.onError = options.onError || null
@@ -303,7 +300,6 @@ export class MQTTXAgent {
       content: '',
       parts: [],
     }
-    let isFirstChunk = true
     let lastFinishReason: string | undefined
 
     const controller = new AbortController()
@@ -365,12 +361,6 @@ export class MQTTXAgent {
           }
         }
 
-        if (isFirstChunk) {
-          isFirstChunk = false
-          if (this.onStreamStart) {
-            this.onStreamStart()
-          }
-        }
         if (this.onUpdate) {
           this.onUpdate({ ...responseMessage })
         }

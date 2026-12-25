@@ -1159,9 +1159,6 @@ export default class AgentPanel extends Vue {
       allowedTools: this.allowedTools,
       maxSteps: this.agentMaxSteps || 50,
       reasoning: this.agentReasoning,
-      onStreamStart: () => {
-        if (gate === this.gate) this.isSending = false
-      },
       onUpdate: (responseMessage) => {
         if (gate === this.gate) this.scheduleStreamUpdate(responseMessage)
       },
@@ -1200,6 +1197,8 @@ export default class AgentPanel extends Vue {
     this.updateFrame = window.requestAnimationFrame(() => {
       this.updateFrame = null
       if (this.pendingStreamMessage) {
+        // Together with the first part of the reply: a moment without either row would move the list up
+        this.isSending = false
         this.streamingMessage = this.pendingStreamMessage
         this.syncConnectionNames(this.pendingStreamMessage)
       }
