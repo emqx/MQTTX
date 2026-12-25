@@ -11,11 +11,6 @@
           <i class="iconfont icon-connections"></i>
         </a>
       </div>
-      <div :class="[{ active: isCreate }, 'leftbar-item']">
-        <a href="javascript:;" @click="routeToPage('/recent_connections/0?oper=create')">
-          <i class="iconfont icon-new"></i>
-        </a>
-      </div>
     </section>
 
     <section class="leftbar-bottom">
@@ -55,10 +50,7 @@ export default class Leftbar extends Vue {
     return this.getterLang === 'zh' ? 'https://mqttx.app/zh' : 'https://mqttx.app/'
   }
   get isConnection(): boolean {
-    return ['Connections', 'ConnectionDetails'].includes(this.$route.name || '') && this.$route.query.oper !== 'create'
-  }
-  get isCreate(): boolean {
-    return this.$route.name === 'ConnectionDetails' && this.$route.query.oper === 'create'
+    return ['Connections', 'ConnectionDetails'].includes(this.$route.name || '')
   }
   get isSettings(): boolean {
     return this.$route.path === '/settings'
@@ -79,7 +71,7 @@ export default class Leftbar extends Vue {
   }
 
   private openConnections() {
-    if (this.isConnection) {
+    if (this.isConnection && this.$route.query.oper !== 'create') {
       this.toggleShowConnectionList({ showConnectionList: !this.showConnectionList })
     } else {
       this.routeToPage('/recent_connections')
