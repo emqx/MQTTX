@@ -2,9 +2,10 @@
 // hundreds of milliseconds, so on a slow machine a test with a few errors runs into its timeout.
 const runner = require.resolve('mocha-webpack')
 const sourceMapSupport = require(require.resolve('source-map-support', { paths: [runner] }))
+const { default: parseArgv } = require('mocha-webpack/lib/cli/parseArgv')
 const { install } = sourceMapSupport
 
 // Only watch mode builds the bundle more than once
-const watch = process.argv.some((arg) => ['--watch', '-w'].includes(arg))
+const { watch } = parseArgv(process.argv.slice(2))
 
 sourceMapSupport.install = (options) => install({ ...options, emptyCacheBetweenOperations: watch })
