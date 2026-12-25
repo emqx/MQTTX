@@ -41,7 +41,7 @@ When you switch models, MQTTX selects the closest supported level. The level app
 
 Starting from v1.14.2, adjust the replies in Settings > MQTTX Agent:
 
-- **Reply preset**: Choose the style and focus of the replies: None, Concise (default), Professional, Physical AI, or Embodied AI.
+- **Reply preset**: Choose how the Agent replies and what it focuses on: None, Concise answers (default), Professional analysis, AI hardware development, or Robot development.
 - **Custom instructions**: Add your own requirements in up to 2,000 characters, such as “I use MQTT 5.0. Write sample code in C.” They take priority over the preset.
 - **Thinking**: Normal (default) shows only the status and duration; click it to read the thinking. Verbose always shows the thinking.
 
