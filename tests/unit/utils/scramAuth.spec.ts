@@ -96,6 +96,15 @@ describe('ScramAuth', () => {
       expect(finalMessage).to.include('p=')
     })
 
+    it('rejects invalid challenges before deriving keys', () => {
+      const nonce = scramAuth.clientFirst().toString().split('r=')[1]
+      for (const params of ['i=999', 'i=100001', 'i=4096x', 'i=4096,i=4096']) {
+        expect(() => scramAuth.clientFinal(Buffer.from(`r=${nonce}extra,s=c2FsdA==,${params}`))).to.throw()
+      }
+      expect(() => scramAuth.clientFinal(Buffer.from(`r=${nonce},s=c2FsdA==,i=4096`))).to.throw('nonce')
+      expect(() => scramAuth.clientFinal(Buffer.from(`r=${nonce}extra,s=!,i=4096`))).to.throw('salt')
+    })
+
     it('should throw error for invalid server nonce', () => {
       scramAuth.clientFirst()
 
@@ -116,7 +125,7 @@ describe('ScramAuth', () => {
       const salt = Buffer.from('salt').toString('base64')
 
       // Test with different iteration counts
-      const iterations = [1000, 4096, 8192]
+      const iterations = [1000, 4096, 8192, 100000]
 
       iterations.forEach((count) => {
         const serverFirstMessage = `r=${serverNonce},s=${salt},i=${count}`
@@ -140,7 +149,7 @@ describe('ScramAuth', () => {
     })
   })
 
-  describe('saslPrep handling', () => {
+  describe('username escaping', () => {
     it('should handle special characters in username', () => {
       const auth = new ScramAuth('user=name', 'pass', 'SCRAM-SHA-256')
       const result = auth.clientFirst()

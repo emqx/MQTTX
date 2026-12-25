@@ -451,10 +451,19 @@ import {
 } from '@/utils/constant'
 
 /** Keep handshake diagnostics without logging credentials, authentication data or the will payload. */
-const packetForLog = (packet: Packet) =>
-  ['connect', 'connack', 'auth', 'disconnect'].includes(packet.cmd)
+const packetForLog = (packet: Packet) => {
+  if (packet.cmd === 'connack' && 'scramVerificationFailed' in packet) {
+    return {
+      cmd: packet.cmd,
+      reasonCode: 0,
+      sessionPresent: packet.sessionPresent,
+      localError: 'SCRAM_SERVER_PROOF_INVALID',
+    }
+  }
+  return ['connect', 'connack', 'auth', 'disconnect'].includes(packet.cmd)
     ? _.pick(packet, ['cmd', 'protocolVersion', 'clean', 'keepalive', 'sessionPresent', 'returnCode', 'reasonCode'])
     : packet
+}
 
 type CommandType =
   | 'searchContent'
@@ -836,7 +845,7 @@ export default class ConnectionsDetail extends Vue {
         wss: 'MQTT/WSS connection',
       }
       const curOptionsProtocol: Protocol = (curConnectClient as MqttClient).options.protocol as Protocol
-      this.$log.info(`Client ${name} connected using ${protocolLogMap[curOptionsProtocol]} at ${host}:${port}`)
+      this.$log.info(`Client ${name} connecting using ${protocolLogMap[curOptionsProtocol]} at ${host}:${port}`)
     } catch (error) {
       const err = error as Error
       this.connectLoading = false

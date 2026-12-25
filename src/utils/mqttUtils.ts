@@ -153,7 +153,7 @@ export const createClient = (
 
     // MQTT 5.0 Enhanced Authentication configuration
     let scramAuth: ScramAuth | undefined
-    if (protocolVersion === 5 && record.properties?.authenticationMethod && record.username && record.password) {
+    if (protocolVersion === 5 && record.properties?.authenticationMethod) {
       scramAuth = setupScramAuth(record, options)
     }
 
@@ -162,6 +162,7 @@ export const createClient = (
     // MQTT 5.0 Enhanced Authentication handler setup
     if (scramAuth && record.properties?.authenticationMethod) {
       setupAuthHandler(curConnectClient, scramAuth, record.properties.authenticationMethod)
+      curConnectClient.connect()
     }
 
     return resolve({ curConnectClient, connectUrl: url, scramAuth })

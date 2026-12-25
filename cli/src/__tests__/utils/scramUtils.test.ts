@@ -3,6 +3,7 @@
 import { setupScramAuth, setupAuthHandler } from '../../utils/scramUtils'
 import { ScramAuth } from '../../utils/scramAuth'
 import { MqttClient, IClientOptions } from 'mqtt'
+import { PassThrough } from 'stream'
 import { IAuthPacket } from 'mqtt-packet'
 import { expect, describe, it, jest, beforeEach } from '@jest/globals'
 
@@ -116,18 +117,16 @@ describe('scramUtils', () => {
       expect(options.properties?.authenticationData).toEqual(Buffer.from('client-first-data'))
     })
 
-    it('should return undefined when ScramAuth throws an error', () => {
+    it('should propagate errors from ScramAuth', () => {
       MockedScramAuth.mockImplementation(() => {
         throw new Error('SCRAM initialization failed')
       })
 
       const options: IClientOptions = { protocolVersion: 5 }
-      const result = setupScramAuth('user', 'pass', 'SCRAM-SHA-256', options)
-
-      expect(result).toBeUndefined()
+      expect(() => setupScramAuth('user', 'pass', 'SCRAM-SHA-256', options)).toThrow('SCRAM initialization failed')
     })
 
-    it('should return undefined when clientFirst throws an error', () => {
+    it('should propagate errors from clientFirst', () => {
       const mockScramAuth = {
         clientFirst: jest.fn().mockImplementation(() => {
           throw new Error('Client first failed')
@@ -136,24 +135,22 @@ describe('scramUtils', () => {
       MockedScramAuth.mockImplementation(() => mockScramAuth as any)
 
       const options: IClientOptions = { protocolVersion: 5 }
-      const result = setupScramAuth('user', 'pass', 'SCRAM-SHA-256', options)
-
-      expect(result).toBeUndefined()
+      expect(() => setupScramAuth('user', 'pass', 'SCRAM-SHA-256', options)).toThrow('Client first failed')
     })
   })
 
   describe('setupAuthHandler', () => {
-    let mockClient: Partial<MqttClient>
+    let mockClient: MqttClient
     let mockScramAuth: Partial<ScramAuth>
     let authHandler: (packet: IAuthPacket, callback: (error?: Error, response?: unknown) => void) => void
 
     beforeEach(() => {
-      mockClient = {}
+      mockClient = new MqttClient(() => new PassThrough(), { manualConnect: true })
       mockScramAuth = {
         clientFinal: jest.fn(() => Buffer.from('client-final-data')),
       }
 
-      setupAuthHandler(mockClient as MqttClient, mockScramAuth as ScramAuth, 'SCRAM-SHA-256')
+      setupAuthHandler(mockClient, mockScramAuth as ScramAuth, 'SCRAM-SHA-256')
       authHandler = mockClient.handleAuth!
     })
 
@@ -166,7 +163,7 @@ describe('scramUtils', () => {
       const mockCallback = jest.fn()
       const mockPacket: IAuthPacket = {
         cmd: 'auth',
-        reasonCode: 0,
+        reasonCode: 0x18,
         properties: {
           authenticationData: Buffer.from('server-auth-data'),
         },
@@ -187,11 +184,30 @@ describe('scramUtils', () => {
       })
     })
 
+    it('accepts only one challenge per connection and starts a fresh exchange on reconnect', () => {
+      mockClient.options.properties = { authenticationData: Buffer.from('initial') }
+      mockScramAuth.clientFirst = () => Buffer.from('fresh')
+      const challenge: IAuthPacket = {
+        cmd: 'auth',
+        reasonCode: 0x18,
+        properties: { authenticationData: Buffer.from('server-auth-data') },
+      }
+      const callback = jest.fn()
+      authHandler(challenge, callback)
+      authHandler(challenge, callback)
+      expect(callback).toHaveBeenLastCalledWith(expect.any(Error))
+      mockClient.emit('reconnect')
+      expect(mockClient.options.properties.authenticationData).toEqual(Buffer.from('fresh'))
+      authHandler(challenge, callback)
+      expect(callback).toHaveBeenLastCalledWith(undefined, expect.objectContaining({ cmd: 'auth' }))
+      expect(mockScramAuth.clientFinal).toHaveBeenCalledTimes(2)
+    })
+
     it('should handle missing authentication data from server', () => {
       const mockCallback = jest.fn()
       const mockPacket: IAuthPacket = {
         cmd: 'auth',
-        reasonCode: 0,
+        reasonCode: 0x18,
         properties: {},
       }
 
@@ -205,7 +221,7 @@ describe('scramUtils', () => {
       const mockCallback = jest.fn()
       const mockPacket: IAuthPacket = {
         cmd: 'auth',
-        reasonCode: 0,
+        reasonCode: 0x18,
       }
 
       authHandler(mockPacket, mockCallback)
@@ -218,7 +234,7 @@ describe('scramUtils', () => {
       const mockCallback = jest.fn()
       const mockPacket: IAuthPacket = {
         cmd: 'auth',
-        reasonCode: 0,
+        reasonCode: 0x18,
         properties: {
           authenticationData: Buffer.from('server-auth-data'),
         },
@@ -238,7 +254,7 @@ describe('scramUtils', () => {
       const mockCallback = jest.fn()
       const mockPacket: IAuthPacket = {
         cmd: 'auth',
-        reasonCode: 0,
+        reasonCode: 0x18,
         properties: {
           authenticationData: Buffer.from('server-auth-data'),
         },
@@ -257,7 +273,7 @@ describe('scramUtils', () => {
       const mockCallback = jest.fn()
       const mockPacket: IAuthPacket = {
         cmd: 'auth',
-        reasonCode: 0,
+        reasonCode: 0x18,
         properties: {
           authenticationData: Buffer.from('server-auth-data'),
         },
@@ -266,7 +282,7 @@ describe('scramUtils', () => {
       ;(mockScramAuth.clientFinal as jest.Mock).mockReturnValue(Buffer.from('client-final-data'))
 
       // Test with different auth method
-      setupAuthHandler(mockClient as MqttClient, mockScramAuth as ScramAuth, 'SCRAM-SHA-512')
+      setupAuthHandler(mockClient, mockScramAuth as ScramAuth, 'SCRAM-SHA-512')
       const newAuthHandler = mockClient.handleAuth!
 
       newAuthHandler(mockPacket, mockCallback)
@@ -295,8 +311,8 @@ describe('scramUtils', () => {
 
       expect(scramAuth).toBe(mockScramAuth)
 
-      const mockClient: Partial<MqttClient> = {}
-      setupAuthHandler(mockClient as MqttClient, scramAuth!, 'SCRAM-SHA-256')
+      const mockClient: MqttClient = new MqttClient(() => new PassThrough(), { manualConnect: true })
+      setupAuthHandler(mockClient, scramAuth!, 'SCRAM-SHA-256')
 
       expect(mockClient.handleAuth).toBeDefined()
 
@@ -304,7 +320,7 @@ describe('scramUtils', () => {
       const mockCallback = jest.fn()
       const mockPacket: IAuthPacket = {
         cmd: 'auth',
-        reasonCode: 0,
+        reasonCode: 0x18,
         properties: {
           authenticationData: Buffer.from('server-auth-data'),
         },

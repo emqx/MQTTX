@@ -31,8 +31,8 @@ describe('ScramAuth', () => {
       expect(scramAuth).toBeInstanceOf(ScramAuth)
     })
 
-    it('should generate client nonce on construction', () => {
-      new ScramAuth('testuser', 'testpass')
+    it('should generate client nonce on clientFirst', () => {
+      new ScramAuth('testuser', 'testpass').clientFirst()
       expect(mockedCrypto.randomBytes).toHaveBeenCalledWith(32)
     })
   })
@@ -66,12 +66,29 @@ describe('ScramAuth', () => {
     })
   })
 
-  describe('saslPrep', () => {
+  describe('SCRAM escaping', () => {
     it('should escape = and , characters in username', () => {
       const scramAuth = new ScramAuth('test=user,name', 'testpass')
       const firstMessage = scramAuth.clientFirst()
       const messageStr = firstMessage.toString()
       expect(messageStr).toContain('n=test=3Duser=2Cname')
+    })
+
+    it('uses literal equals signs and commas in the password', () => {
+      const password = 'abc=123,456'
+      const auth = new ScramAuth('user', password)
+      const first = auth.clientFirst().toString().slice(3)
+      const nonce = first.split('r=')[1] + 'server'
+      const challenge = `r=${nonce},s=c2FsdA==,i=4096`
+      auth.clientFinal(Buffer.from(challenge))
+
+      const salted = crypto.pbkdf2Sync(password, 'salt', 4096, 32, 'sha256')
+      const key = crypto.createHmac('sha256', salted).update('Server Key').digest()
+      const signature = crypto
+        .createHmac('sha256', key)
+        .update(`${first},${challenge},c=biws,r=${nonce}`)
+        .digest('base64')
+      expect(auth.verifyServerFinal(Buffer.from('v=' + signature))).toBe(true)
     })
   })
 
@@ -116,6 +133,13 @@ describe('ScramAuth', () => {
 
       const finalStr = clientFinal.toString()
       expect(finalStr).toMatch(/^c=biws,r=.+,p=.+/)
+    })
+
+    it('verifies the RFC 5802 server signature exactly once', () => {
+      scramAuth.clientFinal(Buffer.from('r=fyko+d2lbbFgONRv9qkxdawL3rfcNHYJY1ZVvWVs7j,s=QSXCR+Q6sek8bf92,i=4096'))
+      const proof = Buffer.from('v=rmF9pqV8S7suAoZWja4dJRkFsKQ=')
+      expect(scramAuth.verifyServerFinal(proof)).toBe(true)
+      expect(scramAuth.verifyServerFinal(proof)).toBe(false)
     })
 
     it('should throw error for invalid server nonce', () => {

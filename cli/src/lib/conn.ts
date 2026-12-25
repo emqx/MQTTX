@@ -38,7 +38,10 @@ const conn = (options: ConnectOptions) => {
 
   client.on('error', (err) => {
     basicLog.error(err)
-    if (!shouldRetryConnectionError(err, connOpts.reconnectPeriod)) client.end()
+    if (!shouldRetryConnectionError(err, connOpts.reconnectPeriod)) {
+      process.exitCode = 1
+      client.end()
+    }
   })
 
   client.on('reconnect', () => {
