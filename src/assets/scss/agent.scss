@@ -1439,9 +1439,8 @@
     font-family: var(--agent-mono);
     font-size: 11px;
     color: var(--color-text-tips);
-    background: var(--color-bg-code);
-    padding: 1px 5px;
-    border-radius: 4px;
+    background: transparent;
+    padding: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1946,6 +1945,8 @@
   .chip-name {
     min-width: 0;
     max-width: 180px;
+    /* The hidden overflow cuts the lower part of letters such as "g" at the line height of the shell */
+    line-height: 1.5;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
