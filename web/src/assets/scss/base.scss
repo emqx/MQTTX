@@ -106,6 +106,15 @@ img {
   color: var(--color-minor-red);
 }
 
+/* Spreads a Chinese or Japanese label of two characters a little, so the text itself needs no space.
+   Longer labels and other languages keep their own width. */
+.label-gap:lang(zh),
+.label-gap:lang(ja) {
+  display: inline-block;
+  min-width: 2.28em;
+  text-align-last: justify;
+}
+
 /* Titlebar */
 .titlebar {
   padding: 16px 0;

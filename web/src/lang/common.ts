@@ -100,19 +100,19 @@ export default {
     ja: '該当操作は{name}を削除してもよろしいですか？',
   },
   new: {
-    zh: '新 建',
+    zh: '新建',
     en: 'New',
-    ja: '新 規',
+    ja: '新規',
   },
   delete: {
-    zh: '删 除',
+    zh: '删除',
     en: 'Delete',
-    ja: '削 除',
+    ja: '削除',
   },
   edit: {
-    zh: '编 辑',
+    zh: '编辑',
     en: 'Edit',
-    ja: '編 集',
+    ja: '編集',
   },
   unitS: {
     zh: '秒',
@@ -130,7 +130,7 @@ export default {
     ja: '詳細設定',
   },
   copy: {
-    zh: '复 制',
+    zh: '复制',
     en: 'Copy',
     ja: 'コピー',
   },

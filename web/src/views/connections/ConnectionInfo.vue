@@ -66,7 +66,7 @@
             :loading="btnLoading"
             @click="connect"
           >
-            {{ $t('connections.connectBtn') }}
+            <span class="label-gap">{{ $t('connections.connectBtn') }}</span>
           </el-button>
           <el-button
             v-else

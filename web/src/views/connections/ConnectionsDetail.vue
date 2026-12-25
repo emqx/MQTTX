@@ -218,7 +218,7 @@
             <i class="iconfont icon-copy"></i>{{ $t('common.copyTarget', { target: 'Topic' }) }}
           </a>
           <a href="javascript:;" class="context-menu__item danger" @click="handleDeleteMessage">
-            <i class="iconfont icon-delete"></i>{{ $t('common.delete') }}
+            <i class="iconfont icon-delete"></i><span class="label-gap">{{ $t('common.delete') }}</span>
           </a>
         </contextmenu>
       </div>

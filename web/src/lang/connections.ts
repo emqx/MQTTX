@@ -181,9 +181,9 @@ export default {
     ja: '再接続中',
   },
   connectBtn: {
-    zh: '连 接',
+    zh: '连接',
     en: 'Connect',
-    ja: '接 続',
+    ja: '接続',
   },
   disconnectedBtn: {
     zh: '断开连接',
