@@ -468,6 +468,99 @@ describe('MQTT tools', () => {
       })
     })
 
+    describe('session, SCRAM and will settings', () => {
+      const read = async () =>
+        createConnectionTools(deps).get_connection.execute!({ connectionId: 'c1' }, {} as any) as any
+      const errorOf = async (call: Promise<unknown>) => (await call.catch((reason: Error) => reason)) as Error
+
+      it('writes reconnection and MQTT 5.0 properties next to the saved ones and reads them back', async () => {
+        const saved = { ...connection, properties: { receiveMaximum: 5, topicAliasMaximum: 10 } }
+        deps.services.connectionService.get = async () => updateCalls[updateCalls.length - 1] ?? saved
+        const changes = {
+          connectTimeout: 20,
+          reconnect: false,
+          reconnectPeriod: 5000,
+          sessionExpiryInterval: 3600,
+          topicAliasMaximum: null,
+          userProperties: { site: 'one', token: 'private-value' },
+        }
+        await update(changes)
+        expect(updateCalls[0]).to.include({ connectTimeout: 20, reconnect: false, reconnectPeriod: 5000 })
+        expect(updateCalls[0].properties).to.deep.equal({
+          receiveMaximum: 5,
+          topicAliasMaximum: null,
+          sessionExpiryInterval: 3600,
+          userProperties: { site: 'one', token: 'private-value' },
+        })
+        const result = JSON.parse(JSON.stringify(await read()))
+        expect(result).to.include({ reconnect: false, receiveMaximum: 5, sessionExpiryInterval: 3600 })
+        expect(result).not.to.have.property('topicAliasMaximum')
+        expect(result.userProperties).to.deep.equal({ names: ['site', 'token'] })
+        expect(JSON.stringify(result)).not.to.include('private-value')
+
+        await update({ userProperties: { site: null, area: 'two' } })
+        expect(updateCalls[1].properties?.userProperties).to.deep.equal({ token: 'private-value', area: 'two' })
+      })
+
+      it('refuses MQTT 5.0 settings for MQTT 3.1.1 and does not report them', async () => {
+        const old = { ...connection, mqttVersion: '3.1.1', properties: { sessionExpiryInterval: 0 } }
+        deps.services.connectionService.get = async () => old
+        for (const changes of [{ receiveMaximum: 10 }, { will: { topic: 'w', properties: { contentType: 'a' } } }]) {
+          expect((await errorOf(update(changes))).message).to.include('needs mqttVersion 5.0')
+        }
+        expect(updateCalls).to.be.empty
+        expect((await read()).sessionExpiryInterval).to.equal(undefined)
+        await update({ mqttVersion: '5.0', receiveMaximum: 10 })
+        expect(updateCalls[0].properties?.receiveMaximum).to.equal(10)
+      })
+
+      it('asks for the login of a new SCRAM connection and never takes it from the model', async () => {
+        const asked: unknown[] = []
+        deps.requestCredentials = async (draft, _changedBroker, { fields }) => {
+          asked.push(fields)
+          Object.assign(draft, { username: 'local', password: 'local' })
+          return true
+        }
+        await create({ authenticationMethod: 'SCRAM-SHA-256' })
+        expect(asked).to.deep.equal([['username', 'password']])
+        expect(createCalls[0].properties?.authenticationMethod).to.equal('SCRAM-SHA-256')
+        await update({ authenticationMethod: 'SCRAM-SHA-512' })
+        expect(asked).to.have.length(1)
+        expect(updateCalls[0]).to.include({ username: 'user', password: 'secret' })
+        expect(await errorOf(create({ authenticationMethod: 'PLAIN' }))).to.be.an('error')
+      })
+
+      it('changes parts of the will, keeps the rest and removes it completely', async () => {
+        const will = { ...connection.will!, id: 'will-1', properties: { contentType: 'text/plain' } }
+        deps.services.connectionService.get = async () => ({ ...connection, will })
+        await update({ will: { topic: 'status/a', retain: true, properties: { willDelayInterval: 5 } } })
+        expect(updateCalls[0].will).to.include({ id: 'will-1', lastWillTopic: 'status/a', lastWillRetain: true })
+        expect(updateCalls[0].will).to.include({ lastWillPayload: 'secret payload', lastWillQos: 0 })
+        expect(updateCalls[0].will?.properties).to.include({ contentType: 'text/plain', willDelayInterval: 5 })
+
+        await update({ will: null })
+        expect(updateCalls[1].will).to.include({ id: 'will-1', lastWillTopic: '', lastWillPayload: '' })
+        expect(updateCalls[1].will?.properties).to.include({ contentType: null })
+      })
+
+      it('rejects a will without a topic, with wildcards or with a payload of another type', async () => {
+        const invalid = [
+          [{ payload: 'offline' }, 'needs a topic'],
+          [{ topic: 'status/#', payload: 'offline' }, ''],
+          [{ topic: 'status', payload: '{', payloadType: 'JSON' }, 'does not match its payloadType'],
+        ] as const
+        for (const [will, message] of invalid) {
+          expect(await errorOf(create({ will })))
+            .to.be.an('error')
+            .with.property('message')
+            .that.includes(message)
+        }
+        expect(createCalls).to.be.empty
+        await create({ will: { topic: 'status', payload: '{"online":false}', payloadType: 'JSON', qos: 1 } })
+        expect(createCalls[0].will).to.include({ lastWillTopic: 'status', lastWillPayloadType: 'JSON', lastWillQos: 1 })
+      })
+    })
+
     it('keeps the custom port when the protocol is unchanged', async () => {
       deps.services.connectionService.get = async () => secured
       await update({ protocol: 'wss' })

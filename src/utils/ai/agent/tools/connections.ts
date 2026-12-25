@@ -97,13 +97,8 @@ const confirmConnection = async (
     if (requires && !requires.test(draft)) throw new Error(requires.hint)
   }
   const changedBroker = !!current && getUrl(current) !== getUrl(draft)
-  // Query parameters and enhanced authentication can carry secrets the card cannot edit.
-  if (
-    changedBroker &&
-    (/[?#]/.test(current.path) ||
-      current.properties?.authenticationMethod ||
-      current.properties?.authenticationData?.length)
-  ) {
+  // Query parameters and enhanced authentication data can carry secrets the card cannot edit.
+  if (changedBroker && (/[?#]/.test(current.path) || current.properties?.authenticationData?.length)) {
     throw new Error('Change the broker for this connection in the MQTTX connection editor.')
   }
 
@@ -128,6 +123,11 @@ const confirmConnection = async (
     newProxy = username || encryptedPassword ? 'replaced' : 'added'
     const sendsSecrets = !changedBroker && (hasCredentials(current) || /[?#]/.test(current.path))
     if (!fields.length && (newProxy === 'replaced' || sendsSecrets)) fields.push('proxyUsername')
+  }
+
+  // Without both, the client would connect without SCRAM.
+  if (!fields.length && input.authenticationMethod && !(draft.username && draft.password)) {
+    fields.push('username', 'password')
   }
 
   if (fields.length || resetCredentials || (!current && draft.ssl)) {

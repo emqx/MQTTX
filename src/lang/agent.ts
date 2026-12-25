@@ -329,6 +329,14 @@ export default {
       hu: 'MQTT 3.1.1 esetén jelszó használatához felhasználónév szükséges.',
       ko: 'MQTT 3.1.1에서 비밀번호를 사용하려면 사용자 이름이 필요합니다.',
     },
+    scramRequired: {
+      zh: 'SCRAM 认证需要同时填写用户名和密码。',
+      en: 'SCRAM authentication requires both a username and a password.',
+      tr: 'SCRAM kimlik doğrulaması hem kullanıcı adı hem de parola gerektirir.',
+      ja: 'SCRAM 認証にはユーザー名とパスワードの両方が必要です。',
+      hu: 'A SCRAM hitelesítéshez felhasználónév és jelszó is szükséges.',
+      ko: 'SCRAM 인증에는 사용자 이름과 비밀번호가 모두 필요합니다.',
+    },
     verifyServer: {
       zh: '验证服务器证书',
       en: 'Verify the server certificate',

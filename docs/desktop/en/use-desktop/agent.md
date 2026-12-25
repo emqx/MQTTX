@@ -72,9 +72,9 @@ Describe the broker and the task in chat to open the form:
 2. Under Certificates, choose a CA certificate if needed. For mutual TLS, also select the client certificate and matching private key. Click `×` on a file row to clear the selection; the file remains on disk.
 3. Check server verification and ALPN under Advanced. Click New Connection or Save to confirm, or press `Esc` to cancel.
 
-Starting from v1.14.2, the Agent can also set a [SOCKS5, HTTP, or HTTPS proxy](../advanced/advanced-setting.md#connect-through-a-proxy) for a connection. Give the proxy type, host, and port in chat, then enter the proxy username and password and the CA certificate of an HTTPS proxy in the local form. Changing the proxy clears its previous username and password.
+Starting from v1.14.2, the Agent can also set up a [SOCKS5, HTTP, or HTTPS proxy](../advanced/advanced-setting.md#connect-through-a-proxy) and SCRAM authentication for a connection. Give the proxy type, host, and port, or the SCRAM method, in chat. Then enter the username and password in the local form, where you also choose the CA certificate of an HTTPS proxy. Changing the proxy clears its previous username and password.
 
-Changing brokers clears the credential fields, and saving empty fields removes the previous credentials. For enhanced authentication or saved WebSocket query parameters, change brokers in the connection editor.
+Changing brokers clears the credential fields, and saving empty fields removes the previous credentials. With saved WebSocket query parameters, change brokers in the connection editor.
 
 > **v1.13.3 and earlier:** Versions without the local form require entering login details in the [connection editor](./connect.md) and selecting certificates under SSL/TLS. Review [what the provider can see](#message-history-and-privacy) before using `@`.
 
@@ -104,6 +104,8 @@ For connecting, subscribing, publishing (Plaintext, JSON, Base64, or Hex), sched
 > Connect Factory Demo, subscribe to `factory/+/telemetry`, and show the latest messages.
 
 Confirm the connection status, subscription list, and received messages on the connection page.
+
+Starting from v1.14.2, the Agent can also set the connect timeout, automatic reconnection, MQTT 5.0 connection properties, and the Last Will message.
 
 Starting from v1.14.2, the Agent can also send several messages at once as a [batch](./pub-sub.md#batch-messages). Batch publishing is off by default, and the Agent asks for approval before turning it on.
 

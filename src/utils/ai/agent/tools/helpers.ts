@@ -7,7 +7,6 @@ export const PAYLOAD_LIMIT = 2000
 export const hasCredentials = (record: ConnectionModel): boolean =>
   Boolean(
     BROKER_CREDENTIALS.some((name) => record[name as keyof ConnectionModel]) ||
-      record.properties?.authenticationMethod ||
       record.properties?.authenticationData?.length,
   )
 
@@ -27,14 +26,6 @@ export const sanitizeConnection = (record: ConnectionModel, connected: boolean) 
     qos: sub.qos,
     disabled: sub.disabled,
   })),
-  will: record.will
-    ? {
-        lastWillTopic: record.will.lastWillTopic,
-        lastWillQos: record.will.lastWillQos,
-        lastWillRetain: record.will.lastWillRetain,
-        hasPayload: Boolean(record.will.lastWillPayload),
-      }
-    : null,
 })
 
 export const now = (): string => time.getNowDate()

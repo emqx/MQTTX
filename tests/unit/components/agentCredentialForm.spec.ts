@@ -253,6 +253,19 @@ describe('Agent inline credential form', () => {
     expect(record).to.include({ username: '', password: '' })
   })
 
+  it('needs a username and a password for SCRAM, also when the broker changed', async () => {
+    record.properties = { authenticationMethod: 'SCRAM-SHA-256' }
+    render(record, true, { toolCallId: 'scram', fields: ['username', 'password'] })
+    wrapper.find('#agent-username').setValue('new-user')
+    await submit()
+    expect(wrapper.text()).to.contain('agent.credentials.scramRequired')
+    expect(record.username).to.equal('user')
+    wrapper.find('#agent-password').setValue('new-password')
+    await submit()
+    expect(wrapper.emitted().decide).to.deep.equal([['once']])
+    expect(record).to.include({ username: 'new-user', password: 'new-password' })
+  })
+
   it('keeps each certificate picker and its remove action together without exposing local paths', async () => {
     const files = {
       ca: path.resolve('tests/unit/fixtures/test-cert.pem'),

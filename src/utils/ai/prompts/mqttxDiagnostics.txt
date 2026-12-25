@@ -5,7 +5,7 @@ Work through the steps below in order and stop as soon as you have the root caus
 ## 1. Collect the facts
 
 - `get_app_context` for the current page, connection and applied script.
-- `get_connection` for host, port, protocol, path, MQTT version, clientId, TLS, keepalive, clean session, proxy, credentials presence (`hasCredentials`) and the saved subscriptions.
+- `get_connection` for host, port, protocol, path, MQTT version, clientId, TLS, keepalive, clean session, reconnection, MQTT 5.0 properties, proxy, will message, credentials presence (`hasCredentials`) and the saved subscriptions.
 - Reproduce once with `connect` (or subscribe/publish) and use the available error and reason codes. Keep private error details on the device.
 
 ## 2. Classify the failure from the error

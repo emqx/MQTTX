@@ -157,6 +157,10 @@ export const createCredentialPrompt = (
       if (draft.mqttVersion !== '5.0' && (entered || kept) && !values.username) {
         return { section: 'login', message: 'agent.credentials.usernameRequired' }
       }
+      const usesScram = draft.mqttVersion === '5.0' && draft.properties?.authenticationMethod
+      if (usesScram && !(values.username && (entered || kept))) {
+        return { section: 'login', message: 'agent.credentials.scramRequired' }
+      }
       const { ca, cert, key } = values
       const filesChanged = ca !== initial.ca || cert !== initial.cert || key !== initial.key
       const fileError = filesChanged && checkCertificates(values)

@@ -1,5 +1,7 @@
 import { z } from 'zod/v4'
+import { payloadTypeOptions, validatePayloadByType } from '@/utils/payloadEncoder'
 import { isValidProxyAddress } from '../../../../cli/src/shared/proxyConfig'
+import { QoS } from './tools/publish'
 
 /**
  * The connection settings of MQTTX Agent, one row each. The tool parameters, the private form, what the model reads
@@ -23,6 +25,98 @@ interface AgentField<T extends z.ZodType> {
 }
 
 const agentField = <T extends z.ZodType>(row: AgentField<T>) => row
+
+const UINT32 = z.number().int().min(0).max(0xffffffff)
+
+const usesMqtt5 = ({ mqttVersion }: ConnectionModel): boolean => mqttVersion === '5.0'
+
+/** A setting that the client leaves out for MQTT 3.1.1, so the model must not believe that it works there */
+const assertMqtt5 = (record: ConnectionModel, name: string): void => {
+  if (!usesMqtt5(record)) throw new Error(`${name} needs mqttVersion 5.0.`)
+}
+
+/** A row for one of the MQTT 5.0 connection properties. Null removes the saved value */
+const mqtt5Field = <T extends z.ZodType>(name: keyof ClientPropertiesModel, input: T, description: string) => {
+  const nullable = input.nullable().optional().describe(`${description}. MQTT 5.0 only, null removes it`)
+  return agentField<typeof nullable>({
+    input: nullable,
+    write: (value, record) => {
+      if (value !== null) assertMqtt5(record, name)
+      return { properties: { ...record.properties, [name]: value } }
+    },
+    read: (record) => (usesMqtt5(record) ? record.properties?.[name] ?? undefined : undefined),
+  })
+}
+
+const WILL_PROPERTIES = {
+  willDelayInterval: UINT32.nullable().describe('Seconds that the broker waits before it publishes the will'),
+  messageExpiryInterval: UINT32.nullable().describe('Lifetime of the message in seconds'),
+  payloadFormatIndicator: z.boolean().describe('True for UTF-8 text'),
+  contentType: z.string(),
+  responseTopic: z.string(),
+  correlationData: z.string(),
+}
+const willPropertyNames = Object.keys(WILL_PROPERTIES) as (keyof typeof WILL_PROPERTIES)[]
+
+const willInput = z
+  .strictObject({
+    topic: z
+      .string()
+      .regex(/^[^+#]+$/)
+      .describe('Without wildcards'),
+    payload: z.string(),
+    payloadType: z.enum(payloadTypeOptions),
+    qos: QoS,
+    retain: z.boolean(),
+    properties: z.strictObject(WILL_PROPERTIES).partial().describe('MQTT 5.0 only'),
+  })
+  .partial()
+
+// Null instead of a missing value, because the database keeps what is missing
+const NO_WILL: WillModel = {
+  lastWillTopic: '',
+  lastWillPayload: '',
+  lastWillPayloadType: 'Plaintext',
+  lastWillQos: 0,
+  lastWillRetain: false,
+  properties: Object.fromEntries(willPropertyNames.map((name) => [name, null])),
+}
+
+const writeWill = (value: z.infer<typeof willInput> | null, record: ConnectionModel): Partial<ConnectionModel> => {
+  if (!value) return { will: { ...NO_WILL, id: record.will?.id } }
+  const { topic, payload, payloadType, qos, retain, properties } = value
+  const saved: WillModel = { ...NO_WILL, ...record.will }
+  const will: WillModel = {
+    ...saved,
+    lastWillTopic: topic ?? saved.lastWillTopic,
+    lastWillPayload: payload ?? saved.lastWillPayload,
+    lastWillPayloadType: payloadType ?? saved.lastWillPayloadType,
+    lastWillQos: qos ?? saved.lastWillQos,
+    lastWillRetain: retain ?? saved.lastWillRetain,
+    properties: { ...saved.properties, ...properties },
+  }
+  if (!will.lastWillTopic) throw new Error('A will message needs a topic.')
+  if (properties) assertMqtt5(record, 'will.properties')
+  const problem = validatePayloadByType(will.lastWillPayload, will.lastWillPayloadType)
+  if (problem) throw new Error(`The will payload does not match its payloadType: ${problem}`)
+  return { will }
+}
+
+/** The payload and the correlation data can be private, so the model only learns that there is a payload */
+const readWill = (record: ConnectionModel) => {
+  const { will } = record
+  if (!will?.lastWillTopic) return null
+  const names = usesMqtt5(record) ? willPropertyNames.filter((name) => name !== 'correlationData') : []
+  const properties = names.map((name) => [name, will.properties?.[name] ?? undefined])
+  return {
+    topic: will.lastWillTopic,
+    payloadType: will.lastWillPayloadType ?? 'Plaintext',
+    qos: will.lastWillQos,
+    retain: will.lastWillRetain,
+    hasPayload: !!will.lastWillPayload,
+    properties: Object.fromEntries(properties.filter(([, value]) => value !== undefined && value !== '')),
+  }
+}
 
 /** Scheme, host and port of a proxy. A saved password is only valid for this address */
 export const proxyAddress = (proxy?: MqttProxyConfig | null): string =>
@@ -69,6 +163,19 @@ export const AGENT_FIELDS = {
     input: z.number().int().min(0).optional().describe('Keep alive in seconds'),
     summary: (seconds) => `Keep Alive ${seconds}s`,
   }),
+  connectTimeout: agentField({
+    input: z.number().int().min(1).max(3600).optional().describe('Seconds to wait for the broker, default 10'),
+    summary: (seconds) => `Connect Timeout ${seconds}s`,
+  }),
+  reconnect: agentField({
+    input: z.boolean().optional().describe('Reconnect automatically after the connection is lost, default true'),
+    summary: (reconnect) => `Auto Reconnect ${reconnect}`,
+  }),
+  reconnectPeriod: agentField({
+    // A timer holds at most 2^31 - 1 ms
+    input: z.number().int().min(1).max(2_147_483_647).optional().describe('Milliseconds between two attempts'),
+    summary: (period) => `Reconnect Period ${period}ms`,
+  }),
   proxy: agentField({
     input: z
       .strictObject({
@@ -89,6 +196,68 @@ export const AGENT_FIELDS = {
         : null,
     // The address of a proxy has its own line
     summary: (proxy) => (proxy ? '' : 'No proxy'),
+  }),
+  sessionExpiryInterval: mqtt5Field(
+    'sessionExpiryInterval',
+    UINT32,
+    'Seconds that the broker keeps the session after a disconnect; 0 ends it at once, 4294967295 never',
+  ),
+  receiveMaximum: mqtt5Field(
+    'receiveMaximum',
+    z.number().int().min(1).max(65535),
+    'How many QoS 1 and 2 messages the client accepts at a time',
+  ),
+  maximumPacketSize: mqtt5Field(
+    'maximumPacketSize',
+    UINT32.min(100),
+    'Largest packet in bytes that the client accepts',
+  ),
+  topicAliasMaximum: mqtt5Field(
+    'topicAliasMaximum',
+    z.number().int().min(0).max(65535),
+    'How many topic aliases the broker may use',
+  ),
+  requestResponseInformation: mqtt5Field(
+    'requestResponseInformation',
+    z.boolean(),
+    'Ask the broker for response information',
+  ),
+  requestProblemInformation: mqtt5Field(
+    'requestProblemInformation',
+    z.boolean(),
+    'Ask the broker for reasons of failures',
+  ),
+  userProperties: {
+    ...mqtt5Field(
+      'userProperties',
+      z.record(z.string(), z.string().nullable()),
+      'User properties of the CONNECT packet. Added to the saved ones, a null value removes one',
+    ),
+    write: (value: Record<string, string | null> | null, record: ConnectionModel) => {
+      if (value) assertMqtt5(record, 'userProperties')
+      const entries = Object.entries({ ...record.properties?.userProperties, ...value })
+      const kept = entries.filter((entry): entry is [string, string | string[]] => entry[1] !== null)
+      return { properties: { ...record.properties, userProperties: value && Object.fromEntries(kept) } }
+    },
+    // The values can hold tokens
+    read: (record: ConnectionModel) => {
+      const names = usesMqtt5(record) ? Object.keys(record.properties?.userProperties ?? {}) : []
+      return names.length ? { names } : undefined
+    },
+  },
+  authenticationMethod: mqtt5Field(
+    'authenticationMethod',
+    z.enum(['SCRAM-SHA-1', 'SCRAM-SHA-256', 'SCRAM-SHA-512']),
+    'SCRAM login with username and password',
+  ),
+  will: agentField({
+    input: willInput
+      .nullable()
+      .optional()
+      .describe('Last will. Parts that are left out keep their saved value, null removes the will'),
+    write: writeWill,
+    read: readWill,
+    summary: (will) => (will ? `Will ${JSON.stringify(will)}` : 'No will message'),
   }),
 }
 
