@@ -8,7 +8,9 @@
         <h2>{{ $t('viewer.addVisualization') }}</h2>
       </div>
       <div class="topbar-right">
-        <a href="javascript:;" @click="handleSave" class="connect-btn">{{ $t('common.save') }}</a>
+        <a href="javascript:;" @click="handleSave" class="connect-btn"
+          ><span class="label-gap">{{ $t('common.save') }}</span></a
+        >
       </div>
     </div>
 

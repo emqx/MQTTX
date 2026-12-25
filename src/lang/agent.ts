@@ -96,13 +96,13 @@ export default {
     hu: 'Még nincs konfigurált MCP szerver',
     ko: '아직 설정된 MCP 서버가 없습니다',
   },
-  mcpAvailableTools: {
-    zh: '可用工具：',
-    en: 'Available Tools:',
-    tr: 'Kullanılabilir Araçlar:',
-    ja: '利用可能なツール：',
-    hu: 'Elérhető eszközök:',
-    ko: '사용 가능한 도구:',
+  mcpToolCount: {
+    zh: '{n} 个工具',
+    en: '{n} tool | {n} tools',
+    tr: '{n} araç',
+    ja: '{n} 個のツール',
+    hu: '{n} eszköz',
+    ko: '도구 {n}개',
   },
   mcpDeleteConfirm: {
     zh: '确定要删除服务器 "{0}" 吗？',

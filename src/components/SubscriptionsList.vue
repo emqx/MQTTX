@@ -80,7 +80,7 @@
     </el-card>
     <contextmenu :visible.sync="showContextmenu" v-bind="contextmenuConfig">
       <a href="javascript:;" class="context-menu__item" @click="handleTopicEdit">
-        <i class="iconfont icon-edit"></i>{{ $t('common.edit') }}
+        <i class="iconfont icon-edit"></i><span class="label-gap">{{ $t('common.edit') }}</span>
       </a>
       <a
         v-if="!getTopicDisabled()"
@@ -88,10 +88,10 @@
         class="context-menu__item danger"
         @click="setTopicDisabled(true)"
       >
-        <i class="el-icon-remove-outline"></i>{{ $t('common.disable') }}
+        <i class="el-icon-remove-outline"></i><span class="label-gap">{{ $t('common.disable') }}</span>
       </a>
       <a v-else href="javascript:;" class="context-menu__item" @click="setTopicDisabled(false)">
-        <i class="el-icon-circle-check"></i>{{ $t('common.enable') }}
+        <i class="el-icon-circle-check"></i><span class="label-gap">{{ $t('common.enable') }}</span>
       </a>
     </contextmenu>
 
