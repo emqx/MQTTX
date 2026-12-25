@@ -78,6 +78,11 @@ describe('Subscription filter state', () => {
       'My alias',
       'b/#',
     ])
+    // The shortened text hides the full one, so the link has to name itself for screen readers.
+    expect(wrapper.findAll('.topic').wrappers.map((link) => link.attributes('aria-label'))).to.deep.equal([
+      'My alias',
+      'b/#',
+    ])
     const tooltips = wrapper.findAll('.topic-tooltip-content p').wrappers.map((line) => line.text())
     expect(tooltips).to.deep.equal(['connections.alias: My alias', 'Topic: a/#', 'Topic: b/#'])
     wrapper.destroy()
