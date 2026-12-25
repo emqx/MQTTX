@@ -11,6 +11,21 @@ use std::path::Path;
 
 pub const FORMATS: [&str; 6] = ["base64", "json", "hex", "binary", "cbor", "msgpack"];
 
+/// Match the case-sensitive extension list in cli/src/utils/binaryFormats.ts.
+pub fn binary_file(path: &Path) -> bool {
+    const EXTENSIONS: &[&str] = &[
+        "png", "jpg", "jpeg", "gif", "bmp", "ico", "tif", "tiff", "mp4", "avi", "mov", "mkv",
+        "flv", "wmv", "mpeg", "3gp", "mp3", "wav", "flac", "aac", "ogg", "wma", "m4a", "m4p",
+        "zip", "gz", "rar", "tar", "7z", "bz2", "xz", "jar", "bin", "exe", "dll", "so", "dmg",
+        "iso", "img", "pdf", "epub", "netp", "pcap", "pcapng", "cap", "dmp", "trace", "db",
+        "sqlite", "mdb", "frm", "myd", "myi", "dat", "raw", "log", "blob", "hex", "rom", "fw",
+        "pkt", "mpack", "parquet", "orc",
+    ];
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| EXTENSIONS.contains(&ext))
+}
+
 /// Reject large files before allocating, and bound reads from growing files and pipes too.
 pub fn read_file(path: &Path) -> Result<Vec<u8>, String> {
     const LIMIT: u64 = 256 << 20;

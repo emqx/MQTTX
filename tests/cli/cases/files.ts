@@ -118,25 +118,68 @@ async function subscriber(t: TestContext, file: string, payloads: Buffer[], flag
   return run(t, ['sub', ...args, '-t', 'files', '--file-write', file, '--output-mode', 'clean', ...flags])
 }
 
-for (const delimiter of [undefined, '', '结束']) {
-  test(
-    'sub --file-write appends bytes and ' + (delimiter === undefined ? 'newlines' : JSON.stringify(delimiter)),
-    async (t) => {
-      const file = tempFile(t)
-      const prefix = Buffer.from('existing')
-      writeFileSync(file, prefix)
-      const separator = Buffer.from(delimiter ?? '\n')
-      const flags = delimiter === undefined ? [] : ['-f', 'binary', '--delimiter', delimiter]
-      const cli = await subscriber(t, file, [binary, Buffer.alloc(0), binary], flags)
-      const expected = Buffer.concat([prefix, binary, separator, separator, binary, separator])
-      await cli.waitFor(() => readFileSync(file).length >= expected.length)
-      assert.deepEqual(readFileSync(file), expected)
-    },
-  )
+for (const { name, flags, delimiter } of [
+  { name: 'newlines by default', flags: [], delimiter: '\n' },
+  { name: 'true for a bare --delimiter', flags: ['--delimiter'], delimiter: 'true' },
+  { name: 'no separator for an empty value', flags: ['--delimiter', ''], delimiter: '' },
+  { name: 'no separator for --delimiter=', flags: ['--delimiter='], delimiter: '' },
+  { name: 'a UTF-8 separator', flags: ['-f', 'binary', '--delimiter', '结束'], delimiter: '结束' },
+]) {
+  test('sub --file-write appends bytes and ' + name, async (t) => {
+    const file = tempFile(t)
+    const prefix = Buffer.from('existing')
+    writeFileSync(file, prefix)
+    const separator = Buffer.from(delimiter)
+    const cli = await subscriber(t, file, [binary, Buffer.alloc(0), binary], flags)
+    const expected = Buffer.concat([prefix, binary, separator, separator, binary, separator])
+    await cli.waitFor(() => readFileSync(file).length >= expected.length)
+    assert.deepEqual(readFileSync(file), expected)
+  })
 }
 
+test('binary file round trips keep both clean JSON buffers without an explicit format', async (t) => {
+  const input = tempFile(t)
+  const output = tempFile(t, 'capture.bin')
+  writeFileSync(input, binary)
+  const { args, packets } = await broker(t, 5, (p, peer) => {
+    if (p.cmd === 'connect') peer.accept()
+    if (p.cmd === 'publish') peer.send({ cmd: 'puback', messageId: p.messageId })
+  })
+  const pub = run(t, ['pub', ...args, '-t', 'files', '-q', '1', '--file-read', input])
+  assert.equal((await pub.exit()).code, 0, pub.output())
+  const sent = packets.filter((p) => p.cmd === 'publish').map((p) => Buffer.from(p.payload))
+  assert.deepEqual(sent, [binary])
+  const sub = await subscriber(t, output, sent, ['--delimiter', ''])
+  await sub.waitFor(() => sub.stdout.trimEnd().endsWith('}'))
+  const { payload, packet } = JSON.parse(sub.stdout)
+  assert.deepEqual(payload, binary.toJSON())
+  assert.deepEqual(packet.payload, binary.toJSON())
+  assert.deepEqual(readFileSync(output), binary)
+})
+
+test('sub --delimiter leaves the following -f binary option intact', async (t) => {
+  const file = tempFile(t, 'capture.txt')
+  const cli = await subscriber(t, file, [binary], ['--delimiter', '-f', 'binary'])
+  await cli.waitFor(() => cli.stdout.trimEnd().endsWith('}'))
+  const { payload, packet } = JSON.parse(cli.stdout)
+  assert.deepEqual(payload, binary.toJSON())
+  assert.deepEqual(packet.payload, binary.toJSON())
+  assert.deepEqual(readFileSync(file), Buffer.concat([binary, Buffer.from('true')]))
+})
+
+test('sub --file-write keeps the clean display text for text files', async (t) => {
+  const file = tempFile(t, 'capture.txt')
+  const data = Buffer.from('hello')
+  const cli = await subscriber(t, file, [data], [])
+  await cli.waitFor(() => cli.stdout.trimEnd().endsWith('}'))
+  const { payload, packet } = JSON.parse(cli.stdout)
+  assert.equal(payload, 'hello')
+  assert.deepEqual(packet.payload, data.toJSON())
+  assert.equal(readFileSync(file, 'utf8'), 'hello\n')
+})
+
 test('sub --file-write creates a file with formatted payloads and keeps clean stdout', async (t) => {
-  const file = tempFile(t, 'out.txt')
+  const file = tempFile(t, 'out.bin')
   const cli = await subscriber(t, file, [binary], ['-f', 'base64'])
   await cli.waitFor(() => cli.stdout.trimEnd().endsWith('}'))
   assert.equal(JSON.parse(cli.stdout).payload, binary.toString('base64'))
