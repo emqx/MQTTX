@@ -111,6 +111,13 @@ subscription identifier and `-Wt` and `-Wm` for the will topic and message.
   a nonzero exit at the limit. The target interval is in milliseconds. When
   a client reconnects or frees an in-flight slot, it skips missed sends.
   Actual rates depend on the broker, timer resolution and in-flight capacity.
+- `bench pub` starts publishing only after all clients connect. With a
+  combined target of at most 100,000 messages/s and payloads up to 4 KiB,
+  the default is a single Tokio event loop. This keeps pacing and write
+  confirmations on the same thread. Higher targets and larger payloads
+  use the worker pool. Set `TOKIO_WORKER_THREADS` to use a specific pool
+  size on any workload. These choices do not change the requested rate,
+  connection count or in-flight limit.
 - Ctrl+C during a benchmark prints the current totals and exits with status
   130, including while clients are connecting. Elapsed time starts when the
   benchmark is ready.
@@ -133,7 +140,7 @@ against the same broker scenarios. The following points are useful for SDK revie
 | --- | --- |
 | Existing broker session without local state | Use the SDK protocol error. A specific error type would allow a more actionable CLI diagnostic. |
 | TCP and TLS failures | FlowSDK may report both as connection loss. Preserve the reported cause. Distinct error categories would let the CLI stop on permanent TLS errors without parsing text. |
-| Benchmark memory | `bench conn` and `bench pub` start with a 1,500-byte receive buffer per connection. It grows on demand. MQTT packet limits are unchanged. |
+| Benchmark memory | `bench conn` and `bench pub` keep compact event queues and start with a 256-byte parser buffer per connection. It grows on demand. MQTT packet limits are unchanged. |
 | QoS 0 throughput | `bench pub` shares payload bytes and reuses one SDK publisher per client. Each publish still waits for its own local write before counting success. |
 | WebSocket | Follow [FlowSDK transport support](https://github.com/emqx/flowsdk/issues/63). Keep the Node hint until both transport and CLI tests pass. |
 
