@@ -76,7 +76,7 @@
       </label>
     </div>
 
-    <div class="menu skill-menu" :class="{ show: skillMenuOpen }" data-test="skill-menu" @click.stop>
+    <div ref="skillMenu" class="menu skill-menu" :class="{ show: skillMenuOpen }" data-test="skill-menu" @click.stop>
       <button
         v-for="(skill, index) in filteredSkills"
         :key="skill.name"
@@ -183,31 +183,8 @@
       </ul>
     </div>
 
-    <div v-if="showFollowUps" class="follow-ups" role="list" data-test="follow-ups">
-      <button
-        v-for="item in followUps"
-        :key="item.id"
-        type="button"
-        class="follow-up-pill"
-        role="listitem"
-        @click="pickFollowUp(item)"
-      >
-        <i :class="item.icon" aria-hidden="true"></i>
-        <span>{{ $t(item.labelKey) }}</span>
-      </button>
-      <button
-        type="button"
-        class="follow-up-dismiss"
-        :title="$t('agent.close')"
-        :aria-label="$t('agent.close')"
-        @click="$emit('dismiss-follow-ups')"
-      >
-        <i class="el-icon-close"></i>
-      </button>
-    </div>
-
     <div class="composer">
-      <div v-if="selectedSkill || selectedConnections.length || attachments.length" class="composer-tray">
+      <div v-if="selectedSkill || mentionedConnections.length || attachments.length" class="composer-tray">
         <div v-if="selectedSkill" class="skill-chip" data-test="skill-chip">
           <i class="chip-ico" :class="skillIcon(selectedSkill.skill)"></i>
           <span class="chip-name" :title="skillChipLabel">{{ skillChipLabel }}</span>
@@ -216,7 +193,7 @@
           </button>
         </div>
         <div
-          v-for="connection in selectedConnections"
+          v-for="connection in mentionedConnections"
           :key="connection.id"
           class="mention-chip"
           data-test="connection-chip"
@@ -263,8 +240,8 @@
         ref="textarea"
         v-model="message"
         rows="1"
-        :placeholder="$t('agent.composerPlaceholder')"
-        @input="onInput"
+        :placeholder="placeholder"
+        @input="handleInput(message)"
         @keydown="onKeydown"
         @keyup="onKeyup"
         @click="onCaretMoved"
@@ -279,7 +256,7 @@
           :aria-label="$t('agent.attachments.add')"
           @click="openFilePicker"
         >
-          <i class="el-icon-paperclip"></i>
+          <i class="el-icon-plus"></i>
         </button>
         <button
           class="pill mode"
@@ -290,15 +267,6 @@
           <i class="mode-ico" :class="activePermission.icon"></i>
           <span class="mode-label">{{ modeLabel }}</span>
           <i class="caret el-icon-arrow-down"></i>
-        </button>
-        <button
-          v-if="connectionName"
-          class="pill ctx"
-          :title="$t('agent.mentions.current')"
-          @click="mentionCurrentConnection"
-        >
-          <i class="on-dot" :class="{ off: !connected }"></i>
-          <span class="ctx-name" :title="connectionName"><span class="ctx-at">@</span>{{ connectionName }}</span>
         </button>
         <agent-context-meter
           :tokens="contextTokens"
@@ -311,6 +279,7 @@
           @compact-now="$emit('compact-now')"
         />
         <button type="button" class="model" :title="$t('agent.changeModel')" @click.stop="toggleModelMenu">
+          <ai-provider-icon :provider="modelProvider && modelProvider.value" :model="model" />
           <span class="model-label">{{ modelLabel }}</span>
           <span v-if="showModelLevel" class="model-level">{{ $t(levelLabel(currentReasoning)) }}</span>
           <i class="caret el-icon-arrow-down"></i>
@@ -324,7 +293,7 @@
           data-test="queue-send"
           @click="enqueue"
         >
-          <i class="el-icon-plus"></i>
+          <i class="el-icon-position"></i>
         </button>
         <button
           v-if="isResponseStreaming"
@@ -386,7 +355,6 @@ import {
 import type { AgentAttachmentKind, AgentContextUsage, AIModelOption } from '@/types/agent'
 import AiProviderIcon from '@/components/AiProviderIcon.vue'
 import AgentContextMeter from './AgentContextMeter.vue'
-import type { FollowUpSuggestion } from '@/utils/ai/agent/followUps'
 import {
   AGENT_SKILLS,
   AgentSkill,
@@ -422,13 +390,11 @@ export default class AgentComposer extends Vue {
   @Prop({ default: false }) readonly disabled!: boolean
   @Prop({ default: false }) readonly isResponseStreaming!: boolean
   @Prop({ default: 'ask' }) readonly permissionMode!: PermissionMode
-  @Prop({ default: '' }) readonly connectionName!: string
-  @Prop({ default: false }) readonly connected!: boolean
   @Prop({ default: '' }) readonly model!: string
   @Prop({ default: DEFAULT_AGENT_REASONING }) readonly agentReasoning!: AgentReasoning
   /** Connections offered by the `@` menu */
   @Prop({ default: () => [] }) readonly connections!: ConnectionMention[]
-  /** Id of the connection the user is looking at; its mention is listed first */
+  /** Id of the connection the user is looking at; it is listed first and mentioned by default */
   @Prop({ default: '' }) readonly currentConnectionId!: string
   /** Tokens in the context of the conversation on screen; 0 hides the meter */
   @Prop({ default: 0 }) readonly contextTokens!: number
@@ -442,8 +408,8 @@ export default class AgentComposer extends Vue {
   @Prop({ default: false }) readonly canCompact!: boolean
   /** A compaction summary is currently being generated */
   @Prop({ default: false }) readonly compacting!: boolean
-  /** Contextual follow-up suggestion pills shown above the composer when idle */
-  @Prop({ default: () => [] }) readonly followUps!: FollowUpSuggestion[]
+  /** The message to suggest in the empty input */
+  @Prop({ default: '' }) readonly suggestion!: string
   /** Messages queued while the agent is replying */
   @Prop({ default: () => [] }) readonly queuedMessages!: OutgoingMessage[]
   @Prop({ default: false }) readonly queuePaused!: boolean
@@ -468,6 +434,8 @@ export default class AgentComposer extends Vue {
   private mentionQuery: MentionQuery | null = null
   private mentionDismissed = false
   private selectedConnections: Array<{ id: string; name: string }> = []
+  /** The user took the current connection out of the input */
+  private currentRemoved = false
 
   get modelLabel(): string {
     return getModelLabel(this.model)
@@ -479,14 +447,13 @@ export default class AgentComposer extends Vue {
     )
   }
 
-  get showFollowUps(): boolean {
-    return (
-      this.followUps.length > 0 &&
-      !this.isResponseStreaming &&
-      !this.disabled &&
-      !this.hasDraft &&
-      !this.queuedMessages.length
-    )
+  /** The suggestion the empty input shows and Tab fills in */
+  get suggestionText(): string {
+    return this.disabled ? '' : this.suggestion
+  }
+
+  get placeholder(): string {
+    return this.suggestionText || (this.$t('agent.composerPlaceholder') as string)
   }
 
   get reasoningEfforts() {
@@ -585,6 +552,7 @@ export default class AgentComposer extends Vue {
     const length = this.filteredSkills.length
     if (!length) return
     this.skillMenuIndex = (this.skillMenuIndex + delta + length) % length
+    this.showSelectedOption('skillMenu')
   }
 
   private confirmSkillSelection() {
@@ -596,6 +564,17 @@ export default class AgentComposer extends Vue {
 
   get filteredConnections(): ConnectionMention[] {
     return filterConnections(this.mentionQuery?.query ?? '', this.connections, this.currentConnectionId)
+  }
+
+  /** What the chips show and a message carries: the user's own choice, or else the current connection */
+  get mentionedConnections(): Array<{ id: string; name: string }> {
+    if (this.selectedConnections.length || this.currentRemoved) return this.selectedConnections
+    return this.connections.filter(({ id }) => id === this.currentConnectionId).map(({ id, name }) => ({ id, name }))
+  }
+
+  @Watch('currentConnectionId')
+  private onCurrentConnectionChanged() {
+    this.currentRemoved = false
   }
 
   private connectionEndpointOf(connection: ConnectionMention): string {
@@ -646,9 +625,13 @@ export default class AgentComposer extends Vue {
     const length = this.filteredConnections.length
     if (!length) return
     this.mentionMenuIndex = (this.mentionMenuIndex + delta + length) % length
+    this.showSelectedOption('mentionMenu')
+  }
+
+  /** Keeps the option picked with the arrow keys in view when its menu scrolls */
+  private showSelectedOption(menu: 'skillMenu' | 'mentionMenu') {
     this.$nextTick(() => {
-      const menu = this.$refs.mentionMenu as HTMLElement | undefined
-      const selected = menu?.querySelector('.opt.sel') as HTMLElement | null
+      const selected = (this.$refs[menu] as HTMLElement | undefined)?.querySelector('.opt.sel')
       selected?.scrollIntoView({ block: 'nearest' })
     })
   }
@@ -675,19 +658,14 @@ export default class AgentComposer extends Vue {
   /** Adds a connection once, so mentioning the same connection twice keeps one chip */
   private selectConnection(connection: { id: string; name: string }) {
     if (!connection.id) return
+    if (connection.id === this.currentConnectionId) this.currentRemoved = false
     if (this.selectedConnections.some((selected) => selected.id === connection.id)) return
     this.selectedConnections.push({ ...connection })
   }
 
   private removeConnection(id: string) {
     this.selectedConnections = this.selectedConnections.filter((connection) => connection.id !== id)
-  }
-
-  /** The "@ current connection" button mentions the connection the user is looking at */
-  private mentionCurrentConnection() {
-    if (!this.currentConnectionId || !this.connectionName) return
-    this.selectConnection({ id: this.currentConnectionId, name: this.connectionName })
-    this.closeMenus()
+    if (id === this.currentConnectionId) this.currentRemoved = true
   }
 
   /** The `@word` is only complete once the IME composition ended */
@@ -741,24 +719,19 @@ export default class AgentComposer extends Vue {
         return
       }
     }
+    // Shift+Tab, and Tab without a visible suggestion, keep moving the focus
+    if (event.key === 'Tab' && !event.shiftKey && this.suggestionText && !this.message) {
+      event.preventDefault()
+      this.message = this.suggestionText
+      this.handleInput(this.message)
+      return
+    }
     if (event.key === 'Enter') this.handleEnterKey(event)
   }
 
   @Emit('input')
   handleInput(value: string) {
     return value
-  }
-
-  private onInput() {
-    this.resize()
-    this.handleInput(this.message)
-  }
-
-  private resize() {
-    const el = this.$refs.textarea as HTMLTextAreaElement
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 186)}px`
   }
 
   /** Keep the original text and files, without carrying transient preview URLs between chats. */
@@ -786,10 +759,7 @@ export default class AgentComposer extends Vue {
     this.message = draft?.content ?? ''
     this.composing = false
     this.handleInput(this.message)
-    this.$nextTick(() => {
-      this.closeMenus()
-      this.resize()
-    })
+    this.$nextTick(this.closeMenus)
   }
 
   private buildOutgoingMessage(): OutgoingMessage | null {
@@ -801,6 +771,8 @@ export default class AgentComposer extends Vue {
     const outgoing = this.snapshotDraft()
     if (!outgoing) return null
     outgoing.content = outgoing.content.replace(/\s+/g, ' ').trim()
+    // A draft keeps only what the user chose, a message also the connection that was current when it was sent
+    outgoing.connections = this.mentionedConnections.map((connection) => ({ ...connection }))
     if (containsPem(outgoing.content)) {
       this.warn('agent.attachments.needsFile')
       return null
@@ -846,11 +818,6 @@ export default class AgentComposer extends Vue {
     const draft: ComposerAttachment = { kind, name, size, mediaType, file, id: `a${this.nextAttachmentId++}` }
     if (kind === 'image' && file) draft.previewUrl = URL.createObjectURL(file)
     this.attachments.push(draft)
-  }
-
-  private pickFollowUp(item: FollowUpSuggestion) {
-    const prompt = String(this.$t(item.promptKey))
-    this.$emit('send', { content: prompt, attachments: [] } as OutgoingMessage)
   }
 
   /** Adds files from the file picker, a paste or a drop */

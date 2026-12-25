@@ -6,6 +6,7 @@ import { renderSkillPrompt } from './skills'
 import { renderConnectionPrompt } from './mentions'
 import { containsPem } from './attachments'
 import { redactLogLine } from './tools/logs'
+import { PRIVATE_FIELDS } from './connectionFields'
 
 type ToolPart = Extract<AgentMessagePart, { type: 'tool' }>
 type AttachmentPart = Extract<AgentMessagePart, { type: 'attachment' }>
@@ -83,19 +84,6 @@ const CONNECTION_TOOLS = new Set([
   'update_connection',
   'get_connection',
   'create_zero_emqx_connection',
-])
-const PRIVATE_FIELDS = new Set([
-  'username',
-  'password',
-  'authenticationData',
-  'ca',
-  'cert',
-  'key',
-  'keyPath',
-  'certPath',
-  'certType',
-  'rejectUnauthorized',
-  'ALPNProtocols',
 ])
 
 /** Strip private fields when recording, displaying or replaying a tool step. */

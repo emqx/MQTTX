@@ -8,102 +8,115 @@
             <code dir="ltr">{{ prompt.endpoint }}</code>
           </div>
           <button
-            v-if="section === 'password'"
+            v-if="passwordOnly"
             type="button"
             class="icon-btn"
             :aria-label="$t('settings.settings')"
             :title="$t('settings.settings')"
-            @click="selectSection('login')"
+            @click="showSection"
           >
             <i class="el-icon-setting"></i>
           </button>
-          <div v-else-if="prompt.tls" class="credential-sections" role="group" :aria-label="title">
+          <div v-else-if="tabs.length > 1" class="credential-sections" role="group" :aria-label="title">
             <button
-              v-for="(label, key) in sections"
-              :key="key"
+              v-for="tab in tabs"
+              :key="tab.section"
               type="button"
               class="btn"
-              :aria-pressed="String(section === key)"
-              @click="selectSection(key)"
+              :aria-pressed="String(section === tab.section)"
+              @click="selectSection(tab.section)"
             >
-              {{ $t(label) }}
+              {{ $t(tab.label) }}
             </button>
           </div>
         </div>
+        <div v-if="prompt.proxy">
+          {{ $t('connections.proxy') }} <code dir="ltr">{{ prompt.proxy }}</code>
+        </div>
         <div v-if="prompt.changes">{{ prompt.changes }}</div>
-        <div v-if="prompt.changedBroker" role="alert">{{ $t('agent.credentials.changedBroker') }}</div>
-        <div v-if="!prompt.tls" role="alert">{{ $t('agent.credentials.noTls') }}</div>
-        <div v-else-if="needsConsent" role="alert">
+        <el-alert
+          v-for="warning in prompt.warnings"
+          :key="warning"
+          :title="$t(warning)"
+          type="warning"
+          show-icon
+          :closable="false"
+        />
+        <el-alert v-if="needsConsent" type="warning" :closable="false">
           <label class="check">
             <input v-model="confirmedUnverified" type="checkbox" required />
             {{ $t('agent.credentials.confirmUnverified') }}
           </label>
-        </div>
-        <div v-else-if="!form.rejectUnauthorized" role="alert">{{ $t('agent.credentials.unverified') }}</div>
+        </el-alert>
+        <el-alert
+          v-else-if="form.values.rejectUnauthorized === false"
+          :title="$t('agent.credentials.unverified')"
+          type="warning"
+          show-icon
+          :closable="false"
+        />
 
-        <div v-if="section === 'certificates'" key="certificates" class="credential-files">
-          <div v-for="file in fileRows" :key="file.field" class="credential-file">
-            <label :for="file.id">{{ file.label }}</label>
-            <div class="file-control">
-              <button
-                :id="file.id"
-                type="button"
-                class="pick-file"
-                :title="file.base || undefined"
-                :aria-describedby="file.id + '-filename'"
-                @click="chooseFile(file.field)"
-              >
-                <i class="el-icon-folder-opened" aria-hidden="true"></i>
-                <span :id="file.id + '-filename'" class="filename"> <span v-text="file.name" />{{ file.ext }} </span>
-              </button>
-              <button
-                v-if="form[file.field]"
-                type="button"
-                class="remove-file"
-                :aria-label="$t('agent.credentials.removeFile', { field: file.label })"
-                @click="setFile(file.field, '')"
-              >
-                <i class="el-icon-close" aria-hidden="true"></i>
-              </button>
-            </div>
-          </div>
-        </div>
-        <div v-else-if="section === 'advanced'" key="advanced" class="credential-fields tls-options">
-          <label class="alpn">
-            ALPN
-            <input id="agent-alpn" v-model.trim="form.ALPNProtocols" autocomplete="off" spellcheck="false" />
-          </label>
-          <label class="check">
-            <input v-model="form.rejectUnauthorized" type="checkbox" @change="confirmedUnverified = false" />
-            {{ $t('agent.credentials.verifyServer') }}
-          </label>
-        </div>
-        <div v-else key="login" class="credential-fields">
-          <label v-if="section === 'login'" key="username">
-            {{ $t('connections.username') }}
-            <input id="agent-username" v-model="form.username" autocomplete="off" spellcheck="false" />
-          </label>
-          <div key="password" class="password-field">
-            <div v-if="section === 'login'" class="password-label">
-              <label for="agent-password">{{ $t('connections.password') }}</label>
-              <label v-if="prompt.hasPassword" class="check">
-                <input v-model="form.removePassword" type="checkbox" />
-                {{ $t('agent.credentials.removePassword') }}
+        <div :key="section" class="credential-section" :class="{ 'keep-height': hasFiles }">
+          <div v-if="inputs.length" class="credential-fields" :class="{ 'tls-options': section === 'advanced' }">
+            <template v-for="field in inputs">
+              <label v-if="field.control === 'checkbox'" :key="field.name" class="check">
+                <input :id="field.id" v-model="form.values[field.name]" type="checkbox" />
+                {{ field.label }}
               </label>
+              <label v-else-if="field.control === 'text'" :key="field.name">
+                {{ field.label }}
+                <input :id="field.id" v-model="form.values[field.name]" autocomplete="off" spellcheck="false" />
+              </label>
+              <div v-else :key="field.name" class="password-field">
+                <div v-if="!passwordOnly" class="password-label">
+                  <label :for="field.id">{{ field.label }}</label>
+                  <label v-if="field.saved" class="check">
+                    <input v-model="form.removed[field.name]" type="checkbox" />
+                    {{ $t('agent.credentials.removePassword') }}
+                  </label>
+                </div>
+                <input
+                  :id="field.id"
+                  :class="{ 'password-only': passwordOnly }"
+                  :aria-label="field.label"
+                  v-model="form.values[field.name]"
+                  type="password"
+                  autocomplete="new-password"
+                  :disabled="form.removed[field.name]"
+                  :placeholder="passwordPlaceholder(field)"
+                />
+              </div>
+            </template>
+          </div>
+          <div v-if="files.length" class="credential-files">
+            <div v-for="file in files" :key="file.name" class="credential-file">
+              <label :for="file.id">{{ file.label }}</label>
+              <div class="file-control">
+                <button
+                  :id="file.id"
+                  type="button"
+                  class="pick-file"
+                  :title="file.base || undefined"
+                  :aria-describedby="file.id + '-filename'"
+                  @click="chooseFile(file.name)"
+                >
+                  <i class="el-icon-folder-opened" aria-hidden="true"></i>
+                  <span :id="file.id + '-filename'" class="filename"> <span v-text="file.text" />{{ file.ext }} </span>
+                </button>
+                <button
+                  v-if="form.values[file.name]"
+                  type="button"
+                  class="remove-file"
+                  :aria-label="$t('agent.credentials.removeFile', { field: file.label })"
+                  @click="setFile(file.name, '')"
+                >
+                  <i class="el-icon-close" aria-hidden="true"></i>
+                </button>
+              </div>
             </div>
-            <input
-              id="agent-password"
-              :class="{ 'password-only': section === 'password' }"
-              :aria-label="$t('connections.password')"
-              v-model="form.password"
-              type="password"
-              autocomplete="new-password"
-              :disabled="form.removePassword"
-              :placeholder="passwordPlaceholder"
-            />
           </div>
         </div>
-        <div v-if="error" role="alert">{{ error }}</div>
+        <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
       </div>
       <div class="approval-actions">
         <span class="approval-meta"><i class="el-icon-lock"></i>{{ $t('agent.credentialCard.private') }}</span>
@@ -112,7 +125,6 @@
         </button>
         <button type="submit" class="btn primary" :disabled="saveDisabled">
           {{ $t(prompt.editing ? 'common.save' : 'connections.newConnections') }}
-          <span v-if="section === 'password'" class="kbd">↵</span>
         </button>
       </div>
     </form>
@@ -120,104 +132,136 @@
 </template>
 
 <script lang="ts">
-import crypto from 'crypto'
 import path from 'path'
-import { Component, Prop, Vue } from 'vue-property-decorator'
-import type { CredentialPrompt } from '@/utils/ai/agent/credentialPrompt'
-import { pickCertificateFile, readCertificateFile, readCertificates } from '@/utils/ai/agent/certificateFile'
+import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import type { CredentialForm, CredentialPrompt } from '@/utils/ai/agent/credentialPrompt'
+import { FORM_SECTIONS, FormSection, UserFieldName, USER_FIELDS } from '@/utils/ai/agent/connectionFields'
+import { pickCertificateFile } from '@/utils/ai/agent/certificateFile'
 
-const FILE_FIELDS = ['ca', 'cert', 'key'] as const
-type FileField = (typeof FILE_FIELDS)[number]
-
+/** Renders the fields that the prompt lists. What they mean, how they are checked and saved is not known here */
 @Component
 export default class AgentCredentialCard extends Vue {
   @Prop({ required: true }) readonly prompt!: CredentialPrompt
 
-  private readonly sections = {
-    login: 'agent.credentials.login',
-    certificates: 'connections.certificates',
-    advanced: 'settings.advanced',
-  }
-  private form = { ...this.prompt.initial }
-  private section = this.initialSection()
+  private form: CredentialForm = { values: { ...this.prompt.initial }, removed: {} }
+  private section: FormSection = USER_FIELDS[this.prompt.focus].section
+  private passwordOnly = this.prompt.passwordOnly
   private error = ''
   private picking = false
+  private saving = false
   private confirmedUnverified = false
 
   get title(): string {
-    const key = this.prompt.focus === 'default' ? 'title' : this.prompt.focus + 'Title'
-    return this.$tc('agent.credentials.' + key)
+    if (this.prompt.passwordOnly) return this.$tc('agent.credentials.passwordTitle')
+    return this.$tc(FORM_SECTIONS[USER_FIELDS[this.prompt.focus].section].title)
   }
 
-  private initialSection(): keyof typeof this.sections | 'password' {
-    const { focus, initial, mqttVersion } = this.prompt
-    if (focus === 'tls') return 'certificates'
-    if (focus === 'password' && (initial.username || mqttVersion === '5.0')) return 'password'
-    return 'login'
+  get tabs() {
+    return (Object.keys(this.prompt.sections) as FormSection[]).map((section) => ({
+      section,
+      label: FORM_SECTIONS[section].label,
+    }))
   }
 
-  get passwordPlaceholder(): string {
-    if (this.form.removePassword) return ''
-    if (this.section === 'password') return this.$tc('agent.credentials.newPassword')
-    return this.prompt.hasPassword ? this.$tc('agent.credentials.keepPassword') : ''
-  }
-
-  get filesChanged(): boolean {
-    return FILE_FIELDS.some((key) => this.form[key] !== this.prompt.initial[key])
-  }
-
-  get needsConsent(): boolean {
-    return this.prompt.hasSavedCredentials && this.prompt.initial.rejectUnauthorized && !this.form.rejectUnauthorized
-  }
-
-  get saveDisabled(): boolean {
-    if (this.picking || (this.needsConsent && !this.confirmedUnverified)) return true
-    const { initial, editing, changedBroker, previousName, changes } = this.prompt
-    if (!editing || changedBroker || previousName || changes) return false
-    const fields = Object.keys(initial) as (keyof typeof initial)[]
-    return fields.every((key) => this.form[key] === initial[key])
-  }
-
-  mounted() {
-    const target = { default: 'username', password: 'password', tls: 'ca' }[this.prompt.focus]
-    this.$el.querySelector<HTMLElement>('#agent-' + target)?.focus()
-  }
-
-  beforeDestroy() {
-    this.form.password = ''
-  }
-
-  private selectSection(section: keyof typeof this.sections) {
-    this.section = section
-    this.error = ''
-  }
-
-  get fileRows() {
-    return FILE_FIELDS.map((field) => {
-      const { base, name, ext } = path.parse(this.form[field] || '')
+  get fields() {
+    const names = this.passwordOnly ? [this.prompt.focus] : this.prompt.sections[this.section] ?? []
+    return names.map((name) => {
+      const { control, label } = USER_FIELDS[name]
       return {
-        field,
-        id: 'agent-' + field,
-        label: this.$t('agent.credentials.' + field),
-        base,
-        name: base ? name : this.$t('agent.credentials.chooseFile'),
-        ext,
+        name,
+        control,
+        id: 'agent-' + name,
+        label: label.includes('.') ? this.$tc(label) : label,
+        saved: this.prompt.savedPasswords.includes(name),
       }
     })
   }
 
-  private setFile(field: FileField, value: string) {
-    this.form[field] = value
-    this.error = ''
-    if (!value) this.$el.querySelector<HTMLElement>('#agent-' + field)?.focus()
+  get inputs() {
+    return this.fields.filter((field) => field.control !== 'file')
   }
 
-  private async chooseFile(field: FileField) {
-    if (this.picking) return
+  get files() {
+    return this.fields
+      .filter((field) => field.control === 'file')
+      .map((field) => {
+        const { base, name, ext } = path.parse(this.form.values[field.name] || '')
+        return { ...field, base, text: base ? name : this.$tc('agent.credentials.chooseFile'), ext }
+      })
+  }
+
+  /** The other tabs have one row, the one with files has more */
+  get hasFiles(): boolean {
+    const names = Object.values(this.prompt.sections).flat()
+    return !this.passwordOnly && names.some((name) => USER_FIELDS[name].control === 'file')
+  }
+
+  private passwordPlaceholder({ name, saved }: { name: UserFieldName; saved: boolean }): string {
+    if (this.form.removed[name]) return ''
+    if (this.passwordOnly) return this.$tc('agent.credentials.newPassword')
+    return saved ? this.$tc('agent.credentials.keepPassword') : ''
+  }
+
+  get needsConsent(): boolean {
+    const { hasSavedCredentials, initial } = this.prompt
+    return hasSavedCredentials && initial.rejectUnauthorized && !this.form.values.rejectUnauthorized
+  }
+
+  get unchanged(): boolean {
+    const { initial } = this.prompt
+    const names = Object.keys(initial) as UserFieldName[]
+    return names.every((name) => this.form.values[name] === initial[name] && !this.form.removed[name])
+  }
+
+  get saveDisabled(): boolean {
+    if (this.saving || this.picking || (this.needsConsent && !this.confirmedUnverified)) return true
+    return this.prompt.editing && !this.prompt.hasChanges && this.unchanged
+  }
+
+  mounted() {
+    this.focusField(this.prompt.focus)
+  }
+
+  beforeDestroy() {
+    this.form.values = { ...this.prompt.initial }
+  }
+
+  private focusField(name: UserFieldName) {
+    this.$el.querySelector<HTMLElement>('#agent-' + name)?.focus()
+  }
+
+  /** The consent belongs to one decision to turn the verification off */
+  @Watch('form.values.rejectUnauthorized')
+  private resetConsent() {
+    this.confirmedUnverified = false
+  }
+
+  /** The button for it goes away, so the focus and with it Escape would leave the form */
+  private async showSection() {
+    this.selectSection(this.section)
+    await this.$nextTick()
+    this.focusField(this.fields[0].name)
+  }
+
+  private selectSection(section: FormSection) {
+    this.section = section
+    this.passwordOnly = false
+    this.error = ''
+  }
+
+  private setFile(name: UserFieldName, value: string) {
+    this.form.values[name] = value
+    this.error = ''
+    if (!value) this.focusField(name)
+  }
+
+  private async chooseFile(name: UserFieldName) {
+    const { file } = USER_FIELDS[name]
+    if (this.picking || !file) return
     this.picking = true
     try {
-      const file = await pickCertificateFile(field)
-      if (file) this.setFile(field, file)
+      const picked = await pickCertificateFile(file)
+      if (picked) this.setFile(name, picked)
     } catch {
       this.error = this.$tc('agent.credentials.fileError')
     } finally {
@@ -225,40 +269,17 @@ export default class AgentCredentialCard extends Vue {
     }
   }
 
-  private validate(): string {
-    const { username, password, removePassword } = this.form
-    const usesPassword = !removePassword && (this.prompt.hasPassword || password)
-    if (this.prompt.mqttVersion !== '5.0' && usesPassword && !username) {
-      this.section = 'login'
-      return this.$tc('agent.credentials.usernameRequired')
-    }
-    if (!this.filesChanged) return ''
-    const error = this.validateFiles()
-    if (error) this.section = 'certificates'
-    return error
-  }
-
-  private validateFiles(): string {
-    const { ca, cert, key } = this.form
-    if (Boolean(cert) !== Boolean(key)) return this.$tc('agent.credentials.pairRequired')
-    try {
-      if (ca) readCertificates(readCertificateFile(ca))
-      if (!cert) return ''
-      const [leaf] = readCertificates(readCertificateFile(cert))
-      const privateKey = crypto.createPrivateKey(readCertificateFile(key))
-      if (!leaf.checkPrivateKey(privateKey)) return this.$tc('agent.credentials.pairRequired')
-    } catch {
-      return this.$tc('agent.credentials.fileError')
-    }
-    return ''
-  }
-
-  private confirm() {
+  private async confirm() {
     if (this.saveDisabled) return
-    this.error = this.validate()
-    if (this.error) return
-    this.prompt.save(this.form, this.filesChanged)
-    this.$emit('decide', 'once')
+    this.saving = true
+    const problem = await this.prompt.save(this.form)
+    this.saving = false
+    if (!problem) {
+      this.$emit('decide', 'once')
+      return
+    }
+    this.selectSection(problem.section)
+    this.error = this.$tc(problem.message)
   }
 }
 </script>
@@ -286,6 +307,21 @@ export default class AgentCredentialCard extends Vue {
     padding: 3px;
     overflow-wrap: anywhere;
     font-size: 13px;
+  }
+  .el-alert {
+    padding: 6px 10px;
+    &.el-alert--warning {
+      background: color-mix(in srgb, var(--color-main-yellow) 10%, var(--color-bg-normal));
+    }
+    &.el-alert--error {
+      background: color-mix(in srgb, var(--color-minor-red) 8%, var(--color-bg-normal));
+    }
+    .el-alert__title,
+    .el-alert__description {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.5;
+    }
   }
   .credential-header {
     display: flex;
@@ -338,8 +374,14 @@ export default class AgentCredentialCard extends Vue {
     gap: var(--agent-space-3);
     align-items: center;
   }
+  .credential-section {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    gap: var(--agent-space-3);
+  }
   // Keep the tabs in place when switching between login, files and TLS options.
-  .credential-body:has(.credential-sections) .credential-fields {
+  .credential-section.keep-height {
     min-height: 112px;
   }
   .credential-fields > label,
@@ -361,7 +403,7 @@ export default class AgentCredentialCard extends Vue {
   .tls-options {
     grid-auto-columns: minmax(0, 1fr) auto;
     column-gap: var(--agent-space-6);
-    .alpn {
+    > label:not(.check) {
       grid-template-columns: auto minmax(0, 1fr);
       align-items: center;
       font-size: 13px;
@@ -483,9 +525,6 @@ export default class AgentCredentialCard extends Vue {
   .btn.primary:disabled {
     opacity: 0.5;
     cursor: default;
-  }
-  [role='alert'] {
-    color: var(--color-minor-red);
   }
 }
 

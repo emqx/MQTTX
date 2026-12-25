@@ -6,8 +6,9 @@ import messages from '@/lang'
 
 const localVue = createLocalVue()
 localVue.use(VueI18n)
-const mountCard = (toolName: string, input: Record<string, unknown>) =>
+const mountCard = (toolName: string, input: Record<string, unknown>, attachToDocument = false) =>
   mount(AgentApprovalCard, {
+    attachToDocument,
     localVue,
     i18n: new VueI18n({ locale: 'en', messages }),
     sync: false,
@@ -45,6 +46,13 @@ describe('Agent approval card', () => {
     wrapper.destroy()
   })
 
+  it('takes the focus for its shortcuts when it appears, without being a Tab stop itself', () => {
+    const wrapper = mountCard('connect', { connectionId: 'c1' }, true)
+    expect(document.activeElement).to.equal(wrapper.element)
+    expect((wrapper.element as HTMLElement).tabIndex).to.equal(-1)
+    wrapper.destroy()
+  })
+
   it('does not offer permission for the chat for actions that always require approval', () => {
     const wrapper = mountCard('delete_connection', { connectionId: 'c1' })
     const buttons = wrapper.findAll('.approval-actions button').wrappers
@@ -69,6 +77,27 @@ describe('Agent approval card', () => {
     expect(timed.find('.approval-meta').text()).to.contain('Interval 5s')
     once.destroy()
     timed.destroy()
+  })
+
+  it('should show a batch like a publish, with its message count', () => {
+    const input = { connectionId: 'c1', topic: 'a', messages: ['{"seq":1}', '{"seq":2}'], qos: 1, intervalSeconds: 5 }
+    const wrapper = mountCard('publish_batch', input)
+
+    expect(wrapper.text()).to.contain('2 messages in one batch')
+    expect(wrapper.find('.approval-meta').text()).to.contain('QoS 1').and.contain('Interval 5s')
+    expect(wrapper.find('pre').text()).to.equal('{"seq":1}\n{"seq":2}')
+    wrapper.destroy()
+  })
+
+  it('should show everything that a publish will send', () => {
+    const messages = Array.from({ length: 8 }, (_, seq) => JSON.stringify({ seq, note: 'x'.repeat(150) }))
+    const batch = mountCard('publish_batch', { connectionId: 'c1', topic: 'a', messages, payloadType: 'JSON' })
+    const single = mountCard('publish', { connectionId: 'c1', topic: 'a', payload: messages.join('') })
+
+    expect(batch.find('pre').text()).to.equal(messages.join('\n'))
+    expect(single.find('pre').text()).to.equal(messages.join(''))
+    batch.destroy()
+    single.destroy()
   })
 
   it('should show the target of a script tool called by id', () => {

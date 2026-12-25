@@ -578,6 +578,8 @@ export default class ConnectionsDetail extends Vue {
   private sendFrequency: number | undefined = undefined
   private sendTimeId: number | null = null
   private sendTimedMessageCount = 0
+  /** Changes when a timed publish starts or stops, so one that still waits for its first message knows it is outdated */
+  private timedStartId = 0
   private receivedMsgType: PayloadType = this.getReceivedMsgType()
   private msgType: MessageType = 'all'
 
@@ -889,8 +891,9 @@ export default class ConnectionsDetail extends Vue {
     }
     this.sendFrequency = undefined
     this.sendTimedMessageCount = 0
+    this.timedStartId += 1
     if (this.sendTimeId) {
-      clearInterval(this.sendTimeId)
+      window.clearInterval(this.sendTimeId)
       this.sendTimeId = null
       this.$message.success(this.$tc('connections.stopTimedMessage'))
       this.$log.info(`Timed messages sending stopped for ${this.record.name}@${this.record.host}`)
@@ -1952,17 +1955,22 @@ export default class ConnectionsDetail extends Vue {
     input?: BatchInput,
   ): Promise<void> {
     const batchInput = message.batch ? input ?? inspectBatchLines(message.payload, type) : undefined
+    const timer = { startId: this.timedStartId }
     const published = await this.publishMessage(
       { ...message },
       type,
       afterpublishMessageCallback,
       undefined,
       batchInput,
+      undefined,
+      timer,
     )
     if (!published) return
     if (this.sendFrequency) {
-      this.notifyTimedMessageSuccess()
+      this.notifyTimedMessageSuccess(this.sendFrequency)
       this.timedSendMessage(this.sendFrequency, message, type, batchInput)
+      // This message is the first one of the timer, so its failure stops the timer too
+      timer.startId = this.timedStartId
     }
     afterCallback?.()
   }
@@ -1972,10 +1980,10 @@ export default class ConnectionsDetail extends Vue {
   /**
    * Notifies the user about the successful setup of a timed message.
    */
-  private notifyTimedMessageSuccess() {
-    this.$message.success(`${this.$t('connections.startTimedMessage')}${this.sendFrequency}`)
+  private notifyTimedMessageSuccess(seconds: number) {
+    this.$message.success(`${this.$t('connections.startTimedMessage')}${seconds}`)
     this.$log.info(
-      `Timed message for ${this.record.name}@${this.record.host} started successfully with a frequency of ${this.sendFrequency} seconds.`,
+      `Timed message for ${this.record.name}@${this.record.host} started successfully with a frequency of ${seconds} seconds.`,
     )
   }
 
@@ -2022,28 +2030,39 @@ export default class ConnectionsDetail extends Vue {
     afterSendCallback?: () => void,
     onResult?: (error?: Error) => void,
     input?: BatchInput,
+    timedIndex?: number,
+    timer = { startId: this.timedStartId },
   ): Promise<boolean> {
     const { topic, qos, payload, retain, properties } = message
 
     let props = properties ? setPublishMQTT5Properties(properties) : undefined
 
-    const connectionId = this.record?.id
+    // The page can show another connection before this publish is sent or acknowledged
+    const { record } = this
+    const connectionId = record.id
+    const fail = (error: Error) => {
+      // A late failure leaves a newer timed publish alone. An Agent publish waits for its own result, so it stops none
+      const stopTimer = !onResult && this.curConnectionId === connectionId && timer.startId === this.timedStartId
+      this.handleErrorOnPublish(error, Boolean(message.batch), record, stopTimer)
+      onResult?.(error)
+      return false
+    }
     await this.insertHistory(
       { payload, payloadType: type, connectionId } as HistoryMessagePayloadModel,
       { qos, topic, retain, batch: Boolean(message.batch), connectionId } as HistoryMessageHeaderModel,
     )
+    if (this.curConnectionId !== connectionId) {
+      return fail(new Error(String(this.$t('connections.publishConnectionChanged'))))
+    }
+    // Read only now, because a reconnect while the history was saved replaces the client
+    const { client } = this
 
     let wireTopic = topic
     let convertedPayload = ''
     let finalPayload: string | Buffer | undefined = payload
 
     if (message.batch) {
-      const reject = (reason: string) => {
-        const error = new Error(reason)
-        this.handleErrorOnPublish(error, true)
-        onResult?.(error)
-        return false
-      }
+      const reject = (reason: string) => fail(new Error(reason))
       // A timed send or a pending history write may outlive the negotiated connection.
       if (!this.batchPublishEnabled) return reject(String(this.$t('connections.batchPublishingDisabled')))
       if (!this.clientConnected) return reject(String(this.$t('connections.notConnect')))
@@ -2051,7 +2070,7 @@ export default class ConnectionsDetail extends Vue {
       const prepared = prepareBatchPublish(
         message,
         type,
-        mqttVersionDict[this.record.mqttVersion] ?? 4,
+        mqttVersionDict[record.mqttVersion] ?? 4,
         props,
         limits,
         this.brokerMaximumPacketSize,
@@ -2065,7 +2084,7 @@ export default class ConnectionsDetail extends Vue {
           ),
         )
       }
-      const limit = batchPublishLimit(this.client, prepared.packet)
+      const limit = batchPublishLimit(client, prepared.packet)
       if (limit) return reject(String(this.$t('connections.batchBrokerLimit', { limit })))
       wireTopic = prepared.packet.topic
       finalPayload = encodeBatchPayload(prepared.items!, limits)
@@ -2089,7 +2108,7 @@ export default class ConnectionsDetail extends Vue {
        * Note:
        * - Empty payloads are allowed to facilitate the clearing of retained messages.
        */
-      convertedPayload = this.convertPayloadByFunction(payload as string, 'publish', type)
+      convertedPayload = this.convertPayloadByFunction(payload as string, 'publish', type, timedIndex)
       finalPayload = this.handlePayloadBySchemaOrType(convertedPayload, type)
       if (finalPayload === undefined) {
         onResult?.(new Error(`The payload could not be converted to ${type}`))
@@ -2102,8 +2121,7 @@ export default class ConnectionsDetail extends Vue {
     if (message.batch) outgoing.properties = props
     const onPublish = async (error?: Error) => {
       if (error) {
-        this.handleErrorOnPublish(error, Boolean(message.batch))
-        onResult?.(error)
+        fail(error)
         return
       }
       /*
@@ -2111,14 +2129,14 @@ export default class ConnectionsDetail extends Vue {
        * 1. The finalPayload might be a Buffer, which isn't suitable for storage.
        * 2. To retain a human-readable payload that reflects the original or the user-script processed data.
        */
-      await this.handleSuccessfulPublish(outgoing, convertedPayload)
+      await this.handleSuccessfulPublish(outgoing, convertedPayload, record, client)
       onResult?.()
     }
     if (message.batch && qos === 1) {
-      publishQos1Batch(this.client, wireTopic, finalPayload as Buffer, options, onPublish)
+      publishQos1Batch(client, wireTopic, finalPayload as Buffer, options, onPublish)
     } else {
       // MQTT.js can invoke the callback again when removing a rejected packet from its store.
-      this.client.publish!(wireTopic, finalPayload, options, _.once(onPublish))
+      client.publish!(wireTopic, finalPayload, options, _.once(onPublish))
     }
 
     afterSendCallback?.()
@@ -2140,26 +2158,33 @@ export default class ConnectionsDetail extends Vue {
   /**
    * Handles errors that occur during the message publish process.
    */
-  private handleErrorOnPublish(error: Error, batch = false) {
-    if (batch && this.sendTimeId != null) this.$message.warning(this.$t('connections.batchTimedStopped') as string)
+  private handleErrorOnPublish(error: Error, batch: boolean, record: ConnectionModel, stopTimer: boolean) {
+    if (stopTimer && batch && this.sendTimeId != null) {
+      this.$message.warning(this.$t('connections.batchTimedStopped') as string)
+    }
     const errorMsg = error.toString()
-    this.notifyMsgWithAgent(errorMsg)
-    this.stopTimedSend()
+    this.notifyMsgWithAgent(errorMsg, { connection: record })
+    if (stopTimer) this.stopTimedSend()
     this.$log.error(
-      `Failed to publish message for ${this.record.name}@${this.record.host}. Error: ${errorMsg}. Stack trace: ${error.stack}`,
+      `Failed to publish message for ${record.name}@${record.host}. Error: ${errorMsg}. Stack trace: ${error.stack}`,
     )
   }
 
   /**
-   * Handles the operations after a successful message publish.
+   * Handles the operations after a successful message publish on the connection it was sent on.
    */
-  private async handleSuccessfulPublish(message: MessageModel, publishedPayload: string | undefined) {
+  private async handleSuccessfulPublish(
+    message: MessageModel,
+    publishedPayload: string | undefined,
+    record: ConnectionModel,
+    client: Partial<MqttClient>,
+  ) {
     if (publishedPayload === undefined) {
       return
     }
     const { id, topic, qos, retain } = message
 
-    const properties = this.record.mqttVersion === '5.0' ? setPublishMQTT5Properties(message.properties!) : undefined
+    const properties = record.mqttVersion === '5.0' ? setPublishMQTT5Properties(message.properties!) : undefined
     const publishMessage: MessageModel = {
       id,
       out: true,
@@ -2177,32 +2202,32 @@ export default class ConnectionsDetail extends Vue {
       this.updateMeta(publishMessage, 'schema', 'publish')
     }
 
-    if (this.record.id) {
+    if (record.id) {
       if (!ignoreQoS0Message(qos)) {
-        const save = this.saveMessage(this.record.id, [publishMessage])
+        const save = this.saveMessage(record.id, [publishMessage])
         // An immediate scroll must wait for the confirmed row as well as buffered echoes.
-        const pending = receiveWrites.get(this.client)?.pending
+        const pending = receiveWrites.get(client)?.pending
         if (pending) {
           pending.add(save)
           void save.finally(() => pending.delete(save))
         }
       }
-      this.renderMessage(this.curConnectionId, publishMessage, 'publish')
-      this.logSuccessfulPublish(publishMessage)
+      if (record.id === this.curConnectionId) this.renderMessage(record.id, publishMessage, 'publish')
+      this.logSuccessfulPublish(publishMessage, record)
     }
   }
 
   /**
    * Logs details of a successfully published message.
    */
-  private logSuccessfulPublish(publishMessage: MessageModel) {
+  private logSuccessfulPublish(publishMessage: MessageModel, record: ConnectionModel) {
     const meta = publishMessage.meta && JSON.parse(publishMessage.meta)
     if (meta?.batch) {
       this.$log.info(`Batch published: count=${meta.batch.count}, bytes=${meta.payloadBytes}`)
       return
     }
     const logPayload = jsonStringify(publishMessage.payload)
-    let pubLog = `Message with payload ${logPayload} was successfully published to topic "${publishMessage.topic}" by ${this.record.name}`
+    let pubLog = `Message with payload ${logPayload} was successfully published to topic "${publishMessage.topic}" by ${record.name}`
     this.$log.info(pubLog)
   }
 
@@ -2232,16 +2257,21 @@ export default class ConnectionsDetail extends Vue {
     }
   }
 
-  // Use function to apply to payload
-  private convertPayloadByFunction(payload: string, msgType: MessageType, type?: PayloadType): string {
+  // Use function to apply to payload. `timedIndex` is the index of a message that no running timer counts
+  private convertPayloadByFunction(
+    payload: string,
+    msgType: MessageType,
+    type?: PayloadType,
+    timedIndex?: number,
+  ): string {
     let convertedPayload = payload
     if (this.scriptOption?.function && ['all', msgType].includes(this.scriptOption.apply)) {
       if (this.sendFrequency || this.sendTimeId !== null) {
-        msgType === 'publish' && (this.sendTimedMessageCount += 1)
+        msgType === 'publish' && !timedIndex && (this.sendTimedMessageCount += 1)
       } else {
         this.sendTimedMessageCount = 0
       }
-      const count = this.sendTimedMessageCount || undefined
+      const count = timedIndex || this.sendTimedMessageCount || undefined
       // Enable script function
       try {
         convertedPayload = sandbox.executeScript(
@@ -2437,10 +2467,14 @@ export default class ConnectionsDetail extends Vue {
   /** Use a separate prompt when the local notification contains private diagnostic details. */
   private notifyMsgWithAgent(
     msgTitle: string,
-    options: { prompt?: string; callback?: () => void; type?: 'error' | 'warning' } = {},
+    options: {
+      prompt?: string
+      callback?: () => void
+      type?: 'error' | 'warning'
+      connection?: ConnectionModel
+    } = {},
   ) {
-    const { prompt = msgTitle, callback, type = 'error' } = options
-    const connection = this.record
+    const { prompt = msgTitle, callback, type = 'error', connection = this.record } = options
     const click = () => {
       this.askAgent(`${this.$tc('agent.promptError')}\n\`\`\`${prompt}\`\`\``, connection)
       notify.close()
@@ -2527,6 +2561,11 @@ export default class ConnectionsDetail extends Vue {
   private createConnectionView(): ConnectionView {
     const getConnectionId = (): string => this.curConnectionId
     const getRecord = (): ConnectionModel => this.record
+    const publish = (message: PublishDraft, type: PayloadType, timedIndex?: number) =>
+      new Promise<void>((resolve, reject) => {
+        const onResult = (error?: Error) => (error ? reject(error) : resolve())
+        this.publishMessage(message, type, undefined, onResult, undefined, timedIndex).catch(reject)
+      })
     return {
       get connectionId() {
         return getConnectionId()
@@ -2554,13 +2593,19 @@ export default class ConnectionsDetail extends Vue {
         if (!row) return false
         return subList.removeSubscription(row)
       },
-      publish: (message, type) =>
-        new Promise<void>((resolve, reject) => {
-          this.publishMessage(message, type, undefined, (error) => (error ? reject(error) : resolve()))
-        }),
+      publish,
       startTimedPublish: async (message, type, seconds) => {
-        this.sendFrequency = seconds
-        await this.sendMessage({ ...message }, type)
+        const startId = ++this.timedStartId
+        await publish({ ...message }, type, 1)
+        // Opening another connection stops timed publishing as well
+        if (startId !== this.timedStartId) {
+          throw new Error(
+            'The first message was published, but timed publishing did not start: ' +
+              'it was stopped or replaced, or another connection was opened.',
+          )
+        }
+        this.notifyTimedMessageSuccess(seconds)
+        this.timedSendMessage(seconds, message, type)
       },
       stopTimedPublish: () => this.stopTimedSend(),
       isTimedPublishing: () => this.sendTimeId !== null,

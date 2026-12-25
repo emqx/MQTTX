@@ -1,60 +1,51 @@
 <template>
   <div class="welcome">
-    <div class="mark">
-      <agent-icon :size="34" colored />
-    </div>
-    <h2>{{ $t('agent.welcomeTitle') }}</h2>
-    <p>{{ $t('agent.welcomeIntro') }}</p>
     <div class="suggestions">
-      <button v-for="s in suggestions" :key="s.skill" class="suggestion" @click="$emit('suggest', message(s))">
+      <button
+        v-for="s in suggestions"
+        :key="s.skill"
+        type="button"
+        class="suggestion"
+        @click="$emit('suggest', message(s))"
+      >
         <i class="s-ico" :class="skillIcons[s.skill]"></i>
-        <span>
-          {{ $t(s.titleKey) }}
-          <small>{{ $t(`agent.skills.${s.skill}.name`) }}</small>
-        </span>
+        <span class="s-title">{{ $t(`agent.suggestions.${s.skill}`) }}</span>
+        <span class="s-desc">{{ $t(`agent.suggestionDetails.${s.skill}`) }}</span>
       </button>
     </div>
+    <div class="composer-hint">{{ $t('agent.disclaimer') }}</div>
   </div>
 </template>
 
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator'
-import AgentIcon from './AgentIcon.vue'
 import type { OutgoingMessage } from '@/utils/ai/agent/attachments'
 import { AgentSkillName, SKILL_ICONS } from '@/utils/ai/agent/skills'
 
 interface Suggestion {
-  titleKey: string
-  prompt: string
-  /** Sent with the Skill attached, as if picked from the `/` menu */
+  /** Sent with the prompt, as if picked from the `/` menu; also names its texts in `agent.suggestions` */
   skill: AgentSkillName
+  prompt: string
 }
 
-@Component({ components: { AgentIcon } })
+@Component
 export default class AgentWelcome extends Vue {
-  /** The icon of the Skill, so a card and the `/` menu show the same glyph */
+  /** The icon of the Skill, so a suggestion and the `/` menu show the same glyph */
   private readonly skillIcons = SKILL_ICONS
 
   private suggestions: Suggestion[] = [
     {
-      titleKey: 'agent.suggestions.zeroEmqx',
-      prompt: 'Create a free Zero EMQX Cloud broker, connect to it and subscribe to demo/#',
       skill: 'zero_emqx',
+      prompt: 'Create a free Zero EMQX Cloud broker, connect to it and subscribe to demo/#',
     },
     {
-      titleKey: 'agent.suggestions.cli',
-      prompt: 'Give me the MQTTX CLI command to subscribe with my current connection',
-      skill: 'mqttx_cli',
-    },
-    {
-      titleKey: 'agent.suggestions.diagnose',
-      prompt: 'Find out why my connection fails to connect',
       skill: 'mqttx_diagnostics',
+      prompt: 'Find out why my connection fails to connect: check its settings and logs, then suggest a fix',
     },
     {
-      titleKey: 'agent.suggestions.clientCode',
-      prompt: 'Write Python client code for my current connection',
       skill: 'client_code',
+      prompt:
+        'Write complete C client code for my current connection: connect, subscribe, publish and reconnect automatically',
     },
   ]
 

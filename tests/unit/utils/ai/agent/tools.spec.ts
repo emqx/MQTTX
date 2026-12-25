@@ -1,15 +1,30 @@
 import { expect } from 'chai'
 import { EventEmitter } from 'events'
 import { createConnectionTools } from '@/utils/ai/agent/tools/connections'
+import { createBatchTools } from '@/utils/ai/agent/tools/batch'
 import { createMessagingTools } from '@/utils/ai/agent/tools/messaging'
-import { AgentToolDeps } from '@/utils/ai/agent/tools/types'
+import { AgentToolDeps, CredentialRequest } from '@/utils/ai/agent/tools/types'
 import { ConnectionView } from '@/utils/ai/agent/connectionBridge'
 import { withTimeout } from '@/utils/ai/agent/tools/helpers'
+import { encodeBatchPayload } from '@/utils/batchPublishing'
 
 type FakeClient = EventEmitter & { connected: boolean }
 
 describe('MQTT tools', () => {
-  const privateFields = ['username', 'password', 'ca', 'cert', 'key', 'rejectUnauthorized', 'ALPNProtocols', 'certType']
+  const privateFields = [
+    'username',
+    'password',
+    'ca',
+    'cert',
+    'key',
+    'rejectUnauthorized',
+    'ALPNProtocols',
+    'certType',
+    'socksProxy',
+    'proxyUsername',
+    'proxyPassword',
+    'proxyCa',
+  ]
   const connection = {
     id: 'c1',
     name: 'Local EMQX',
@@ -241,7 +256,7 @@ describe('MQTT tools', () => {
     })
 
     it('lets the user fill in the draft without adding credentials to the tool call or result', async () => {
-      const input = { connectionId: 'c1', changes: { requestCredentials: true } }
+      const input = { connectionId: 'c1', changes: { askUser: ['password'] } }
       deps.requestCredentials = async (draft, changedBroker) => {
         expect(changedBroker).to.equal(false)
         draft.password = 'local-only'
@@ -249,7 +264,7 @@ describe('MQTT tools', () => {
       }
       const result = await createConnectionTools(deps).update_connection.execute!(input, {} as any)
       expect(updateCalls[0].password).to.equal('local-only')
-      expect(updateCalls[0]).not.to.have.property('requestCredentials')
+      expect(updateCalls[0]).not.to.have.property('askUser')
       expect(JSON.stringify({ input, result })).not.to.include('local-only')
       expect(connection.password).to.equal('secret')
     })
@@ -266,7 +281,7 @@ describe('MQTT tools', () => {
     })
 
     it('does not save when cancelled, interrupted or no private form is available', async () => {
-      expect(await create({ requestCredentials: true })).to.include({ denied: true })
+      expect(await create({ askUser: ['password'] })).to.include({ denied: true })
       deps.requestCredentials = async () => false
       expect(await create({ protocol: 'wss' })).to.include({ denied: true })
       const controller = new AbortController()
@@ -274,7 +289,7 @@ describe('MQTT tools', () => {
         controller.abort()
         return true
       }
-      expect(await update({ requestCredentials: true, groupId: null }, controller.signal)).to.include({ denied: true })
+      expect(await update({ askUser: ['password'], groupId: null }, controller.signal)).to.include({ denied: true })
       expect(createCalls).to.be.empty
       expect(updateCalls).to.be.empty
       expect(updateCollectionCalls).to.be.empty
@@ -352,7 +367,7 @@ describe('MQTT tools', () => {
         deps.services.connectionService.get = async () => ({ ...connection, host: 'other.example' })
         return true
       }
-      const error = await update({ requestCredentials: true }).catch((reason: Error) => reason)
+      const error = await update({ askUser: ['password'] }).catch((reason: Error) => reason)
       expect(error).to.be.an('error').with.property('message').that.includes('changed')
       expect(updateCalls).to.be.empty
     })
@@ -362,14 +377,188 @@ describe('MQTT tools', () => {
         throw new Error('local-only')
       }
       deps.requestCredentials = fail
-      expect(await create({ requestCredentials: true })).to.include({ denied: true })
+      expect(await create({ askUser: ['password'] })).to.include({ denied: true })
       deps.requestCredentials = async () => true
       deps.services.connectionService.create = fail
       deps.services.connectionService.update = fail
       for (const call of [create, update]) {
-        const error = await call({ requestCredentials: true }).catch((reason: Error) => reason)
+        const error = await call({ askUser: ['password'] }).catch((reason: Error) => reason)
         expect(error).to.be.an('error').with.property('message').that.does.not.include('local-only')
       }
+    })
+
+    describe('proxy', () => {
+      const proxy = { type: 'socks5' as const, host: 'proxy.example', port: 1080 }
+      const saved = { ...proxy, username: 'proxy-user', encryptedPassword: 'cipher' }
+      const anonymous = { ...connection, username: '', password: '', ca: '', cert: '', key: '' }
+      const useConnection = (record: ConnectionModel) => {
+        deps.services.connectionService.get = async () => record
+      }
+      let requests: CredentialRequest[]
+
+      beforeEach(() => {
+        requests = []
+        deps.requestCredentials = async (_draft, _changedBroker, options) => {
+          requests.push(options)
+          return true
+        }
+      })
+
+      it('reports the address and whether a password is saved, but no login details', async () => {
+        const read = async (record: ConnectionModel) => {
+          useConnection(record)
+          return createConnectionTools(deps).get_connection.execute!({ connectionId: 'c1' }, {} as any) as any
+        }
+        const result = await read({ ...connection, socksProxy: { ...saved, ca: '/local/ca.crt' } })
+        expect(result.proxy).to.deep.equal({ ...proxy, hasPassword: true })
+        expect(JSON.stringify(result)).not.to.match(/proxy-user|cipher|local/)
+        expect((await read(connection)).proxy).to.equal(null)
+      })
+
+      it('creates a connection through a proxy and removes the proxy again', async () => {
+        await create({ proxy })
+        expect(createCalls[0].socksProxy).to.deep.equal(proxy)
+        expect(createCalls[0]).not.to.have.property('proxy')
+        useConnection({ ...connection, socksProxy: saved })
+        await update({ proxy: null })
+        expect(updateCalls[0].socksProxy).to.equal(null)
+        expect(requests).to.be.empty
+      })
+
+      it('keeps the login details for the same address and drops them for another one', async () => {
+        useConnection({ ...anonymous, socksProxy: saved })
+        await update({ proxy, keepalive: 30 })
+        expect(updateCalls[0].socksProxy).to.deep.equal(saved)
+        expect(requests).to.be.empty
+        for (const change of [{ type: 'http' }, { host: 'other.example' }, { port: 1081 }]) {
+          await update({ proxy: { ...proxy, ...change } })
+          expect(updateCalls[updateCalls.length - 1].socksProxy).to.deep.equal({ ...proxy, ...change })
+        }
+        expect(requests.map(({ newProxy }) => newProxy)).to.deep.equal(['replaced', 'replaced', 'replaced'])
+      })
+
+      it('lets the user confirm a proxy that would receive saved credentials', async () => {
+        deps.getPermissionMode = () => 'auto'
+        await update({ proxy })
+        expect(requests).to.have.length(1)
+        expect(requests[0]).to.deep.include({ fields: ['proxyUsername'], newProxy: 'added' })
+        useConnection(anonymous)
+        await update({ proxy })
+        expect(requests).to.have.length(1)
+        expect(updateCalls).to.have.length(2)
+      })
+
+      it('rejects an invalid address and a private setting that the connection cannot use', async () => {
+        for (const change of [{ host: 'user:pass@proxy.example' }, { port: 0 }, { username: 'private' }]) {
+          const error = await create({ proxy: { ...proxy, ...change } }).catch((reason: Error) => reason)
+          expect(error).to.be.an('error')
+        }
+        const inputs = [
+          { askUser: ['proxyPassword'] },
+          { askUser: ['proxyCa'], proxy },
+          { askUser: ['ca'] },
+          { askUser: ['token'] },
+        ]
+        for (const input of inputs) {
+          const error = await create(input).catch((reason: Error) => reason)
+          expect(error).to.be.an('error')
+        }
+        expect(requests).to.be.empty
+        expect(createCalls).to.be.empty
+      })
+    })
+
+    describe('session, SCRAM and will settings', () => {
+      const read = async () =>
+        createConnectionTools(deps).get_connection.execute!({ connectionId: 'c1' }, {} as any) as any
+      const errorOf = async (call: Promise<unknown>) => (await call.catch((reason: Error) => reason)) as Error
+
+      it('writes reconnection and MQTT 5.0 properties next to the saved ones and reads them back', async () => {
+        const saved = { ...connection, properties: { receiveMaximum: 5, topicAliasMaximum: 10 } }
+        deps.services.connectionService.get = async () => updateCalls[updateCalls.length - 1] ?? saved
+        const changes = {
+          connectTimeout: 20,
+          reconnect: false,
+          reconnectPeriod: 5000,
+          sessionExpiryInterval: 3600,
+          topicAliasMaximum: null,
+          userProperties: { site: 'one', token: 'private-value' },
+        }
+        await update(changes)
+        expect(updateCalls[0]).to.include({ connectTimeout: 20, reconnect: false, reconnectPeriod: 5000 })
+        expect(updateCalls[0].properties).to.deep.equal({
+          receiveMaximum: 5,
+          topicAliasMaximum: null,
+          sessionExpiryInterval: 3600,
+          userProperties: { site: 'one', token: 'private-value' },
+        })
+        const result = JSON.parse(JSON.stringify(await read()))
+        expect(result).to.include({ reconnect: false, receiveMaximum: 5, sessionExpiryInterval: 3600 })
+        expect(result).not.to.have.property('topicAliasMaximum')
+        expect(result.userProperties).to.deep.equal({ names: ['site', 'token'] })
+        expect(JSON.stringify(result)).not.to.include('private-value')
+
+        await update({ userProperties: { site: null, area: 'two' } })
+        expect(updateCalls[1].properties?.userProperties).to.deep.equal({ token: 'private-value', area: 'two' })
+      })
+
+      it('refuses MQTT 5.0 settings for MQTT 3.1.1 and does not report them', async () => {
+        const old = { ...connection, mqttVersion: '3.1.1', properties: { sessionExpiryInterval: 0 } }
+        deps.services.connectionService.get = async () => old
+        for (const changes of [{ receiveMaximum: 10 }, { will: { topic: 'w', properties: { contentType: 'a' } } }]) {
+          expect((await errorOf(update(changes))).message).to.include('needs mqttVersion 5.0')
+        }
+        expect(updateCalls).to.be.empty
+        expect((await read()).sessionExpiryInterval).to.equal(undefined)
+        await update({ mqttVersion: '5.0', receiveMaximum: 10 })
+        expect(updateCalls[0].properties?.receiveMaximum).to.equal(10)
+      })
+
+      it('asks for the login of a new SCRAM connection and never takes it from the model', async () => {
+        const asked: unknown[] = []
+        deps.requestCredentials = async (draft, _changedBroker, { fields }) => {
+          asked.push(fields)
+          Object.assign(draft, { username: 'local', password: 'local' })
+          return true
+        }
+        await create({ authenticationMethod: 'SCRAM-SHA-256' })
+        expect(asked).to.deep.equal([['username', 'password']])
+        expect(createCalls[0].properties?.authenticationMethod).to.equal('SCRAM-SHA-256')
+        await update({ authenticationMethod: 'SCRAM-SHA-512' })
+        expect(asked).to.have.length(1)
+        expect(updateCalls[0]).to.include({ username: 'user', password: 'secret' })
+        expect(await errorOf(create({ authenticationMethod: 'PLAIN' }))).to.be.an('error')
+      })
+
+      it('changes parts of the will, keeps the rest and removes it completely', async () => {
+        const will = { ...connection.will!, id: 'will-1', properties: { contentType: 'text/plain' } }
+        deps.services.connectionService.get = async () => ({ ...connection, will })
+        await update({ will: { topic: 'status/a', retain: true, properties: { willDelayInterval: 5 } } })
+        expect(updateCalls[0].will).to.include({ id: 'will-1', lastWillTopic: 'status/a', lastWillRetain: true })
+        expect(updateCalls[0].will).to.include({ lastWillPayload: 'secret payload', lastWillQos: 0 })
+        expect(updateCalls[0].will?.properties).to.include({ contentType: 'text/plain', willDelayInterval: 5 })
+
+        await update({ will: null })
+        expect(updateCalls[1].will).to.include({ id: 'will-1', lastWillTopic: '', lastWillPayload: '' })
+        expect(updateCalls[1].will?.properties).to.include({ contentType: null })
+      })
+
+      it('rejects a will without a topic, with wildcards or with a payload of another type', async () => {
+        const invalid = [
+          [{ payload: 'offline' }, 'needs a topic'],
+          [{ topic: 'status/#', payload: 'offline' }, ''],
+          [{ topic: 'status', payload: '{', payloadType: 'JSON' }, 'does not match its payloadType'],
+        ] as const
+        for (const [will, message] of invalid) {
+          expect(await errorOf(create({ will })))
+            .to.be.an('error')
+            .with.property('message')
+            .that.includes(message)
+        }
+        expect(createCalls).to.be.empty
+        await create({ will: { topic: 'status', payload: '{"online":false}', payloadType: 'JSON', qos: 1 } })
+        expect(createCalls[0].will).to.include({ lastWillTopic: 'status', lastWillPayloadType: 'JSON', lastWillQos: 1 })
+      })
     })
 
     it('keeps the custom port when the protocol is unchanged', async () => {
@@ -457,6 +646,162 @@ describe('MQTT tools', () => {
     )
     expect(result).to.deep.equal({ published: true, topic: 'a/b', qos: 1 })
     expect(publishCalls).to.deep.equal([{ topic: 'a/b', type: 'JSON', properties: {} }])
+  })
+
+  describe('batch', () => {
+    const messages = ['one', '{"seq":2}']
+    const payload = encodeBatchPayload(messages.map((message) => Buffer.from(message)))
+    const properties = { userProperties: { 'batch-format': 'v1', 'batch-size': '2' } }
+    /** What get_messages returns for these stored messages */
+    const readMessages = async (stored: object[]): Promise<any[]> => {
+      const list = stored.map((message) => ({ topic: 'a/b', payload: 'x', ...message }))
+      deps.services.messageService.get = async () => ({ total: list.length, list } as any)
+      const { get_messages } = createMessagingTools(deps)
+      return ((await get_messages.execute!({ connectionId: 'c1' } as any, {} as any)) as any).messages
+    }
+    const batchMeta = (batch: object = {}, meta: object = {}) =>
+      JSON.stringify({ batch: { carrier: 'property', logicalTopic: 'a/b', count: 2, ...batch }, ...meta })
+    const publish = async (input: object = {}): Promise<any> =>
+      createBatchTools(deps).publish_batch.execute!(
+        { connectionId: 'c1', topic: 'a/b', messages, ...input } as any,
+        {} as any,
+      )
+    const errorOf = (input: object) => publish(input).catch((error: Error) => error.message)
+
+    beforeEach(() => {
+      Object.assign(deps.store.getters, { batchMaxItems: 100, batchMaxBytes: 65536 })
+    })
+
+    it('publishes all messages in one packet', async () => {
+      const drafts: PublishDraft[] = []
+      view.publish = async (message) => void drafts.push(message)
+
+      expect(await publish()).to.deep.equal({ published: true, topic: 'a/b', qos: 0, count: 2 })
+      expect(drafts).to.have.length(1)
+      expect(drafts[0]).to.include({ batch: true, payload: 'one\n{"seq":2}' })
+    })
+
+    it('rejects a message that the connection page would not count as one', async () => {
+      expect(await errorOf({ messages: ['one', '{\n"seq":2}'] })).to.contain('single line')
+      expect(await errorOf({ messages: ['one', ''] })).to.contain('not empty')
+      expect(publishCalls).to.deep.equal([])
+    })
+
+    it('reports why the first message of a timed publish was rejected', async () => {
+      expect(await publish({ intervalSeconds: 5 })).to.include({ timedPublishing: true, count: 2 })
+
+      view.startTimedPublish = () => Promise.reject(new Error('Not authorized'))
+      expect(await errorOf({ intervalSeconds: 5 })).to.equal('Not authorized')
+    })
+
+    it('refuses an interval that a timer cannot wait', () => {
+      const publishTools = { ...createMessagingTools(deps), ...createBatchTools(deps) }
+      const accepts = (name: string, intervalSeconds: number) =>
+        (publishTools[name].inputSchema as any).safeParse({
+          ...{ connectionId: 'c1', topic: 'a/b', payload: 'x', messages },
+          intervalSeconds,
+        }).success
+      for (const name of ['publish', 'publish_batch']) {
+        expect(accepts(name, 2_147_483), name).to.equal(true)
+        expect(accepts(name, 2_147_484), name).to.equal(false)
+      }
+    })
+
+    it('keeps the other stored messages when one has invalid metadata', async () => {
+      const metas = ['not-json', 'null', undefined]
+      const stored = await readMessages(metas.map((meta) => ({ meta })))
+
+      expect(stored.map(({ payload, batch }: any) => [payload, batch])).to.deep.equal(metas.map(() => ['x', undefined]))
+    })
+
+    it('returns every message of a stored batch with its position', async () => {
+      const [received, published] = await readMessages([
+        { payload: JSON.stringify(messages), meta: batchMeta({}, { msgType: 'Plaintext', payloadBytes: 14 }) },
+        { payload: messages.join('\n'), out: true, meta: batchMeta({ payloadType: 'JSON' }) },
+      ])
+
+      const numbered = { '1/2': 'one', '2/2': '{"seq":2}' }
+      const batch = { logicalTopic: 'a/b', count: 2, messages: numbered }
+      // The model must not take the format selected in the app for a property of the batch
+      expect(received.batch).to.deep.equal({ ...batch, selectedReceiveFormat: 'Plaintext' })
+      expect(published.batch).to.deep.equal({ ...batch, payloadType: 'JSON' })
+      expect(received).not.to.have.any.keys('payload', 'truncated')
+    })
+
+    it('counts the messages that a summary did not store', async () => {
+      const meta = batchMeta({ count: 300, summary: true })
+      const [stored] = await readMessages([{ payload: JSON.stringify(['a', { b64: '/w==' }]), meta }])
+
+      expect(stored.batch.messages).to.deep.equal({ '1/300': 'a', '2/300': { b64: '/w==' } })
+      expect(stored.batch).to.include({ count: 300, summary: true })
+    })
+
+    it('cuts a long batch at the length limit of one payload', async () => {
+      const long = ['x'.repeat(1500), 'y'.repeat(1500), 'z']
+      const many = Array.from({ length: 5000 }, () => '')
+      const [cut, short] = await readMessages([
+        { payload: JSON.stringify(long), meta: batchMeta({ count: 3 }) },
+        { payload: JSON.stringify(many), meta: batchMeta({ count: 5000 }) },
+      ])
+
+      expect(cut.truncated).to.equal(true)
+      expect(Object.keys(cut.batch.messages)).to.deep.equal(['1/3', '2/3'])
+      expect(cut.batch.messages['1/3']).to.equal(long[0])
+      expect(cut.batch.messages['2/3']).to.match(/^y{490,500}$/)
+      // The positions count as well, or thousands of empty messages would not be cut
+      expect(short.truncated).to.equal(true)
+      expect(Object.keys(short.batch.messages).join('')).to.have.length.within(1900, 2000)
+    })
+
+    it('returns a stored batch as it is when it cannot be split', async () => {
+      const [undecoded, imported] = await readMessages([
+        { payload: '00ff', meta: batchMeta({ error: 'TRUNCATED_ITEM' }, { msgType: 'Plaintext' }) },
+        { payload: 'not-json', meta: batchMeta() },
+      ])
+
+      // A batch that cannot be decoded is stored as a hex preview
+      expect(undecoded).to.include({ payload: '00ff', encoding: 'hex' })
+      expect(undecoded.batch).to.deep.equal({ logicalTopic: 'a/b', count: 2, error: 'TRUNCATED_ITEM' })
+      expect(imported.payload).to.equal('not-json')
+      expect(imported.batch.count).to.equal(2)
+    })
+
+    it('names the script and schema that a message went through', async () => {
+      const meta = JSON.stringify({ functionName: 'expand.js', schemaName: 'test.proto' })
+      const [scripted, plain] = await readMessages([{ meta }, {}])
+
+      expect(scripted).to.include({ payload: 'x', script: 'expand.js', schema: 'test.proto' })
+      expect([plain.script, plain.schema]).to.deep.equal([undefined, undefined])
+    })
+
+    it('keeps the MQTT version of the connection it waits on when another one is opened', async () => {
+      const current = { ...view, record: { ...connection, mqttVersion: '5.0' } }
+      deps.bridge.current = () => current as ConnectionView
+      const pending = createMessagingTools(deps).wait_for_messages.execute!({ connectionId: 'c1' } as any, {} as any)
+      current.record = { ...connection, id: 'c2', mqttVersion: '3.1.1' }
+      client.emit('message', 'a/b', payload, { qos: 1, properties })
+      expect(((await pending) as any).messages[0].batch).to.include({ count: 2, logicalTopic: 'a/b' })
+    })
+
+    it('decodes waited batches on MQTT 5.0 and 3.1.1', async () => {
+      const wait = async (topic: string, payload: Buffer, packet: object, mqttVersion: string) => {
+        const current = { ...view, record: { ...connection, mqttVersion } } as ConnectionView
+        deps.bridge.current = () => current
+        const pending = createMessagingTools(deps).wait_for_messages.execute!({ connectionId: 'c1' } as any, {} as any)
+        client.emit('message', topic, payload, packet)
+        return ((await pending) as any).messages[0]
+      }
+      const batch = { count: 2, logicalTopic: 'a/b', messages: { '1/2': 'one', '2/2': '{"seq":2}' } }
+      const property = await wait('a/b', payload, { qos: 1, properties }, '5.0')
+      expect(property.batch).to.deep.equal(batch)
+
+      const topic = await wait('$batch/2/a/b', payload, { qos: 1 }, '3.1.1')
+      expect(topic.batch).to.deep.equal(batch)
+
+      const broken = await wait('$batch/3/a/b', payload, { qos: 1 }, '3.1.1')
+      expect(broken).to.include({ payload: payload.toString('hex'), encoding: 'hex' })
+      expect(broken.batch).to.include({ count: 3, error: 'BATCH_COUNT_MISMATCH' })
+    })
   })
 
   it('truncates long stored payloads', async () => {

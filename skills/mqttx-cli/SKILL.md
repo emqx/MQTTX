@@ -1,6 +1,6 @@
 ---
 name: mqttx-cli
-description: Use MQTTX CLI for MQTT connections, publishing and subscriptions, MQTT 5 features, TLS and SCRAM authentication, payload codecs and schemas, benchmarks, built-in or custom data simulation, configuration, installation and troubleshooting. Use when operating or testing MQTT through the mqttx command. Does not operate MQTTX Desktop or administer a broker.
+description: Use MQTTX CLI for MQTT connections, publishing and subscriptions, MQTT 5 features, TLS and SCRAM authentication, payload codecs and schemas, batch publishing, benchmarks, built-in or custom data simulation, configuration, installation and troubleshooting. Use when operating or testing MQTT through the mqttx command. Does not operate MQTTX Desktop or administer a broker.
 ---
 
 # MQTTX CLI
@@ -26,6 +26,7 @@ This skill covers every command registered in the repository's CLI, including co
 | Transport, TLS/mTLS, WebSocket headers, credentials, SCRAM | [Connections and authentication](references/connections.md) |
 | MQTT 3/5, QoS, retained messages, sessions, wills, request/response, subscription properties | [MQTT features](references/mqtt-features.md) |
 | Text/binary input, interactive line mode, files, codecs, Protobuf/Avro, random payloads | [Payloads and files](references/payloads.md) |
+| Several messages in one MQTT packet with `--batch` (Node CLI from v1.14.0) | [Batch messages](references/batches.md) |
 | `bench conn`, `bench pub`, `bench sub`, `simulate`, `ls --scenarios`, custom generators | [Benchmarks and simulation](references/benchmarks-and-simulation.md) |
 | `init`, `check`, `update` (from v1.13.3), help/version, INI defaults, JSON/YAML options | [Configuration and utilities](references/configuration.md) |
 | Exact flag availability by command and version-specific caveats | [Capability map](references/capabilities.md) |

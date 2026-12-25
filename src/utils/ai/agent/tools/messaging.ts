@@ -1,39 +1,45 @@
 import { z } from 'zod/v4'
 import { tool, ToolSet } from 'ai'
+import type { IPublishPacket } from 'mqtt'
 import { matchTopicMethod } from '@/utils/topicMatch'
-import type { ConnectionView } from '../connectionBridge'
 import { AgentToolDeps } from './types'
+import { BatchContent, receivedBatch, storedBatch } from './batch'
 import { now, truncatePayload, withTimeout } from './helpers'
+import { assertConnected, publishInput, publishMessage, QoS } from './publish'
 import { emitAgentDataChanged } from '../agentEvents'
 
-const QoS = z.union([z.literal(0), z.literal(1), z.literal(2)])
 const SUBSCRIBE_TIMEOUT = 15000
-const PAYLOAD_TYPES = ['Plaintext', 'JSON', 'Base64', 'Hex'] as const
 
-interface ReceivedMessage {
-  topic: string
+interface PayloadContent {
   payload: string
+  encoding?: 'base64'
+  truncated?: boolean
+}
+
+type ReceivedMessage = (PayloadContent | BatchContent) & {
+  topic: string
   qos: QoS
   retain: boolean
   direction: 'received'
   createAt: string
-  encoding?: 'base64'
-}
-
-/** A disconnected connection only saves the subscription or drops the message, so the tools require a connection */
-const assertConnected = (view: ConnectionView): void => {
-  if (!view.getClient().connected) {
-    throw new Error(`Connection "${view.record.name}" is not connected. Call connect first.`)
-  }
 }
 
 /** Decodes an inbound payload, falling back to base64 when it is not valid UTF-8 */
-const decodePayload = (buffer: Buffer | string): Pick<ReceivedMessage, 'payload' | 'encoding'> => {
+const decodePayload = (buffer: Buffer | string): PayloadContent => {
   const data = Buffer.isBuffer(buffer) ? buffer : Buffer.from(String(buffer))
   try {
-    return { payload: new TextDecoder('utf-8', { fatal: true }).decode(data) }
+    return truncatePayload(new TextDecoder('utf-8', { fatal: true }).decode(data))
   } catch {
-    return { payload: data.toString('base64'), encoding: 'base64' }
+    return { ...truncatePayload(data.toString('base64')), encoding: 'base64' }
+  }
+}
+
+const parseMeta = (meta?: string): Record<string, any> => {
+  try {
+    return JSON.parse(meta || '{}') ?? {}
+  } catch {
+    // Imported messages can have any text here
+    return {}
   }
 }
 
@@ -84,45 +90,8 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
     description:
       'Publish a message to a topic on a connected connection. payloadType selects how the payload string is encoded. ' +
       'With intervalSeconds the message is published every intervalSeconds seconds until stop_timed_publish is called.',
-    inputSchema: z.object({
-      connectionId: z.string(),
-      topic: z.string(),
-      payload: z.string(),
-      qos: QoS.optional().describe('Default 0'),
-      retain: z.boolean().optional().describe('Default false'),
-      payloadType: z.enum(PAYLOAD_TYPES).optional().describe('Default Plaintext'),
-      intervalSeconds: z
-        .number()
-        .int()
-        .min(1)
-        .optional()
-        .describe('Publish repeatedly every N seconds; omit to publish once'),
-    }),
-    execute: async ({ connectionId, topic, payload, qos, retain, payloadType, intervalSeconds }) => {
-      const view = await deps.bridge.open(connectionId)
-      assertConnected(view)
-      const message: PublishDraft = {
-        out: true,
-        topic,
-        payload,
-        qos: qos ?? 0,
-        retain: retain ?? false,
-        properties: {},
-      }
-      if (intervalSeconds) {
-        await view.startTimedPublish(message, payloadType ?? 'Plaintext', intervalSeconds)
-        return {
-          published: true,
-          topic,
-          qos: qos ?? 0,
-          timedPublishing: true,
-          intervalSeconds,
-          hint: 'Call stop_timed_publish with the connectionId to stop it.',
-        }
-      }
-      await view.publish(message, payloadType ?? 'Plaintext')
-      return { published: true, topic, qos: qos ?? 0 }
-    },
+    inputSchema: publishInput,
+    execute: (input) => publishMessage(deps, input),
   }),
 
   stop_timed_publish: tool({
@@ -173,14 +142,20 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
       })
       return {
         total: result.total,
-        messages: result.list.map((message) => ({
-          topic: message.topic,
-          ...truncatePayload(message.payload),
-          qos: message.qos,
-          retain: message.retain,
-          direction: message.out ? 'published' : 'received',
-          createAt: message.createAt,
-        })),
+        messages: result.list.map((message) => {
+          const meta = parseMeta(message.meta)
+          return {
+            topic: message.topic,
+            ...(storedBatch(message, meta) ?? truncatePayload(message.payload)),
+            qos: message.qos,
+            retain: message.retain,
+            direction: message.out ? 'published' : 'received',
+            createAt: message.createAt,
+            // Without them a script that returns its input looks as if it never ran
+            script: meta.functionName,
+            schema: meta.schemaName,
+          }
+        }),
       }
     },
   }),
@@ -202,7 +177,9 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
       if (!view || view.connectionId !== input.connectionId) {
         throw new Error(`Connection ${input.connectionId} is not open in MQTTX. Call connect or open_connection first.`)
       }
+      // The view shows another connection as soon as the user opens one, while this keeps waiting
       const client = view.getClient()
+      const { mqttVersion } = view.record
       if (!client.connected || !client.on || !client.removeListener) {
         throw new Error(`Connection "${view.record.name}" is not connected. Call connect first.`)
       }
@@ -218,13 +195,11 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
           options.abortSignal?.removeEventListener?.('abort', onAbort)
           resolve({ messages, timedOut })
         }
-        const handler = (topic: string, payload: Buffer, packet?: { qos?: number; retain?: boolean }) => {
+        const handler = (topic: string, payload: Buffer, packet?: Partial<IPublishPacket>) => {
           if (input.topic && !matchTopicMethod(input.topic, topic)) return
-          const decoded = decodePayload(payload)
           messages.push({
             topic,
-            ...decoded,
-            ...truncatePayload(decoded.payload),
+            ...(receivedBatch(deps, mqttVersion, topic, payload, packet) ?? decodePayload(payload)),
             qos: (packet?.qos ?? 0) as QoS,
             retain: packet?.retain ?? false,
             direction: 'received',

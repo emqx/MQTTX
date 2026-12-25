@@ -1,8 +1,10 @@
 import { expect } from 'chai'
 import path from 'path'
 import { dialog } from '@electron/remote'
-import { mount, Wrapper } from '@vue/test-utils'
+import { ipcRenderer } from 'electron'
+import { createLocalVue, mount, Wrapper } from '@vue/test-utils'
 import Vue from 'vue'
+import { Alert } from 'element-ui'
 import AgentCredentialCard from '@/components/agent/AgentCredentialCard.vue'
 import { getDefaultRecord } from '@/utils/mqttUtils'
 import { createCredentialPrompt } from '@/utils/ai/agent/credentialPrompt'
@@ -13,14 +15,18 @@ describe('Agent inline credential form', () => {
   let wrapper: Wrapper<Vue>
   let record: ConnectionModel
   const showOpenDialog = dialog.showOpenDialog
+  const invoke = ipcRenderer.invoke
 
   const render = (
     draft: ConnectionModel,
     changedBroker = false,
-    options: CredentialRequest = { toolCallId: 'edit', focus: 'default' },
+    options: CredentialRequest = { toolCallId: 'edit', fields: [] },
   ) => {
     const prompt = createCredentialPrompt(draft, changedBroker, options)
+    const localVue = createLocalVue()
+    localVue.use(Alert)
     wrapper = mount(AgentCredentialCard, {
+      localVue,
       propsData: { prompt },
       attachToDocument: true,
       sync: false,
@@ -40,7 +46,7 @@ describe('Agent inline credential form', () => {
 
   const submit = async () => {
     wrapper.find('form').trigger('submit')
-    await wrapper.vm.$nextTick()
+    await new Promise((resolve) => setTimeout(resolve, 0))
   }
 
   const clickButton = async (label: string) => {
@@ -57,6 +63,7 @@ describe('Agent inline credential form', () => {
 
   afterEach(() => {
     dialog.showOpenDialog = showOpenDialog
+    ipcRenderer.invoke = invoke
     wrapper.destroy()
   })
 
@@ -92,16 +99,16 @@ describe('Agent inline credential form', () => {
     expect(wrapper.find('#agent-ca').exists()).to.equal(false)
     wrapper.find('#agent-username').setValue('local-user')
     wrapper.find('#agent-password').setValue('local-secret')
-    expect(wrapper.find('#agent-alpn').exists()).to.equal(false)
+    expect(wrapper.find('#agent-ALPNProtocols').exists()).to.equal(false)
     await clickButton('settings.advanced')
     expect(wrapper.find('#agent-password').exists()).to.equal(false)
     expect(wrapper.find('#agent-ca').exists()).to.equal(false)
     expect(wrapper.find('input[type=checkbox]').exists()).to.equal(true)
-    wrapper.find('#agent-alpn').setValue('local-alpn')
+    wrapper.find('#agent-ALPNProtocols').setValue('local-alpn')
     await clickButton('agent.credentials.login')
     expect(valueOf('username')).to.equal('local-user')
     expect(valueOf('password')).to.equal('local-secret')
-    expect(wrapper.find('#agent-alpn').exists()).to.equal(false)
+    expect(wrapper.find('#agent-ALPNProtocols').exists()).to.equal(false)
     await submit()
     const result = await pending
     expect(saved).to.include({ username: 'local-user', password: 'local-secret', ALPNProtocols: 'local-alpn' })
@@ -142,7 +149,7 @@ describe('Agent inline credential form', () => {
       rejectUnauthorized: false,
       ALPNProtocols: 'mqtt',
     })
-    render(record, false, { toolCallId: 'password', focus: 'password' })
+    render(record, false, { toolCallId: 'password', fields: ['password'] })
     expect(wrapper.find('form').attributes('aria-label')).to.equal('agent.credentials.passwordTitle')
     expect(document.activeElement).to.equal(wrapper.find('#agent-password').element)
     expect(wrapper.findAll('input').length).to.equal(1)
@@ -171,7 +178,7 @@ describe('Agent inline credential form', () => {
       key: '/offline/client.key',
       rejectUnauthorized: true,
     })
-    render(record, false, { toolCallId: 'tls', focus: 'tls' })
+    render(record, false, { toolCallId: 'tls', fields: ['ca'] })
     await clickButton('settings.advanced')
     const verify = wrapper.find('.tls-options input[type=checkbox]')
     const consent = () => wrapper.find('[role=alert] input[type=checkbox]')
@@ -210,7 +217,7 @@ describe('Agent inline credential form', () => {
   it('shows targets and edits as plain text and focuses TLS file selection without login fields', async () => {
     Object.assign(record, { name: 'Office', ssl: true, protocol: 'wss', path: '/mqtt?token=local-only' })
     const changes = '<b>Keep Alive</b> 90'
-    render(record, false, { toolCallId: 'tls', focus: 'tls', changes, previousName: 'Test' })
+    render(record, false, { toolCallId: 'tls', fields: ['ca'], changes, previousName: 'Test' })
     expect(wrapper.find('form').attributes('aria-label')).to.equal('agent.credentials.tlsTitle')
     expect(wrapper.text()).to.contain('Test → Office')
     expect(wrapper.text()).to.contain('wss://broker.example:1883/mqtt')
@@ -227,9 +234,10 @@ describe('Agent inline credential form', () => {
 
   it('returns to login when MQTT 3.1.1 needs a username unless the saved password is removed', async () => {
     Object.assign(record, { protocol: 'mqtts', ssl: true, mqttVersion: '3.1.1' })
-    render(record, false, { toolCallId: 'password', focus: 'password' })
+    render(record, false, { toolCallId: 'password', fields: ['password'] })
     wrapper.find('button[aria-label="settings.settings"]').trigger('click')
-    await wrapper.vm.$nextTick()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(document.activeElement).to.equal(wrapper.find('#agent-username').element)
     expect(valueOf('username')).to.equal('user')
     expect(valueOf('password')).to.equal('')
     wrapper.find('#agent-username').setValue('')
@@ -238,12 +246,25 @@ describe('Agent inline credential form', () => {
     expect(wrapper.text()).to.contain('agent.credentials.usernameRequired')
     expect(wrapper.emitted().decide).to.equal(undefined)
     expect(valueOf('username')).to.equal('')
-    expect(wrapper.find('#agent-alpn').exists()).to.equal(false)
+    expect(wrapper.find('#agent-ALPNProtocols').exists()).to.equal(false)
     expect(record.password).to.equal('saved')
     wrapper.find('input[type=checkbox]').setChecked(true)
     await submit()
     expect(wrapper.emitted().decide).to.deep.equal([['once']])
     expect(record).to.include({ username: '', password: '' })
+  })
+
+  it('needs a username and a password for SCRAM, also when the broker changed', async () => {
+    record.properties = { authenticationMethod: 'SCRAM-SHA-256' }
+    render(record, true, { toolCallId: 'scram', fields: ['username', 'password'] })
+    wrapper.find('#agent-username').setValue('new-user')
+    await submit()
+    expect(wrapper.text()).to.contain('agent.credentials.scramRequired')
+    expect(record.username).to.equal('user')
+    wrapper.find('#agent-password').setValue('new-password')
+    await submit()
+    expect(wrapper.emitted().decide).to.deep.equal([['once']])
+    expect(record).to.include({ username: 'new-user', password: 'new-password' })
   })
 
   it('keeps each certificate picker and its remove action together without exposing local paths', async () => {
@@ -252,7 +273,7 @@ describe('Agent inline credential form', () => {
       cert: path.resolve('certs/client.crt'),
       key: path.resolve('private/client.key'),
     }
-    render({ ...record, ssl: true, certType: 'self', ...files }, false, { toolCallId: 'tls', focus: 'tls' })
+    render({ ...record, ssl: true, certType: 'self', ...files }, false, { toolCallId: 'tls', fields: ['ca'] })
 
     const rows = wrapper.findAll('.credential-file')
     const markup = wrapper.html()
@@ -347,17 +368,96 @@ describe('Agent inline credential form', () => {
       showOpenDialog: () => selected.then(() => ({ canceled: false, filePaths: ['old.key'] })),
     })
     const secured = { ...record, ssl: true, protocol: 'mqtts' as const }
-    render(secured, false, { toolCallId: 'first', focus: 'tls', changes: 'Keep Alive 90s' })
+    render(secured, false, { toolCallId: 'first', fields: ['ca'], changes: 'Keep Alive 90s' })
     wrapper.find('#agent-key').trigger('click')
     await submit()
     expect(wrapper.emitted().decide).to.equal(undefined)
     await clickButton('common.cancel')
     expect(wrapper.emitted().decide).to.deep.equal([['deny']])
     wrapper.destroy()
-    render(secured, false, { toolCallId: 'second', focus: 'tls' })
+    render(secured, false, { toolCallId: 'second', fields: ['ca'] })
     select()
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(wrapper.text()).not.to.contain('old.key')
     expect(secured.key).to.equal('')
+  })
+
+  describe('proxy login', () => {
+    const address = { type: 'socks5' as const, host: 'proxy.example', port: 1080 }
+    const encryptWith = (encrypt: (password: string) => string | null) => {
+      ipcRenderer.invoke = (async (channel: string, password: string) => {
+        expect(channel).to.equal('proxy:encrypt')
+        return encrypt(password)
+      }) as typeof ipcRenderer.invoke
+    }
+
+    it('encrypts the password and keeps it out of the draft until everything is valid', async () => {
+      record.socksProxy = address
+      render(record, false, { toolCallId: 'proxy', fields: ['proxyUsername', 'proxyPassword'] })
+      expect(wrapper.find('form').attributes('aria-label')).to.equal('connections.proxy')
+      expect(wrapper.text()).to.contain('socks5://proxy.example:1080')
+      expect(document.activeElement).to.equal(wrapper.find('#agent-proxyUsername').element)
+      expect(wrapper.find('#agent-username').exists()).to.equal(false)
+      expect(wrapper.find('#agent-proxyCa').exists()).to.equal(false)
+
+      wrapper.find('#agent-proxyPassword').setValue('local-secret')
+      await submit()
+      expect(wrapper.text()).to.contain('connections.proxyAuthError')
+      wrapper.find('#agent-proxyUsername').setValue('local-user')
+      encryptWith(() => null)
+      await submit()
+      expect(wrapper.text()).to.contain('cloud.errors.STORAGE_UNAVAILABLE')
+      expect(record.socksProxy).to.equal(address)
+      expect(wrapper.emitted().decide).to.equal(undefined)
+
+      encryptWith((password) => `encrypted ${password.length}`)
+      await submit()
+      expect(wrapper.emitted().decide).to.deep.equal([['once']])
+      expect(record.socksProxy).to.deep.equal({ ...address, username: 'local-user', encryptedPassword: 'encrypted 12' })
+      expect(record).to.include({ username: 'user', password: 'saved' })
+    })
+
+    it('never fills in the saved password, keeps it when it stays blank and can remove it', async () => {
+      const saved = { ...address, username: 'one', encryptedPassword: 'cipher' }
+      record.socksProxy = saved
+      render(record, false, { toolCallId: 'proxy', fields: ['proxyUsername'] })
+      expect(valueOf('proxyPassword')).to.equal('')
+      expect(wrapper.html()).not.to.contain('cipher')
+      expect((wrapper.find('button[type=submit]').element as HTMLButtonElement).disabled).to.equal(true)
+      wrapper.find('#agent-proxyUsername').setValue('two')
+      await submit()
+      expect(record.socksProxy).to.deep.equal({ ...saved, username: 'two' })
+      wrapper.destroy()
+
+      render(record, false, { toolCallId: 'remove', fields: ['proxyUsername'] })
+      wrapper.find('#agent-proxyUsername').setValue('')
+      wrapper.find('.password-label input[type=checkbox]').setChecked(true)
+      await submit()
+      expect(record.socksProxy).to.deep.equal(address)
+    })
+
+    it('asks for a CA certificate only for an https proxy and rejects an unreadable file', async () => {
+      record.socksProxy = { ...address, type: 'https' }
+      render(record, false, { toolCallId: 'proxy', fields: ['proxyCa'] })
+      expect(document.activeElement).to.equal(wrapper.find('#agent-proxyCa').element)
+      await pick('proxyCa', 'missing.crt')
+      await submit()
+      expect(wrapper.text()).to.contain('agent.credentials.fileError')
+      const ca = path.resolve('tests/unit/fixtures/test-cert.pem')
+      await pick('proxyCa', ca)
+      expect(wrapper.html()).not.to.contain(ca)
+      await submit()
+      expect(wrapper.emitted().decide).to.deep.equal([['once']])
+      expect(record.socksProxy).to.deep.equal({ ...address, type: 'https', ca })
+    })
+
+    it('says that the old login details are gone and lets the user save a new proxy without any', async () => {
+      record.socksProxy = address
+      render(record, false, { toolCallId: 'proxy', fields: ['proxyUsername'], newProxy: 'replaced' })
+      expect(wrapper.text()).to.contain('agent.credentials.changedProxy')
+      await submit()
+      expect(wrapper.emitted().decide).to.deep.equal([['once']])
+      expect(record.socksProxy).to.deep.equal(address)
+    })
   })
 })

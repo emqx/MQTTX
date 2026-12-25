@@ -11,6 +11,7 @@ Use `pub`/`sub` for transformations. Benchmarks and simulation have different in
 | `pub --stdin --multiline` / `-s -M` | Both editions send one message per line. In a terminal, press Enter to publish a line. |
 | `pub --line-mode` / `-lm` | Node CLI only. These aliases enable `-s -M`. |
 | `pub --file-read` | Read one whole file as a message. If the installed edition lacks this flag, use `pub --stdin`. |
+| `pub --batch` / `-b` | Node CLI only. Several messages in one MQTT packet, from repeated `-m` or the lines of `--file-read`. See [batch messages](batches.md). |
 | `pub --payload-size` / `-S` | Generate random bytes; e.g. `512B`, `1KB`, `2MB` (1024-based units). Use within the requested load and broker packet limits. |
 
 Choose one input source. In 1.13.0, file input takes precedence over stdin; random generation is selected only when no file/stdin is used and the message equals the built-in default. Thus explicitly passing that same default text is a corner case; avoid mixing `--payload-size` and `--message`.

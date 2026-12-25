@@ -37,9 +37,24 @@ For models with adjustable reasoning, choose a level below the model list or in 
 
 When you switch models, MQTTX selects the closest supported level. The level appears next to the model name unless set to Auto.
 
+### Set the reply style
+
+Starting from v1.14.2, adjust the replies in Settings > MQTTX Agent:
+
+- **Reply preset**: Choose how the Agent replies and what it focuses on: None, Concise answers (default), Professional analysis, AI hardware development, or Robot development.
+- **Custom instructions**: Add your own requirements in up to 2,000 characters, such as “I use MQTT 5.0. Write sample code in C.” They take priority over the preset.
+- **Thinking**: Normal (default) shows only the status and duration; click it to read the thinking. Verbose always shows the thinking.
+
+The preset and the custom instructions apply from your next message. Custom instructions are sent to your model provider, so keep credentials out of them.
+
+### Use input suggestions
+
+Starting from v1.14.2, the current model suggests your next message after each reply and shows it as gray text in the empty input. Press `Tab` to fill it in, then edit or send it. Each suggestion uses a few extra tokens. To turn this off, go to Settings > MQTTX Agent > Input suggestions.
+
 ## Give the Agent useful context
 
-- Type `@` to select a connection with `↑`, `↓`, and `Enter`. The current connection appears first. A green dot means connected. MQTTX sends the connection name and ID to the model and asks it to read the connection before using it.
+- Starting from v1.14.2, the connection you are viewing appears above the input and is sent with your message. Click `×` to remove it.
+- Type `@` to select other connections with `↑`, `↓`, and `Enter`. They replace the current connection. A green dot means connected. MQTTX sends the connection name and ID to the model and asks it to read the connection before using it.
 - Type `/` to choose a Skill for tasks such as connection diagnostics or code generation. The MQTTX CLI Skill suggests commands for you to run in a terminal.
 - Paste a screenshot, drag a file into the chat, or click 📎. Your provider receives up to 64 KB per text file. To send images, choose a model that supports image input.
 
@@ -57,7 +72,9 @@ Describe the broker and the task in chat to open the form:
 2. Under Certificates, choose a CA certificate if needed. For mutual TLS, also select the client certificate and matching private key. Click `×` on a file row to clear the selection; the file remains on disk.
 3. Check server verification and ALPN under Advanced. Click New Connection or Save to confirm, or press `Esc` to cancel.
 
-Changing brokers clears the credential fields, and saving empty fields removes the previous credentials. For enhanced authentication or saved WebSocket query parameters, change brokers in the connection editor.
+Starting from v1.14.2, the Agent can also set up a [SOCKS5, HTTP, or HTTPS proxy](../advanced/advanced-setting.md#connect-through-a-proxy) and SCRAM authentication for a connection. Give the proxy type, host, and port, or the SCRAM method, in chat. Then enter the username and password in the local form, where you also choose the CA certificate of an HTTPS proxy. Changing the proxy clears its previous username and password.
+
+Changing brokers clears the credential fields, and saving empty fields removes the previous credentials. With saved WebSocket query parameters, change brokers in the connection editor.
 
 > **v1.13.3 and earlier:** Versions without the local form require entering login details in the [connection editor](./connect.md) and selecting certificates under SSL/TLS. Review [what the provider can see](#message-history-and-privacy) before using `@`.
 
@@ -87,6 +104,10 @@ For connecting, subscribing, publishing (Plaintext, JSON, Base64, or Hex), sched
 > Connect Factory Demo, subscribe to `factory/+/telemetry`, and show the latest messages.
 
 Confirm the connection status, subscription list, and received messages on the connection page.
+
+Starting from v1.14.2, the Agent can also set the connect timeout, automatic reconnection, MQTT 5.0 connection properties, and the Last Will message.
+
+Starting from v1.14.2, the Agent can also send several messages at once as a [batch](./pub-sub.md#batch-messages). Batch publishing is off by default, and the Agent asks for approval before turning it on.
 
 ### Control a device
 

@@ -40,6 +40,7 @@ const receiveContext = () => {
 
 const publishContext = (overrides: Record<string, any> = {}): any => ({
   ...methods,
+  curConnectionId: 'c1',
   record: { id: 'c1', mqttVersion: '5.0' },
   clientConnected: true,
   batchPublishEnabled: true,
@@ -225,13 +226,14 @@ describe('Desktop batch message pipeline', () => {
 
   it('stops a queued Batch when Batch publishing is disabled', async () => {
     let stopped = false
-    let result: Error | undefined
+    let shown = ''
     const context = publishContext({
       batchPublishEnabled: false,
       sendTimeId: 1,
       stopTimedSend: () => {
         stopped = true
       },
+      notifyMsgWithAgent: (message: string) => (shown = message),
       client: {
         publish: () => {
           throw new Error('Published Batch while disabled')
@@ -243,14 +245,10 @@ describe('Desktop batch message pipeline', () => {
         context,
         { topic: 'demo', payload: 'one\ntwo', qos: 1, retain: false, batch: true },
         'Plaintext',
-        undefined,
-        (error?: Error) => {
-          result = error
-        },
       ),
     ).to.equal(false)
     expect(stopped).to.equal(true)
-    expect(result!.message).to.equal('connections.batchPublishingDisabled')
+    expect(shown).to.include('connections.batchPublishingDisabled')
   })
 
   it('rechecks the connection and negotiation after saving batch history', async () => {
@@ -394,6 +392,216 @@ describe('Desktop batch message pipeline', () => {
       (err?: Error) => events.push(err),
     )
     expect(events).to.deep.equal([error, error])
+  })
+
+  describe('publishing for the Agent', () => {
+    type Done = (error?: Error) => void
+    const draft = (overrides = {}) =>
+      ({ topic: 'demo', payload: 'one', qos: 1, retain: false, properties: {}, ...overrides } as PublishDraft)
+    let sent: Array<{ client: string; payload: string; done: Done }>
+    let saved: string[]
+    let rendered: string[]
+    let context: any
+    let view: any
+
+    const client = (name: string) => ({
+      publish: (_topic: string, payload: string, _options: unknown, done: Done) =>
+        sent.push({ client: name, payload: String(payload), done }),
+    })
+    // What the page does when the route changes to another connection
+    const open = (id: string) => {
+      context.stopTimedSend()
+      Object.assign(context, { curConnectionId: id, client: client(id), record: { id, mqttVersion: '5.0' } })
+    }
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+    const outcome = (pending: Promise<unknown>) =>
+      pending.then(
+        () => 'ok',
+        (error: Error) => error.message,
+      )
+
+    /** Starts timed publishing; the broker accepts the first message */
+    const startTimed = async (overrides = {}) => {
+      const started = view.startTimedPublish(draft(overrides), 'Plaintext', 60)
+      await settle()
+      sent[sent.length - 1].done()
+      await started
+    }
+
+    beforeEach(() => {
+      sent = []
+      saved = []
+      rendered = []
+      context = publishContext({
+        client: client('c1'),
+        sendTimeId: null,
+        timedStartId: 0,
+        $refs: { timedMessage: {} },
+        $tc: (key: string) => key,
+        $message: { warning: () => undefined, success: () => undefined },
+        $log: { error: () => undefined, info: () => undefined },
+        convertPayloadByFunction: (payload: string) => payload,
+        handlePayloadBySchemaOrType: (payload: string) => (payload === 'invalid' ? undefined : payload),
+        updateMeta: () => undefined,
+        saveMessage: async (id: string) => void saved.push(id),
+        renderMessage: (id: string) => rendered.push(id),
+      })
+      view = context.createConnectionView()
+    })
+
+    afterEach(() => context.stopTimedSend())
+
+    it('does not send to a connection that was opened while the history was saved', async () => {
+      context.insertHistory = async () => open('c2')
+      expect(await outcome(view.publish(draft(), 'Plaintext'))).to.equal('connections.publishConnectionChanged')
+      expect(sent).to.deep.equal([])
+    })
+
+    it('sends through the new client when the connection reconnected while the history was saved', async () => {
+      context.insertHistory = async () => void (context.client = client('reconnected'))
+      const pending = view.publish(draft(), 'Plaintext')
+      await settle()
+      expect(sent.map((item) => item.client)).to.deep.equal(['reconnected'])
+      sent[0].done()
+      await pending
+    })
+
+    it('asks the Agent about the connection on which a publish failed', async () => {
+      const asked: any[] = []
+      let notification: any
+      Object.assign(context, {
+        enableAgent: true,
+        notifyMsgWithAgent: methods.notifyMsgWithAgent,
+        askAgent: (_text: string, connection: any) => asked.push(connection.id),
+        $createElement: (_tag: string, options: any) => options,
+        $notify: (options: any) => ((notification = options), { close: () => undefined }),
+      })
+      const pending = outcome(view.publish(draft(), 'Plaintext'))
+      await settle()
+      open('c2')
+      sent[0].done(new Error('Not authorized'))
+      await pending
+      notification.message.on.click()
+      expect(asked).to.deep.equal(['c1'])
+    })
+
+    it('stores an acknowledged message with the connection it was sent on', async () => {
+      const pending = view.publish(draft(), 'Plaintext')
+      await settle()
+      open('c2')
+      sent[0].done()
+      await pending
+      expect(saved).to.deep.equal(['c1'])
+      expect(rendered).to.deep.equal([])
+    })
+
+    it('starts timed publishing only after the first message is accepted', async () => {
+      const result = outcome(view.startTimedPublish(draft(), 'Plaintext', 60))
+      await settle()
+      sent[0].done(new Error('Not authorized'))
+      expect(await result).to.equal('Not authorized')
+      expect(view.isTimedPublishing()).to.equal(false)
+
+      await startTimed()
+      expect(view.isTimedPublishing()).to.equal(true)
+    })
+
+    for (const [reason, interrupt] of [
+      ['stopped', () => view.stopTimedPublish()],
+      ['left for another connection', () => open('c2')],
+      ['replaced by a newer one', () => startTimed({ payload: 'newer' })],
+    ] as [string, () => unknown][]) {
+      it(`does not start timed publishing that was ${reason} before its first acknowledgement`, async () => {
+        const pending = outcome(view.startTimedPublish(draft(), 'Plaintext', 60))
+        await settle()
+        await interrupt()
+        const timer = context.sendTimeId
+        sent[0].done()
+        expect(await pending).to.include('timed publishing did not start')
+        expect(context.sendTimeId).to.equal(timer)
+      })
+    }
+
+    it('gives a publish script index 1 for the first timed message and keeps the running count', async () => {
+      context.convertPayloadByFunction = methods.convertPayloadByFunction
+      context.scriptOption = {
+        apply: 'publish',
+        function: { script: "execute((value, type, index) => 'item-' + index)" },
+      }
+      await startTimed()
+      context.sendTimedMessageCount = 5
+
+      const rejected = outcome(view.startTimedPublish(draft(), 'Plaintext', 60))
+      await settle()
+      sent[1].done(new Error('Not authorized'))
+      await rejected
+      expect(sent.map(({ payload }) => payload)).to.deep.equal(['item-1', 'item-1'])
+      expect(context.sendTimedMessageCount).to.equal(5)
+    })
+
+    it('keeps the running timed publish when another message is rejected', async () => {
+      await startTimed()
+      const timer = context.sendTimeId
+
+      const tooMany = draft({ batch: true, payload: '1\n'.repeat(120) })
+      expect(await outcome(view.startTimedPublish(draft({ payload: 'invalid' }), 'JSON', 5))).to.not.equal('ok')
+      expect(await outcome(view.startTimedPublish(tooMany, 'Plaintext', 5))).to.not.equal('ok')
+      expect(await outcome(view.publish(tooMany, 'Plaintext'))).to.not.equal('ok')
+      expect(context.sendTimeId).to.equal(timer).and.not.equal(null)
+    })
+
+    it('stops a timed publish only when one of its own messages fails', async () => {
+      const originalInterval = window.setInterval
+      let tick!: () => void
+      window.setInterval = ((callback: () => void, ms: number) =>
+        originalInterval.call(window, (tick = callback), ms)) as any
+      // What the send button does, with an interval when the user has set one
+      const send = async (seconds?: number) => {
+        context.sendFrequency = seconds
+        await context.sendMessage(draft(), 'Plaintext')
+      }
+      try {
+        await send()
+        await send(60)
+        tick()
+        await settle()
+        context.stopTimedSend()
+        await send(60)
+        const timer = context.sendTimeId
+        expect(sent).to.have.length(4)
+
+        for (const earlier of sent.slice(0, 3)) {
+          earlier.done(new Error('Not authorized'))
+          expect(context.sendTimeId).to.equal(timer).and.not.equal(null)
+        }
+        sent[3].done(new Error('Not authorized'))
+        expect(context.sendTimeId).to.equal(null)
+      } finally {
+        window.setInterval = originalInterval
+      }
+    })
+
+    it('starts timed publishing although a message sent before it fails', async () => {
+      await context.sendMessage(draft(), 'Plaintext')
+      const pending = outcome(view.startTimedPublish(draft(), 'Plaintext', 60))
+      await settle()
+      sent[0].done(new Error('Not authorized'))
+      sent[1].done()
+      expect(await pending).to.equal('ok')
+      expect(view.isTimedPublishing()).to.equal(true)
+    })
+
+    it('reports a message that could not be saved to the history', async () => {
+      await startTimed()
+      const timer = context.sendTimeId
+      context.insertHistory = async () => {
+        throw new Error('database is locked')
+      }
+      expect(await outcome(view.publish(draft(), 'Plaintext'))).to.equal('database is locked')
+      expect(await outcome(view.startTimedPublish(draft(), 'Plaintext', 5))).to.equal('database is locked')
+      expect(sent).to.have.length(1)
+      expect(context.sendTimeId).to.equal(timer).and.not.equal(null)
+    })
   })
 
   it('keeps sent Batch text in history and the published bubble', async () => {

@@ -8,7 +8,7 @@
         <i v-else class="el-icon-loading"></i>
       </span>
       <span class="count" :class="{ shimmer: running && !hasAwaiting }">{{ headText }}</span>
-      <code v-if="collapsed" class="tool-names">{{ toolNames }}</code>
+      <span v-if="collapsed" class="tool-names">{{ toolNames }}</span>
       <span class="meta">
         <span v-if="!running && errorCount">{{ $t('agent.groupFailed', { n: errorCount }) }}</span>
         <span v-if="!running && deniedCount">{{ $t('agent.groupDenied', { n: deniedCount }) }}</span>
@@ -18,7 +18,7 @@
     </button>
     <div class="steps-collapse">
       <div class="steps-collapse-inner">
-        <div class="step-list" :class="{ 'has-rail': steps.length > 1 }">
+        <div class="step-list">
           <agent-step
             v-for="step in steps"
             :key="step.toolCallId"

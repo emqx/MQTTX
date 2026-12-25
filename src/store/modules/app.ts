@@ -16,6 +16,7 @@ import { getGlobal } from '@electron/remote'
 import { ipcRenderer } from 'electron'
 import { DEFAULT_AGENT_REASONING, migrateLegacyThinkingModel, normalizeAgentReasoning } from '@/utils/ai/reasoning'
 import type { AgentReasoning } from '@/utils/ai/reasoning'
+import { normalizeAgentInstructions } from '@/utils/ai/agent/instructions'
 import { ENABLE_HARDWARE_ACCELERATION_SETTING_KEY, getEnableHardwareAccelerationSetting } from '@/utils/settings'
 
 const Store = require('electron-store')
@@ -54,6 +55,9 @@ const TOGGLE_ENABLE_HARDWARE_ACCELERATION = 'TOGGLE_ENABLE_HARDWARE_ACCELERATION
 const SET_AGENT_PERMISSION_MODE = 'SET_AGENT_PERMISSION_MODE'
 const SET_AGENT_MAX_STEPS = 'SET_AGENT_MAX_STEPS'
 const SET_AGENT_REASONING = 'SET_AGENT_REASONING'
+const SET_AGENT_THINKING_DISPLAY = 'SET_AGENT_THINKING_DISPLAY'
+const SET_AGENT_SUGGESTION = 'SET_AGENT_SUGGESTION'
+const SET_AGENT_INSTRUCTIONS = 'SET_AGENT_INSTRUCTIONS'
 const SET_BATCH_PUBLISH_ENABLED = 'SET_BATCH_PUBLISH_ENABLED'
 const SET_BATCH_STORAGE_MODE = 'SET_BATCH_STORAGE_MODE'
 const SET_BATCH_MAX_ITEMS = 'SET_BATCH_MAX_ITEMS'
@@ -113,6 +117,9 @@ const app = {
     agentPermissionMode: electronStore.get('settings.agentPermissionMode', 'ask'),
     agentMaxSteps: normalizeAgentMaxSteps(electronStore.get('settings.agentMaxSteps', DEFAULT_AGENT_MAX_STEPS)),
     agentReasoning: normalizeAgentReasoning(electronStore.get('settings.agentReasoning', DEFAULT_AGENT_REASONING)),
+    agentThinkingDisplay: electronStore.get('settings.agentThinkingDisplay', 'normal'),
+    agentSuggestion: electronStore.get('settings.agentSuggestion', true) === true,
+    agentInstructions: normalizeAgentInstructions(electronStore.get('settings.agentInstructions')),
     batchPublishEnabled: electronStore.get('settings.batchPublishEnabled', false) === true,
     batchStorageMode: normalizeBatchStorageMode(electronStore.get('settings.batchStorageMode')),
     batchMaxItems: normalizeBatchMaxItems(electronStore.get('settings.batchMaxItems')),
@@ -254,6 +261,15 @@ const app = {
     },
     [SET_AGENT_REASONING](state: App, agentReasoning: AgentReasoning) {
       state.agentReasoning = agentReasoning
+    },
+    [SET_AGENT_THINKING_DISPLAY](state: App, value: App['agentThinkingDisplay']): void {
+      state.agentThinkingDisplay = value
+    },
+    [SET_AGENT_SUGGESTION](state: App, value: boolean): void {
+      state.agentSuggestion = value
+    },
+    [SET_AGENT_INSTRUCTIONS](state: App, value: App['agentInstructions']): void {
+      state.agentInstructions = value
     },
     [SET_BATCH_PUBLISH_ENABLED](state: App, value: boolean): void {
       state.batchPublishEnabled = value
@@ -441,6 +457,22 @@ const app = {
 
       await dispatch('SET_MODEL', { model: migration.model })
       if (migration.agentReasoning) await dispatch('SET_AGENT_REASONING', { agentReasoning: migration.agentReasoning })
+    },
+    // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
+    [SET_AGENT_THINKING_DISPLAY]({ commit }: any, payload: App): void {
+      commit(SET_AGENT_THINKING_DISPLAY, payload.agentThinkingDisplay)
+      electronStore.set('settings.agentThinkingDisplay', payload.agentThinkingDisplay)
+    },
+    // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
+    [SET_AGENT_SUGGESTION]({ commit }: any, payload: App): void {
+      commit(SET_AGENT_SUGGESTION, payload.agentSuggestion)
+      electronStore.set('settings.agentSuggestion', payload.agentSuggestion)
+    },
+    // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
+    [SET_AGENT_INSTRUCTIONS]({ commit }: any, payload: App): void {
+      const normalizedValue = normalizeAgentInstructions(payload.agentInstructions)
+      commit(SET_AGENT_INSTRUCTIONS, normalizedValue)
+      electronStore.set('settings.agentInstructions', normalizedValue)
     },
     // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
     [SET_BATCH_PUBLISH_ENABLED]({ commit }: any, payload: App): void {

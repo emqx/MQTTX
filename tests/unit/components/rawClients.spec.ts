@@ -12,7 +12,6 @@ import ConnectionsList from '@/views/connections/ConnectionsList.vue'
 import { tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
 import { createConnectionTools } from '@/utils/ai/agent/tools/connections'
 import { isConnectionConnected } from '@/utils/ai/agent/mentions'
-import { connectionBridge } from '@/utils/ai/agent/connectionBridge'
 import AgentPanel from '@/components/agent/AgentPanel.vue'
 import Script from '@/views/script/index.vue'
 
@@ -270,40 +269,27 @@ describe('pending and established client lifecycle', () => {
     expect(routes).to.deep.equal(['/recent_connections'])
   })
 
-  it('keeps AgentPanel currentConnected reactive when a raw client connects and disconnects', async () => {
-    const panelOptions = (AgentPanel as any).options
-    const view = options.methods.createConnectionView.call(context)
-    connectionBridge.configure({
-      router: {
-        push: async () => undefined,
-        currentRoute: { path: '/recent_connections/a', query: {}, params: { id: 'a' } },
-      },
-      connectionExists: async () => true,
-    })
-    connectionBridge.register(view)
+  it('keeps the dot of a connection mention reactive when a raw client connects and disconnects', async () => {
     const panelVm = new Vue({
-      data: () => ({ activeConnection: state.activeConnection }),
-      computed: {
-        currentConnectionId: panelOptions.computed.currentConnectionId,
-        currentConnected: panelOptions.computed.currentConnected,
-      },
-    }) as Vue & { currentConnected: boolean }
+      data: () => ({ activeConnection: state.activeConnection, connections: [{ id: 'a', name: 'A' }] }),
+      computed: { connectionMentions: (AgentPanel as any).options.computed.connectionMentions },
+    }) as Vue & { connectionMentions: Array<{ connected: boolean }> }
+    const connected = () => panelVm.connectionMentions[0].connected
     try {
-      expect(panelVm.currentConnected).to.equal(false)
+      expect(connected()).to.equal(false)
       await establish()
       await Vue.nextTick()
-      expect(panelVm.currentConnected).to.equal(true)
+      expect(connected()).to.equal(true)
       fake.connected = false
       fake.emit('close')
       await Vue.nextTick()
-      expect(panelVm.currentConnected).to.equal(false)
+      expect(connected()).to.equal(false)
       fake.connected = true
       fake.emit('connect', { properties: {} })
       await Vue.nextTick()
-      expect(panelVm.currentConnected).to.equal(true)
+      expect(connected()).to.equal(true)
     } finally {
       panelVm.$destroy()
-      connectionBridge.unregister(view)
     }
   })
 
