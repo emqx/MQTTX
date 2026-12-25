@@ -62,7 +62,7 @@ const createPanel = () => {
   return { panel, sent, errors, warnings, composer }
 }
 
-describe('Agent reply start', () => {
+describe('Agent reply in the list', () => {
   it('shows that it waits until the first part of the reply takes its place', async () => {
     const { panel } = createPanel()
     const { requestAnimationFrame } = window
@@ -80,6 +80,26 @@ describe('Agent reply start', () => {
       expect(panel.streamingMessage.parts).to.have.length(1)
     } finally {
       window.requestAnimationFrame = requestAnimationFrame
+    }
+  })
+  it('swaps the streamed copy for the saved reply in one step', async () => {
+    const { panel } = createPanel()
+    const originalGet = Container.get
+    let touched!: () => void
+    const touch = () => new Promise<void>((resolve) => (touched = resolve))
+    const shown = () => [panel.messages.length, Boolean(panel.streamingMessage)]
+    try {
+      ;(Container as any).get = () => ({ create: async () => undefined, touch })
+      await panel.generateAIResponse()
+      panel.streamingMessage = { parts: [{ type: 'text', text: 'Done' }] }
+      const finished = panel.aiAgent.onComplete({ conversationId: 'A', content: 'Done' })
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(shown()).to.deep.equal([0, true])
+      touched()
+      await finished
+      expect(shown()).to.deep.equal([1, false])
+    } finally {
+      Container.get = originalGet
     }
   })
 })

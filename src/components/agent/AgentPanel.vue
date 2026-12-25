@@ -70,7 +70,7 @@
             ref="messages"
             :messages="messages"
             :streaming-message="streamingMessage"
-            :is-sending="isSending"
+            :is-sending="isSending && isResponseStream"
             :connection-names="connectionNames"
             :error-message="errorMessage"
             :compacting="compacting"
@@ -1234,11 +1234,12 @@ export default class AgentPanel extends Vue {
       const { agentMessageService, agentConversationService } = useServices()
       const saved: AgentMessage = { ...responseMessage, id: getAgentMessageId() }
       await agentMessageService.create(saved)
+      if (targetId) await agentConversationService.touch(targetId)
+      // Nothing may wait from here until the streamed copy is removed, or the reply shows twice for a moment.
       // Only show it if the user is still looking at the conversation it belongs to
       if (gate === this.gate && targetId && targetId === this.conversationId) {
         this.messages.push(saved)
       }
-      if (targetId) await agentConversationService.touch(targetId)
     }
     if (gate !== this.gate || targetId !== this.conversationId) return
     this.refreshConnectionsQuietly()
