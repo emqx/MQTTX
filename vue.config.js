@@ -19,7 +19,13 @@ module.exports = {
     config.externals(
       [
         config.get('externals'),
-        { vm2: 'commonjs vm2', mqtt: 'commonjs mqtt', ws: 'commonjs ws', 'livekit-client': 'commonjs livekit-client' },
+        {
+          zlib: 'commonjs zlib',
+          vm2: 'commonjs vm2',
+          mqtt: 'commonjs mqtt',
+          ws: 'commonjs ws',
+          'livekit-client': 'commonjs livekit-client',
+        },
       ].filter(Boolean),
     )
     // The AI SDK v5+ packages rely on package `exports` subpaths that webpack 4

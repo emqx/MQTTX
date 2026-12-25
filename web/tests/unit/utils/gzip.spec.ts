@@ -8,6 +8,11 @@ describe('gunzipIfCompressed', () => {
     expect(gunzipIfCompressed(payload).toString()).to.equal('{"temp":25}')
   })
 
+  it('accepts exactly 10 MiB of decompressed data', () => {
+    const payload = Buffer.alloc(10 * 1024 * 1024)
+    expect(gunzipIfCompressed(zlib.gzipSync(payload)).length).to.equal(payload.length)
+  })
+
   it('should return non-gzip payloads unchanged', () => {
     const payload = Buffer.from('plain text')
     expect(gunzipIfCompressed(payload)).to.equal(payload)

@@ -54,6 +54,22 @@ describe('Received GZIP indicator', () => {
     wrapper.destroy()
   })
 
+  it('skips an oversized message and continues receiving', () => {
+    let warnings = 0
+    const context = {
+      ...methods,
+      decompressGzip: true,
+      receivedMsgType: 'Plaintext',
+      warnGzipLimit: () => warnings++,
+    }
+    const process = (data: Buffer) =>
+      methods.processReceivedMessage.call(context, 'test/gzip', zlib.gzipSync(data), { qos: 0, retain: false })
+
+    expect(process(Buffer.alloc(10 * 1024 * 1024 + 1))).to.equal(undefined)
+    expect(warnings).to.equal(1)
+    expect(process(Buffer.from('next')).payload).to.equal('next')
+  })
+
   it('does not mark ordinary, corrupted, or disabled GZIP messages', () => {
     const corrupted = Buffer.from([0x1f, 0x8b, 0x00, 0x01])
     const messages = [
