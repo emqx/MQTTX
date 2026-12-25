@@ -89,6 +89,17 @@ describe('Agent approval card', () => {
     wrapper.destroy()
   })
 
+  it('should show everything that a publish will send', () => {
+    const messages = Array.from({ length: 8 }, (_, seq) => JSON.stringify({ seq, note: 'x'.repeat(150) }))
+    const batch = mountCard('publish_batch', { connectionId: 'c1', topic: 'a', messages, payloadType: 'JSON' })
+    const single = mountCard('publish', { connectionId: 'c1', topic: 'a', payload: messages.join('') })
+
+    expect(batch.find('pre').text()).to.equal(messages.join('\n'))
+    expect(single.find('pre').text()).to.equal(messages.join(''))
+    batch.destroy()
+    single.destroy()
+  })
+
   it('should show the target of a script tool called by id', () => {
     const wrapper = mountCard('test_script', { id: 'script-1', input: 'hello' })
 

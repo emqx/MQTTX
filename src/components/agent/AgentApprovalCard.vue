@@ -67,7 +67,7 @@ import { AGENT_ALWAYS_ASK_TOOLS } from '@/utils/ai/agent/tools'
 import { parseMCPToolName } from '@/utils/ai/mcp/MCPUtils'
 import { highlightCode } from '@/utils/ai/agent/markdown'
 
-/** Tools that publish show their options as a line and what they send as it is, not as JSON */
+/** Tools that publish show their options as a line and all of what they send as it is, not as JSON */
 const PUBLISHED_CONTENT: Record<string, (input: Record<string, any>) => string | undefined> = {
   publish: ({ payload }) => payload,
   publish_batch: ({ messages }) => messages?.join('\n'),
@@ -157,7 +157,7 @@ export default class AgentApprovalCard extends Vue {
       const content = PUBLISHED_CONTENT[toolName](this.input)
       if (typeof content !== 'string') return null
       const isJson = String(payloadType ?? '').toLowerCase() === 'json'
-      return renderPreview(content.slice(0, 200), isJson ? 'json' : '')
+      return renderPreview(content, isJson ? 'json' : '')
     }
     // Inline scripts must be shown in full. A script called by id uses the generic preview below.
     if ((toolName === 'test_script' || toolName === 'save_script') && typeof script === 'string') {
