@@ -311,7 +311,8 @@ export class MQTTXAgent {
 
     try {
       const [instructions, tools] = await Promise.all([
-        loadSystemPrompt(this.currentLang),
+        // Read for every reply, so a changed text applies from the next message
+        loadSystemPrompt(this.currentLang, this.deps.store.getters.agentInstructions),
         this.buildTools(responseMessage),
       ])
       const appContext = renderAppContext(buildAppContext(this.deps))

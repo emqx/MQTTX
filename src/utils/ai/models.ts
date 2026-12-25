@@ -2,6 +2,7 @@ import type { AIModel, AIModelOption, AImodelsOptionsModel, ReasoningEffort } fr
 
 import basePrompt from './prompts/base.txt'
 import { renderSkillList } from './agent/skills'
+import { DEFAULT_AGENT_INSTRUCTIONS, renderAgentInstructions } from './agent/instructions'
 import type { PerplexityProviderSettings } from '@ai-sdk/perplexity'
 import type { LanguageModelV4 } from '@ai-sdk/provider'
 
@@ -14,8 +15,10 @@ export const LANGUAGE_MAP = {
   ko: '한국어로 답변해 주세요（Korean）',
 }
 
-export const loadSystemPrompt = (lang: Language): string =>
-  `${basePrompt}\n\n${renderSkillList()}\n\n${LANGUAGE_MAP[lang]}`
+export const loadSystemPrompt = (lang: Language, instructions = DEFAULT_AGENT_INSTRUCTIONS): string =>
+  [basePrompt, renderSkillList(), LANGUAGE_MAP[lang], renderAgentInstructions(instructions, lang)]
+    .filter(Boolean)
+    .join('\n\n')
 
 // Reasoning values a model honours, for `reasoningEfforts`. A model without the list takes every level,
 // because its provider package maps each one itself.

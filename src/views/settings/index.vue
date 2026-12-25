@@ -673,6 +673,34 @@
       <el-divider></el-divider>
 
       <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+        <el-col :span="18">
+          <label>{{ $t('settings.agentInstructions') }}</label>
+          <el-tooltip
+            placement="top"
+            :effect="currentTheme !== 'light' ? 'light' : 'dark'"
+            :open-delay="500"
+            :content="$t('settings.agentInstructionsDesc')"
+          >
+            <a href="javascript:;" class="icon-oper"><i class="el-icon-warning-outline"></i></a>
+          </el-tooltip>
+        </el-col>
+        <el-col :span="6">
+          <el-button
+            class="instructions-btn"
+            size="mini"
+            :disabled="!enableAgent"
+            @click="showAgentInstructions = true"
+          >
+            {{ $t(`settings.agentInstructionsPresets.${agentInstructions.preset}`) }}
+            <i class="el-icon-edit"></i>
+          </el-button>
+        </el-col>
+      </el-row>
+      <el-divider></el-divider>
+
+      <AgentInstructionsDialog :visible.sync="showAgentInstructions" />
+
+      <el-row class="settings-item" type="flex" justify="space-between" align="middle">
         <el-col :span="20">
           <label>{{ $t('settings.agentSuggestion') }}</label>
           <el-tooltip
@@ -713,6 +741,7 @@ import ClickOutside from 'vue-click-outside'
 import _ from 'lodash'
 import { AImodelsOptions, AIAPIHostOptions, getModelLabel, supportsReasoning } from '@/utils/ai/models'
 import type { AgentReasoning } from '@/utils/ai/reasoning'
+import type { AgentInstructions } from '@/utils/ai/agent/instructions'
 import type { PermissionMode } from '@/utils/ai/agent/approval'
 import { isAutoConfirmedInSession, rememberAutoConfirmed } from '@/utils/ai/agent/permissionMode'
 import {
@@ -735,6 +764,7 @@ import { BATCH_SUMMARY_ITEMS, BATCH_SUMMARY_BYTES } from '@/utils/batchPayload'
 import { formatBytes } from '@/utils/formatter'
 
 import { applyLangChange, applyThemeChange, themeFromOs } from '@/utils/settingsEffects'
+import AgentInstructionsDialog from '@/components/agent/AgentInstructionsDialog.vue'
 import AgentReasoningOptions from '@/components/agent/AgentReasoningOptions.vue'
 import MCPSettings from '@/components/agent/MCPSettings.vue'
 import PayloadSizeControl from '@/components/PayloadSizeControl.vue'
@@ -748,6 +778,7 @@ import AiProviderIcon from '@/components/AiProviderIcon.vue'
     MCPSettings,
     PayloadSizeControl,
     AiProviderIcon,
+    AgentInstructionsDialog,
     AgentReasoningOptions,
   },
   directives: {
@@ -810,6 +841,7 @@ export default class Settings extends Vue {
   @Getter('agentPermissionMode') private agentPermissionMode!: PermissionMode
   @Getter('agentMaxSteps') private agentMaxSteps!: number
   @Getter('agentSuggestion') private agentSuggestion!: boolean
+  @Getter('agentInstructions') private agentInstructions!: AgentInstructions
   @Getter('agentReasoning') private agentReasoning!: AgentReasoning
   @Getter('openAIAPIHost') private openAIAPIHost!: string
   @Getter('openAIAPIKey') private openAIAPIKey!: string
@@ -855,6 +887,7 @@ export default class Settings extends Vue {
   private showImportData = false
   private showExportData = false
   private showHistoryData = false
+  private showAgentInstructions = false
   private minBatchMaxItems = MIN_BATCH_MAX_ITEMS
   private maxBatchMaxItems = MAX_BATCH_MAX_ITEMS
   private minBatchMaxBytes = MIN_BATCH_MAX_BYTES
@@ -1258,6 +1291,31 @@ export default class Settings extends Vue {
   }
   .settings-btn {
     width: 90px;
+  }
+  // Opens a dialog, and looks like the fields of the rows around it
+  .instructions-btn {
+    height: 28px;
+    padding: 0 10px 0 15px;
+    font-weight: normal;
+    color: var(--color-text-default);
+    background: var(--color-bg-normal);
+    border-color: var(--color-border-default);
+    border-radius: 4px;
+    ::v-deep > span {
+      display: flex;
+      align-items: center;
+    }
+    i {
+      margin-left: 8px;
+      color: var(--color-text-light);
+    }
+    &.is-disabled {
+      opacity: 0.5;
+    }
+    &:not(.is-disabled):hover,
+    &:focus-visible {
+      border-color: var(--color-main-green);
+    }
   }
   ::v-deep .icon-oper {
     position: relative;

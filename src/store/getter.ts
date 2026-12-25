@@ -19,6 +19,7 @@ const getters = {
   agentPermissionMode: (state: State) => state.app.agentPermissionMode,
   agentMaxSteps: (state: State) => state.app.agentMaxSteps,
   agentSuggestion: (state: State): boolean => state.app.agentSuggestion,
+  agentInstructions: (state: State): App['agentInstructions'] => state.app.agentInstructions,
   agentReasoning: (state: State) => state.app.agentReasoning,
   openAIAPIHost: (state: State) => state.app.openAIAPIHost,
   openAIAPIKey: (state: State) => state.app.openAIAPIKey,
