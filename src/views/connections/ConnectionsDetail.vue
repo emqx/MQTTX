@@ -893,7 +893,7 @@ export default class ConnectionsDetail extends Vue {
     this.sendTimedMessageCount = 0
     this.timedStartId += 1
     if (this.sendTimeId) {
-      clearInterval(this.sendTimeId)
+      window.clearInterval(this.sendTimeId)
       this.sendTimeId = null
       this.$message.success(this.$tc('connections.stopTimedMessage'))
       this.$log.info(`Timed messages sending stopped for ${this.record.name}@${this.record.host}`)

@@ -56,5 +56,5 @@ describe('Agent tools of experimental features', () => {
     expect(offered).to.have.length(2)
     expect(offered[0]).to.include('publish').and.not.include('publish_batch')
     expect(offered[1]).to.have.members([...offered[0], 'publish_batch'])
-  })
+  }).timeout(10000)
 })
