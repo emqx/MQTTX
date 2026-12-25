@@ -2704,6 +2704,10 @@
     padding-bottom: 28px;
     font-size: 26px;
   }
+  /* Room for three lines, so the start page invites a full question */
+  &.is-empty .composer textarea {
+    min-height: 70px;
+  }
   &.is-empty .composer-wrap::before,
   &.is-empty .composer-wrap .composer-hint {
     display: none;
