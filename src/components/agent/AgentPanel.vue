@@ -43,14 +43,20 @@
           :title="$t('agent.resize')"
           @mousedown.prevent="startHistoryResize"
         ></div>
-        <div class="chat" @click="showHistory = false">
+        <div class="chat">
           <agent-header
             :mode="mode"
             :conversation-title="currentTitle"
             :sidebar-collapsed="historyCollapsed"
             :can-export="messages.length > 0"
+            :history-open.sync="showHistory"
+            :conversations="conversations"
+            :active-id="conversationId"
+            :running-id="runningConversationId"
             @mousedown.native="startFloatDrag"
-            @history="toggleHistory"
+            @select="selectConversation"
+            @rename-conversation="renameConversation"
+            @delete-conversation="deleteConversation"
             @new-chat="newConversation"
             @export="exportConversation"
             @toggle-full="toggleFull"
@@ -58,26 +64,6 @@
             @close="closePanel"
             @rename="renameActiveConversation"
           />
-
-          <!-- History dropdown (float mode) -->
-          <div v-if="showHistory && mode === 'float'" class="history-dropdown" @click.stop>
-            <button class="new-chat" @click="newConversation">
-              <i class="el-icon-plus"></i>
-              {{ $t('agent.newChat') }}
-            </button>
-            <div
-              v-for="conversation in conversations"
-              :key="conversation.id"
-              class="conv"
-              :class="{ active: conversation.id === conversationId }"
-              @click="selectConversation(conversation.id)"
-            >
-              <span :title="conversation.title || $t('agent.untitled')">{{
-                conversation.title || $t('agent.untitled')
-              }}</span>
-              <i v-if="conversation.id === runningConversationId" class="live el-icon-loading"></i>
-            </div>
-          </div>
 
           <h2 v-if="isEmpty" class="welcome-title">{{ $t('agent.welcomeTitle') }}</h2>
           <agent-messages
@@ -594,7 +580,7 @@ export default class AgentPanel extends Vue {
   /** Drags the float window by its title bar; buttons and inputs keep their own behavior */
   private startFloatDrag(event: MouseEvent) {
     if (this.mode !== 'float') return
-    if ((event.target as HTMLElement).closest('button, input, textarea, a, .el-dropdown')) return
+    if ((event.target as HTMLElement).closest('button, input, textarea, a, .el-dropdown, .el-popover')) return
     event.preventDefault()
     const start = { ...this.floatRect }
     this.dragging = true
@@ -623,10 +609,6 @@ export default class AgentPanel extends Vue {
         localStorage.setItem('agentFloatRect', JSON.stringify(this.floatRect))
       },
     )
-  }
-
-  private toggleHistory() {
-    this.showHistory = !this.showHistory
   }
 
   private emitStatus() {
@@ -735,7 +717,6 @@ export default class AgentPanel extends Vue {
     this.conversationId = id
     this.errorMessage = null
     this.suggestion = ''
-    this.showHistory = false
     this.estimatedTokens = 0
   }
 
@@ -1437,6 +1418,13 @@ export default class AgentPanel extends Vue {
     })
   }
 
+  /** Closing the window or going full screen without a click, such as by shortcut, closes the list too */
+  @Watch('mode')
+  @Watch('showAgent')
+  private closeHistory() {
+    this.showHistory = false
+  }
+
   @Watch('showAgent')
   private onShowChange() {
     this.emitStatus()
@@ -1477,64 +1465,3 @@ export default class AgentPanel extends Vue {
   }
 }
 </script>
-
-<style lang="scss">
-.history-dropdown {
-  position: absolute;
-  top: 48px;
-  left: 8px;
-  right: 8px;
-  z-index: 25;
-  max-height: 60vh;
-  overflow-y: auto;
-  background: var(--color-bg-normal);
-  border: 1px solid var(--color-border-default);
-  border-radius: 12px;
-  box-shadow: 0 8px 28px var(--color-shadow-card);
-  padding: 8px;
-  .new-chat {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    height: 36px;
-    padding: 0 12px;
-    margin-bottom: 8px;
-    border-radius: 8px;
-    border: 1px solid var(--color-border-default);
-    background: var(--color-bg-normal);
-    color: var(--color-text-title);
-    font-size: 13px;
-  }
-  .conv {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    height: 34px;
-    padding: 0 10px;
-    border-radius: 8px;
-    font-size: 13px;
-    cursor: pointer;
-    color: var(--color-text-default);
-    span {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    &:hover {
-      background: var(--color-bg-item);
-    }
-    &.active {
-      background: var(--color-bg-item);
-      color: var(--color-text-title);
-      font-weight: 500;
-    }
-    .live {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--color-main-green);
-    }
-  }
-}
-</style>

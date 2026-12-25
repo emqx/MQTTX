@@ -172,9 +172,8 @@
   &.is-full .history {
     display: flex;
   }
-  /* The contents keep their open width while the sidebar animates, so they slide out instead of reflowing.
-     The row menu is left out: it is fixed-positioned and sizes itself to its items. */
-  .history > :not(.contextmenu) {
+  /* The contents keep their open width while the sidebar animates, so they slide out instead of reflowing */
+  .history > * {
     min-width: var(--agent-history-inner);
   }
   /* Once the width animation ends, the closed sidebar drops its border and leaves the tab order */
@@ -242,6 +241,13 @@
   }
   .history-new:hover {
     background: var(--color-bg-item);
+  }
+  /* The conversations by day and their row menu, in the sidebar and in the float window's popover */
+  .conversations {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
   }
   /* The list only shows its scrollbar while hovered, like the connection list */
   .history-list {
@@ -326,6 +332,35 @@
     font-size: 12px;
     line-height: 1;
     color: var(--color-main-green);
+  }
+  /* The history of the float window hangs from its button and never leaves the window, which clips it */
+  .history-popover.el-popover {
+    width: min(300px, calc(100cqw - 112px));
+    padding: 0;
+    border-radius: var(--agent-radius-md);
+    /* Not the popper color: in the night theme that is also the color of the active row */
+    background: var(--color-bg-normal);
+    box-shadow: 0 8px 28px var(--color-shadow-card);
+    line-height: normal;
+    text-align: left;
+    .popper__arrow::after {
+      border-bottom-color: var(--color-bg-normal);
+    }
+  }
+  .history-popover .history-list {
+    max-height: min(400px, calc(100cqh - 80px));
+    padding-bottom: 0;
+    border-radius: calc(var(--agent-radius-md) - 1px);
+  }
+  /* Fades the row at the bottom edge while there is more below; at the end it is the bottom padding */
+  .history-popover .history-list::after {
+    content: '';
+    position: sticky;
+    bottom: 0;
+    display: block;
+    height: var(--agent-space-4);
+    background: linear-gradient(transparent, var(--color-bg-normal));
+    pointer-events: none;
   }
 
   .chat {
@@ -413,7 +448,8 @@
     position: relative;
     cursor: pointer;
   }
-  .icon-btn:hover {
+  .icon-btn:hover,
+  .icon-btn[aria-expanded='true'] {
     background: var(--color-bg-item);
     color: var(--color-text-title);
   }
@@ -430,6 +466,10 @@
     font-size: 12px;
     z-index: 20;
     pointer-events: none;
+  }
+  /* The open history would cover half of a tooltip */
+  .agent-header .history-open .icon-btn[data-tip]:hover::after {
+    content: none;
   }
   .icon-btn:focus-visible,
   .step-row:focus-visible,
@@ -1174,13 +1214,18 @@
   .steps-head .count {
     color: var(--color-text-title);
     font-weight: 500;
-    flex: none;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .steps-head .count.shimmer {
     color: transparent;
   }
   .steps-head .meta {
+    flex: none;
     display: flex;
+    align-items: baseline;
     gap: var(--agent-space-2);
     color: var(--color-text-light);
     margin-left: auto;
@@ -1417,12 +1462,18 @@
     flex: none;
     max-width: 40%;
   }
-  /* The tool names give way first, so the count, the failure/denied meta and the arrow stay visible */
+  /* The tool names give way first, then the count, so the failure/denied meta and the arrow stay visible.
+     The factor is this large because losing even a fraction of a pixel cuts the count with an ellipsis. */
   .steps-head .tool-names {
-    flex: 0 1 auto;
+    flex: 0 99999 auto;
     min-width: 0;
   }
+  /* A narrow row has no room for them beside a failed or denied count */
+  &.is-narrow .steps-head .tool-names:has(+ .meta > :nth-child(2)) {
+    display: none;
+  }
   .step-row .dur {
+    flex: none;
     font-size: 12px;
     color: var(--color-text-tips);
     font-variant-numeric: tabular-nums;
@@ -2870,10 +2921,6 @@
   .error-block .ico i,
   .jump i {
     font-size: 16px;
-    line-height: 1;
-  }
-  .new-chat i {
-    font-size: 15px; /* el-icon-plus: 12.2x12.2 */
     line-height: 1;
   }
   .file-ico i {
