@@ -2,7 +2,9 @@ import { describe, expect, jest } from '@jest/globals'
 import { connect, IClientOptions } from 'mqtt'
 import { createMqttClient } from '../../utils/mqttConnect'
 
-jest.mock('mqtt', () => ({ connect: jest.fn(() => ({})) }))
+jest.mock('mqtt', () => ({
+  connect: jest.fn(() => ({ on: jest.fn(), prependListener: jest.fn(), connect: jest.fn() })),
+}))
 
 describe('createMqttClient', () => {
   beforeEach(() => jest.clearAllMocks())
@@ -28,12 +30,15 @@ describe('createMqttClient', () => {
 
     expect(connect).toHaveBeenCalledWith(
       expect.objectContaining({
+        manualConnect: true,
         properties: {
           authenticationMethod: 'SCRAM-SHA-256',
           authenticationData: expect.any(Buffer),
         },
       }),
     )
+    expect(jest.mocked(connect).mock.calls[0][0]).not.toHaveProperty('password')
+    expect(client.connect).toHaveBeenCalledTimes(1)
     expect(typeof client.handleAuth).toBe('function')
   })
 })

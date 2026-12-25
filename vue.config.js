@@ -19,7 +19,12 @@ module.exports = {
     config.externals(
       [
         config.get('externals'),
-        { vm2: 'commonjs vm2', mqtt: 'commonjs mqtt', 'livekit-client': 'commonjs livekit-client' },
+        {
+          crypto: 'commonjs crypto',
+          vm2: 'commonjs vm2',
+          mqtt: 'commonjs mqtt',
+          'livekit-client': 'commonjs livekit-client',
+        },
       ].filter(Boolean),
     )
     // The AI SDK v5+ packages rely on package `exports` subpaths that webpack 4
@@ -91,6 +96,7 @@ module.exports = {
       config.resolve.alias.set('bignumber.js$', path.resolve(__dirname, 'node_modules/bignumber.js/bignumber.js'))
       // Keep the native SQLite driver out of the webpack test bundle.
       config.externals({
+        crypto: 'commonjs crypto',
         mqtt: 'commonjs mqtt',
         sqlite3: 'commonjs sqlite3',
         vm2: 'commonjs vm2',

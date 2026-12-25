@@ -4,15 +4,14 @@ export class ScramAuth {
   private username: string
   private password: string
   private algorithm: ScramAlgorithm
-  private clientNonce: string
+  private clientNonce = ''
   private clientFirstMessage = ''
-  private serverFirstMessage = ''
+  private serverSignature?: Buffer
 
   constructor(username: string, password: string, algorithm: ScramAlgorithm = 'SCRAM-SHA-256') {
     this.username = username
     this.password = password
     this.algorithm = algorithm
-    this.clientNonce = this.generateNonce()
   }
 
   private generateNonce(): string {
@@ -46,11 +45,6 @@ export class ScramAuth {
       default:
         throw new Error(`Unsupported algorithm: ${this.algorithm}`)
     }
-  }
-
-  private saslPrep(str: string): string {
-    // Basic SCRAM string preparation - escape = and , characters
-    return str.replace(/=/g, '=3D').replace(/,/g, '=2C')
   }
 
   private async pbkdf2(
@@ -94,49 +88,53 @@ export class ScramAuth {
     return btoa(binary)
   }
 
-  private base64ToArrayBuffer(base64: string): ArrayBuffer {
-    const binary = atob(base64)
-    const bytes = new Uint8Array(binary.length)
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i)
-    }
-    return bytes.buffer
-  }
-
   clientFirst(): Buffer {
-    const usernameSasl = this.saslPrep(this.username)
-    this.clientFirstMessage = `n,,n=${usernameSasl},r=${this.clientNonce}`
+    this.serverSignature = undefined
+    this.clientNonce = this.generateNonce()
+    // SCRAM escapes delimiters in the username field only.
+    const escapedUsername = this.username.replace(/=/g, '=3D').replace(/,/g, '=2C')
+    this.clientFirstMessage = `n,,n=${escapedUsername},r=${this.clientNonce}`
     return Buffer.from(this.clientFirstMessage)
   }
 
   async clientFinal(serverFirstData: Buffer): Promise<Buffer> {
-    this.serverFirstMessage = serverFirstData.toString()
-
-    // Parse server message: r=clientNonce+serverNonce,s=salt,i=iterationCount
-    const serverParams: Record<string, string> = {}
-    this.serverFirstMessage.split(',').forEach((param) => {
-      const eqIndex = param.indexOf('=')
-      if (eqIndex > 0) {
-        const key = param.substring(0, eqIndex)
-        const value = param.substring(eqIndex + 1)
-        serverParams[key] = value
+    const first = this.clientFirstMessage
+    const serverFirst = Buffer.from(serverFirstData).toString()
+    const fields = new Map<string, string>()
+    for (const attribute of serverFirst.split(',')) {
+      const key = attribute[0]
+      if (!/^[a-zA-Z]=./.test(attribute) || key === 'm' || fields.has(key)) {
+        throw new Error('Invalid SCRAM server attributes')
       }
-    })
+      fields.set(key, attribute.slice(2))
+    }
 
-    const fullNonce = serverParams.r
-    const salt = this.base64ToArrayBuffer(serverParams.s)
-    const iterationCount = parseInt(serverParams.i)
-
-    // Verify nonce starts with our client nonce
-    if (!fullNonce.startsWith(this.clientNonce)) {
+    const fullNonce = fields.get('r')
+    if (!fullNonce?.startsWith(this.clientNonce) || fullNonce === this.clientNonce || !/^[!-~]+$/.test(fullNonce)) {
       throw new Error('Invalid server nonce')
+    }
+    const encodedSalt = fields.get('s')
+    const salt = Buffer.from(encodedSalt ?? '', 'base64')
+    if (!salt.length || salt.toString('base64') !== encodedSalt) {
+      throw new Error('Invalid SCRAM salt')
+    }
+    const iterations = fields.get('i')
+    const iterationCount = Number(iterations)
+    // Keep legacy 1,000-round brokers working while bounding work before PBKDF2.
+    if (!iterations || !/^[1-9][0-9]*$/.test(iterations) || iterationCount < 1000 || iterationCount > 100000) {
+      throw new Error('Invalid SCRAM iteration count (expected 1000–100000)')
     }
 
     // Calculate saltedPassword
-    const passwordSasl = this.saslPrep(this.password)
     const hashFunc = this.getHashFunction()
     const hashLength = this.getHashLength()
-    const saltedPassword = await this.pbkdf2(passwordSasl, salt, iterationCount, hashLength, hashFunc)
+    const saltedPassword = await this.pbkdf2(
+      this.password,
+      Uint8Array.from(salt).buffer,
+      iterationCount,
+      hashLength,
+      hashFunc,
+    )
 
     // Calculate keys
     const clientKey = await this.hmac(saltedPassword, 'Client Key', hashFunc)
@@ -144,7 +142,7 @@ export class ScramAuth {
 
     // Build auth message
     const clientFinalWithoutProof = `c=biws,r=${fullNonce}`
-    const authMessage = `${this.clientFirstMessage.substring(3)},${this.serverFirstMessage},${clientFinalWithoutProof}`
+    const authMessage = `${first.substring(3)},${serverFirst},${clientFinalWithoutProof}`
 
     // Calculate client proof
     const clientSignature = await this.hmac(storedKey, authMessage, hashFunc)
@@ -156,8 +154,30 @@ export class ScramAuth {
       clientProof[i] = clientKeyBytes[i] ^ clientSignatureBytes[i]
     }
 
+    const serverKey = await this.hmac(saltedPassword, 'Server Key', hashFunc)
+    const signature = await this.hmac(serverKey, authMessage, hashFunc)
+    if (first !== this.clientFirstMessage) throw new Error('SCRAM exchange expired')
+    this.serverSignature = Buffer.from(signature)
+
     // Build final message
     const clientFinalMessage = `${clientFinalWithoutProof},p=${this.arrayBufferToBase64(clientProof.buffer)}`
     return Buffer.from(clientFinalMessage)
+  }
+
+  verifyServerFinal(data?: Buffer): boolean {
+    const expected = this.serverSignature
+    this.serverSignature = undefined
+    if (!expected || !data) return false
+
+    const [verifier, ...extensions] = Buffer.from(data).toString().split(',')
+    if (!verifier.startsWith('v=') || extensions.some((attr) => !/^[a-zA-Z]=./.test(attr) || /^[vem]=/.test(attr))) {
+      return false
+    }
+    const encoded = verifier.slice(2)
+    const actual = Buffer.from(encoded, 'base64')
+    if (actual.length !== expected.length || actual.toString('base64') !== encoded) return false
+    let difference = 0
+    for (let i = 0; i < expected.length; i++) difference |= actual[i] ^ expected[i]
+    return difference === 0
   }
 }
