@@ -1,6 +1,6 @@
 import protobuf from 'protobufjs'
-import { jsonParse, jsonStringify } from './jsonUtils'
-import schema from './sparkplugSchema'
+import { jsonParse, jsonStringify } from '../../utils/jsonUtils'
+import schema from './schema'
 
 let payload: protobuf.Type
 function payloadType() {
