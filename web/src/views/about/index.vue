@@ -217,7 +217,7 @@ export default class About extends Vue {
     const links = gaCustomLinks(this.getterLang).about
     return [
       { icon: 'iconfont icon-github', text: 'GitHub', link: 'https://github.com/emqx/MQTTX' },
-      { icon: 'iconfont icon-website', text: this.$t('about.web'), link: this.mqttxWebsite },
+      { icon: 'iconfont icon-website', text: this.$t('about.web'), link: links.MQTTX },
       { icon: 'iconfont icon-faq', text: 'FAQ', link: links.faq },
       { icon: 'el-icon-reading', text: this.$t('about.blog'), link: links.blog },
     ]

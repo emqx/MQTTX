@@ -187,10 +187,8 @@ $collapse-duration: 0.3s;
   .left-list-tailbar {
     display: flex;
     align-items: center;
+    gap: 16px;
     margin-right: 16px;
-    .new-connection-button {
-      margin-right: 16px;
-    }
     .new-connection-button,
     .hide-connections-button {
       color: var(--color-text-title);
