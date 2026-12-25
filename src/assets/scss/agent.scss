@@ -1482,9 +1482,9 @@
     flex-direction: column;
     gap: var(--agent-space-3);
   }
-  .approval:focus-visible {
-    outline: 1px solid var(--color-main-green);
-    outline-offset: 4px;
+  /* It takes the focus by itself so Enter and Esc work; only its buttons show where the keyboard is */
+  .approval:focus {
+    outline: none;
   }
   @keyframes agent-rise {
     from {

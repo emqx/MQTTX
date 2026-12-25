@@ -4,7 +4,7 @@
     class="approval"
     role="alertdialog"
     :aria-labelledby="'approval-' + part.toolCallId"
-    tabindex="0"
+    tabindex="-1"
     @keydown.enter.self.prevent="decide('once')"
     @keydown.esc.prevent="decide('deny')"
   >

@@ -6,8 +6,9 @@ import messages from '@/lang'
 
 const localVue = createLocalVue()
 localVue.use(VueI18n)
-const mountCard = (toolName: string, input: Record<string, unknown>) =>
+const mountCard = (toolName: string, input: Record<string, unknown>, attachToDocument = false) =>
   mount(AgentApprovalCard, {
+    attachToDocument,
     localVue,
     i18n: new VueI18n({ locale: 'en', messages }),
     sync: false,
@@ -42,6 +43,13 @@ describe('Agent approval card', () => {
     wrapper.trigger('keydown.enter')
     wrapper.trigger('keydown.esc')
     expect(wrapper.emitted().decide).to.deep.equal([['deny'], ['always'], ['once'], ['once'], ['deny']])
+    wrapper.destroy()
+  })
+
+  it('takes the focus for its shortcuts when it appears, without being a Tab stop itself', () => {
+    const wrapper = mountCard('connect', { connectionId: 'c1' }, true)
+    expect(document.activeElement).to.equal(wrapper.element)
+    expect((wrapper.element as HTMLElement).tabIndex).to.equal(-1)
     wrapper.destroy()
   })
 
