@@ -31,7 +31,7 @@
     <el-divider></el-divider>
 
     <div class="settings-item">
-      <label>{{ $t('settings.agentInstructions') }}</label>
+      <label for="agent-instructions">{{ $t('settings.agentInstructions') }}</label>
       <el-tooltip
         placement="top"
         :effect="currentTheme !== 'light' ? 'light' : 'dark'"
@@ -41,6 +41,7 @@
         <a href="javascript:;" class="icon-oper"><i class="el-icon-warning-outline"></i></a>
       </el-tooltip>
       <el-input
+        id="agent-instructions"
         v-model="text"
         class="instructions"
         type="textarea"
@@ -49,7 +50,6 @@
         :autosize="{ minRows: 3, maxRows: 10 }"
         :maxlength="maxLength"
         :placeholder="$t('settings.agentInstructionsPlaceholder')"
-        :aria-label="$t('settings.agentInstructions')"
         :disabled="disabled"
         @change="saveText"
       />
@@ -78,7 +78,7 @@ export default class AgentInstructionsSettings extends Vue {
     agentInstructions: AgentInstructions
   }) => void
 
-  private readonly presets = ['none', ...AGENT_INSTRUCTION_PRESETS]
+  private readonly presets = AGENT_INSTRUCTION_PRESETS
   private readonly maxLength = MAX_AGENT_INSTRUCTIONS_LENGTH
   private text = ''
 
@@ -86,8 +86,9 @@ export default class AgentInstructionsSettings extends Vue {
     this.saveInstructions({ agentInstructions: { ...this.agentInstructions, ...change } })
   }
 
+  /** The store keeps the text without the spaces around it */
   private saveText(): void {
-    this.save({ text: this.text })
+    if (this.text.trim() !== this.agentInstructions.text) this.save({ text: this.text })
   }
 
   private created(): void {
@@ -96,15 +97,12 @@ export default class AgentInstructionsSettings extends Vue {
 
   /** A shortcut can leave the page while the field still has the focus */
   private beforeDestroy(): void {
-    if (this.text !== this.agentInstructions.text) this.saveText()
+    this.saveText()
   }
 }
 </script>
 
 <style lang="scss" scoped>
-label {
-  color: var(--color-text-title);
-}
 .instructions {
   margin: 10px 0 20px;
   ::v-deep .el-textarea__inner {

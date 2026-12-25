@@ -81,11 +81,10 @@ export const storedBatch = (
   { batch, msgType }: Record<string, any>,
 ): BatchContent | undefined => {
   if (!batch) return undefined
-  const summary: BatchSummary = pick(batch, ['count', 'logicalTopic', 'error', 'summary'])
+  const summary: BatchSummary = pick(batch, ['count', 'logicalTopic', 'error', 'summary', 'payloadType'])
   // A batch that could not be decoded is stored as a hex preview
   if (batch.error) return { ...truncatePayload(payload), encoding: 'hex', batch: summary }
-  const format = batch.payloadType ?? msgType
-  if (format) summary[out ? 'payloadType' : 'selectedReceiveFormat'] = format
+  if (!out && msgType) summary.selectedReceiveFormat = msgType
   try {
     return readableBatch(out ? splitBatchLines(payload) : JSON.parse(payload), summary)
   } catch {

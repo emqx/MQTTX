@@ -1,7 +1,7 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
 import Vuex, { Store } from 'vuex'
-import { Col, Divider, Input, Option, Row } from 'element-ui'
+import { Col, Divider, Input, Row } from 'element-ui'
 import { createLocalVue, mount, Wrapper } from '@vue/test-utils'
 import Vue, { type CreateElement } from 'vue'
 import AgentInstructionsSettings from '@/components/agent/AgentInstructionsSettings.vue'
@@ -26,7 +26,7 @@ describe('Agent reply preset and custom instructions in the settings', () => {
   const open = (onDisk?: unknown, disabled = false) => {
     const localVue = createLocalVue()
     localVue.use(Vuex)
-    for (const component of [Col, Divider, Input, Option, Row, Select, Tooltip] as any[]) {
+    for (const component of [Col, Divider, Input, Row, Select, Tooltip] as any[]) {
       localVue.component(component.name, component)
     }
     const state = { ...app.state, agentInstructions: normalizeAgentInstructions(onDisk) }
@@ -57,6 +57,7 @@ describe('Agent reply preset and custom instructions in the settings', () => {
     expect(wrapper.find(Select).props('value')).to.equal('concise')
     expect((field().element as HTMLTextAreaElement).value).to.equal('')
     expect(field().attributes('maxlength')).to.equal('2000')
+    expect(wrapper.find('label[for]').attributes('for')).to.equal(field().attributes('id'))
   })
 
   it('has a label for every preset', () => {
@@ -89,11 +90,19 @@ describe('Agent reply preset and custom instructions in the settings', () => {
     expect(writes).to.deep.equal([])
 
     open()
+    field().setValue('Answer in tables.\n')
+    await wrapper.vm.$nextTick()
+    field().trigger('change')
+    wrapper.destroy()
+    expect(saved().text).to.equal('Answer in tables.')
+    expect(writes).to.have.length(1)
+
+    open()
     field().setValue('Answer in tables.')
     await wrapper.vm.$nextTick()
     wrapper.destroy()
     expect(saved().text).to.equal('Answer in tables.')
-    expect(writes).to.have.length(1)
+    expect(writes).to.have.length(2)
   })
 
   it('is disabled together with the Agent', () => {

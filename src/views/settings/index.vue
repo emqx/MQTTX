@@ -1197,7 +1197,7 @@ export default class Settings extends Vue {
     margin-bottom: 56px;
   }
 
-  // The MCP section renders its own rows inside this view, so they need ::v-deep.
+  // Some sections render their own rows inside this view, so they need ::v-deep.
   ::v-deep .el-divider--horizontal {
     margin: 15px 0;
   }
@@ -1207,10 +1207,8 @@ export default class Settings extends Vue {
     margin-bottom: -5px;
   }
 
-  .settings-item {
-    label {
-      color: var(--color-text-title);
-    }
+  ::v-deep .settings-item label {
+    color: var(--color-text-title);
   }
 
   ::v-deep .el-col-4,

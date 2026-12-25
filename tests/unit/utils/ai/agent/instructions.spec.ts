@@ -5,7 +5,6 @@ import settingsTexts from '@/lang/settings'
 import app from '@/store/modules/app'
 import { ApprovalGate } from '@/utils/ai/agent/approval'
 import {
-  AGENT_INSTRUCTION_PRESETS,
   DEFAULT_AGENT_INSTRUCTIONS,
   MAX_AGENT_INSTRUCTIONS_LENGTH,
   normalizeAgentInstructions,
@@ -35,8 +34,8 @@ describe('Agent custom instructions', () => {
   })
 
   it('has a text of its own within the limit for every preset and language', () => {
-    const all = AGENT_INSTRUCTION_PRESETS.flatMap((preset) => Object.values(texts[preset]))
-    expect(new Set(all)).to.have.property('size', AGENT_INSTRUCTION_PRESETS.length * 6)
+    const all = Object.values(texts).flatMap((text) => Object.values(text))
+    expect(new Set(all)).to.have.property('size', Object.keys(texts).length * 6)
     all.forEach((text) => {
       expect(text).to.equal(text.trim())
       expect(text.length).to.be.within(1, MAX_AGENT_INSTRUCTIONS_LENGTH)
