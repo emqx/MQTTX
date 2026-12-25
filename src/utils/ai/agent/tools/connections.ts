@@ -5,48 +5,51 @@ import type { AgentToolDeps, CredentialRequest } from './types'
 import { ApprovalContext, requestApproval } from '../approval'
 import {
   agentFieldShape,
+  blankBrokerFields,
+  describedFieldShape,
+  isTlsProtocol,
   summarizeAgentFields,
   USER_FIELDS,
   USER_FIELD_NAMES,
   writeAgentFields,
 } from '../connectionFields'
-import { hasCredentials, now, sanitizeConnection } from './helpers'
+import { hasCredentials, now, sanitizeConnection, sendsSecrets } from './helpers'
 import { findGroup } from './groups'
 import { emitAgentDataChanged } from '../agentEvents'
 import { provisionZeroEmqx } from '../zeroEmqx'
 
-const DEFAULT_PORTS: Record<Protocol, number> = { mqtt: 1883, mqtts: 8883, ws: 8083, wss: 8084 }
+const askUser = z.array(z.enum(USER_FIELD_NAMES)).optional()
+const groupId = z.string().nullable().optional()
 
 const createSchema = z.strictObject({
-  ...agentFieldShape,
-  askUser: z
-    .array(z.enum(USER_FIELD_NAMES))
-    .optional()
-    .describe(
-      'Settings that the user fills in on a private form in the chat. Never ask for their values in chat. ' +
-        USER_FIELD_NAMES.map((name) => `${name}: ${USER_FIELDS[name].description}`).join('; '),
-    ),
-  groupId: z
-    .string()
-    .nullable()
-    .optional()
-    .describe('Move the connection into this group; null moves it to the top level'),
+  ...describedFieldShape,
+  askUser: askUser.describe(
+    'Settings that the user fills in on a private form in the chat. Never ask for their values in chat. ' +
+      USER_FIELD_NAMES.map((name) => `${name}: ${USER_FIELDS[name].description}`).join('; '),
+  ),
+  groupId: groupId.describe('Move the connection into this group; null moves it to the top level'),
 })
 
 const updateSchema = z.strictObject({
   connectionId: z.string(),
-  changes: createSchema.partial(),
+  changes: z
+    .strictObject({ ...agentFieldShape, askUser, groupId })
+    .partial()
+    .describe(
+      'Settings as described for create_connection. Only these change; null removes a value, ' +
+        'a will keeps the parts that are left out and userProperties are added to the saved ones',
+    ),
 })
 type ConnectionInput = z.infer<typeof updateSchema>['changes']
 
-const isTlsProtocol = (protocol: Protocol): boolean => protocol === 'mqtts' || protocol === 'wss'
 const cancelled = { denied: true, message: 'The request was cancelled. No changes were saved. Do not retry.' }
 
 /** The private form also approves the public edits submitted in the same call. */
-const changeSummary = (fields: ConnectionInput): string =>
-  [...summarizeAgentFields(fields), ...(fields.groupId === undefined ? [] : [`Group ${fields.groupId ?? '/'}`])].join(
-    ', ',
-  )
+const changeSummary = ({ groupId, ...fields }: ConnectionInput): string => {
+  const lines = summarizeAgentFields(fields)
+  if (groupId !== undefined) lines.push(`Group ${groupId ?? '/'}`)
+  return lines.join(', ')
+}
 
 /** The user is in the connection form; the agent must not touch connections then */
 const assertNotEditing = (deps: AgentToolDeps): void => {
@@ -104,16 +107,7 @@ const confirmConnection = async (
 
   const resetCredentials = changedBroker && (current.ssl || draft.ssl || hasCredentials(current))
   if (resetCredentials) {
-    Object.assign(draft, {
-      username: '',
-      password: '',
-      rejectUnauthorized: true,
-      certType: draft.ssl ? 'server' : '',
-      ca: '',
-      cert: '',
-      key: '',
-      ALPNProtocols: '',
-    })
+    Object.assign(draft, blankBrokerFields(), { certType: draft.ssl ? 'server' : '' })
   }
 
   // A proxy sees what the connection sends, so a new one never gets saved credentials without the user's confirmation.
@@ -121,8 +115,7 @@ const confirmConnection = async (
   if (current && draft.socksProxy && draft.socksProxy !== current.socksProxy) {
     const { username, encryptedPassword } = current.socksProxy ?? {}
     newProxy = username || encryptedPassword ? 'replaced' : 'added'
-    const sendsSecrets = !changedBroker && (hasCredentials(current) || /[?#]/.test(current.path))
-    if (!fields.length && (newProxy === 'replaced' || sendsSecrets)) fields.push('proxyUsername')
+    if (!fields.length && (newProxy === 'replaced' || sendsSecrets(draft))) fields.push('proxyUsername')
   }
 
   // Without both, the client would connect without SCRAM.
@@ -228,16 +221,12 @@ export const createConnectionTools = (deps: AgentToolDeps, approval?: ApprovalCo
       assertNotEditing(deps)
       const data = createSchema.parse(input)
       const { askUser, groupId, ...fields } = data
-      const protocol = fields.protocol ?? 'mqtt'
       if (groupId) {
         const groups = (await deps.services.collectionService.getAll()) ?? []
         if (!findGroup(groups, groupId)) throw new Error(`Group ${groupId} not found`)
       }
       const defaults: ConnectionModel = {
         ...getDefaultRecord(),
-        protocol,
-        port: DEFAULT_PORTS[protocol],
-        ssl: isTlsProtocol(protocol),
         // ConnectionService stores the group as parentId; the model keeps no groupId field
         parentId: groupId ?? null,
         createAt: now(),
@@ -298,16 +287,9 @@ export const createConnectionTools = (deps: AgentToolDeps, approval?: ApprovalCo
       const { connectionId, changes } = updateSchema.parse(input)
       const current = await deps.services.connectionService.get(connectionId, { remember: false })
       if (!current) throw new Error(`Connection ${connectionId} not found`)
-      const currentProtocol = getMQTTProtocol(current)
-      const protocol = changes.protocol ?? currentProtocol
       const { askUser, groupId, ...recordChanges } = changes
-      const base: ConnectionModel = {
-        ...current,
-        protocol,
-        port: protocol === currentProtocol ? current.port : DEFAULT_PORTS[protocol],
-        ssl: isTlsProtocol(protocol),
-      }
-      const next = writeAgentFields(base, recordChanges)
+      const protocol = getMQTTProtocol(current)
+      const next = writeAgentFields({ ...current, protocol, ssl: isTlsProtocol(protocol) }, recordChanges)
       if (!(await confirmConnection(deps, approval, options, next, changes, current))) return cancelled
       const latest = await deps.services.connectionService.get(connectionId, { remember: false })
       if (options.abortSignal?.aborted) return cancelled

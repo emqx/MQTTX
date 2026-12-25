@@ -1,7 +1,8 @@
 import * as crypto from 'crypto'
 import * as pbkdf2 from 'pbkdf2'
 
-export type ScramAlgorithm = 'SCRAM-SHA-1' | 'SCRAM-SHA-256' | 'SCRAM-SHA-512'
+export const SCRAM_ALGORITHMS = ['SCRAM-SHA-1', 'SCRAM-SHA-256', 'SCRAM-SHA-512'] as const
+export type ScramAlgorithm = (typeof SCRAM_ALGORITHMS)[number]
 
 export class ScramAuth {
   private username: string

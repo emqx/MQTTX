@@ -10,6 +10,9 @@ export const hasCredentials = (record: ConnectionModel): boolean =>
       record.properties?.authenticationData?.length,
   )
 
+/** Whether connecting sends saved secrets, which the query of a WebSocket path can also contain */
+export const sendsSecrets = (record: ConnectionModel): boolean => hasCredentials(record) || /[?#]/.test(record.path)
+
 /** Truncates a payload so a large message cannot flood the model context */
 export const truncatePayload = (payload: string): { payload: string; truncated?: boolean } =>
   payload.length > PAYLOAD_LIMIT ? { payload: payload.slice(0, PAYLOAD_LIMIT), truncated: true } : { payload }

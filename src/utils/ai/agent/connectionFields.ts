@@ -1,5 +1,8 @@
+import _ from 'lodash'
 import { z } from 'zod/v4'
+import { setWillMQTT5Properties } from '@/utils/mqtt5Properties'
 import { payloadTypeOptions, validatePayloadByType } from '@/utils/payloadEncoder'
+import { SCRAM_ALGORITHMS } from '@/utils/scramAuth'
 import { isValidProxyAddress } from '../../../../cli/src/shared/proxyConfig'
 import { QoS } from './tools/publish'
 
@@ -9,10 +12,14 @@ import { QoS } from './tools/publish'
  */
 
 const PROTOCOLS = ['mqtt', 'mqtts', 'ws', 'wss'] as const
+const DEFAULT_PORTS: Record<Protocol, number> = { mqtt: 1883, mqtts: 8883, ws: 8083, wss: 8084 }
+
+export const isTlsProtocol = (protocol?: Protocol): boolean => protocol === 'mqtts' || protocol === 'wss'
 
 interface AgentField<T extends z.ZodType> {
-  /** The parameter with its description for the model */
+  /** The parameter, and what the model has to know about it */
   input: T
+  description?: string
   /** What changes in the record. By default the field with the same name */
   write?: (value: Exclude<z.infer<T>, undefined>, record: ConnectionModel) => Partial<ConnectionModel>
   /** What the model reads. By default the stored value */
@@ -28,7 +35,7 @@ const agentField = <T extends z.ZodType>(row: AgentField<T>) => row
 
 const UINT32 = z.number().int().min(0).max(0xffffffff)
 
-const usesMqtt5 = ({ mqttVersion }: ConnectionModel): boolean => mqttVersion === '5.0'
+export const usesMqtt5 = ({ mqttVersion }: ConnectionModel): boolean => mqttVersion === '5.0'
 
 /** A setting that the client leaves out for MQTT 3.1.1, so the model must not believe that it works there */
 const assertMqtt5 = (record: ConnectionModel, name: string): void => {
@@ -37,9 +44,10 @@ const assertMqtt5 = (record: ConnectionModel, name: string): void => {
 
 /** A row for one of the MQTT 5.0 connection properties. Null removes the saved value */
 const mqtt5Field = <T extends z.ZodType>(name: keyof ClientPropertiesModel, input: T, description: string) => {
-  const nullable = input.nullable().optional().describe(`${description}. MQTT 5.0 only, null removes it`)
+  const nullable = input.nullable().optional()
   return agentField<typeof nullable>({
     input: nullable,
+    description: `${description}. MQTT 5.0 only`,
     write: (value, record) => {
       if (value !== null) assertMqtt5(record, name)
       return { properties: { ...record.properties, [name]: value } }
@@ -106,15 +114,14 @@ const writeWill = (value: z.infer<typeof willInput> | null, record: ConnectionMo
 const readWill = (record: ConnectionModel) => {
   const { will } = record
   if (!will?.lastWillTopic) return null
-  const names = usesMqtt5(record) ? willPropertyNames.filter((name) => name !== 'correlationData') : []
-  const properties = names.map((name) => [name, will.properties?.[name] ?? undefined])
+  const names = usesMqtt5(record) ? _.without(willPropertyNames, 'correlationData') : []
   return {
     topic: will.lastWillTopic,
     payloadType: will.lastWillPayloadType ?? 'Plaintext',
     qos: will.lastWillQos,
     retain: will.lastWillRetain,
     hasPayload: !!will.lastWillPayload,
-    properties: Object.fromEntries(properties.filter(([, value]) => value !== undefined && value !== '')),
+    properties: setWillMQTT5Properties(_.pick(will.properties, names)),
   }
 }
 
@@ -123,70 +130,79 @@ export const proxyAddress = (proxy?: MqttProxyConfig | null): string =>
   proxy ? `${proxy.type ?? 'socks5'}://${proxy.host.includes(':') ? `[${proxy.host}]` : proxy.host}:${proxy.port}` : ''
 
 /** Settings that the model fills in and may read */
-export const AGENT_FIELDS = {
-  name: agentField({ input: z.string().describe('Display name of the connection'), summary: false }),
+const AGENT_FIELDS = {
+  name: agentField({ input: z.string(), description: 'Display name of the connection', summary: false }),
   host: agentField({
-    input: z
-      .string()
-      .regex(/^[^/\\?#@\s]+$/)
-      .describe('Broker hostname or IP address, without a URL or credentials'),
-    summary: false,
-  }),
-  port: agentField({
-    input: z.number().int().min(1).max(65535).optional().describe('Broker port; defaults depend on the protocol'),
+    input: z.string().regex(/^[^/\\?#@\s]+$/),
+    description: 'Broker hostname or IP address, without a URL or credentials',
     summary: false,
   }),
   protocol: agentField({
-    input: z.enum(PROTOCOLS).optional().describe('Transport protocol, default mqtt'),
+    input: z.enum(PROTOCOLS).optional(),
+    description: 'Transport protocol, default mqtt',
+    write: (protocol, record) =>
+      protocol === record.protocol ? {} : { protocol, ssl: isTlsProtocol(protocol), port: DEFAULT_PORTS[protocol] },
+    summary: false,
+  }),
+  // After the protocol, which sets the default port
+  port: agentField({
+    input: z.number().int().min(1).max(65535).optional(),
+    description: 'Broker port; defaults depend on the protocol',
     summary: false,
   }),
   path: agentField({
     input: z
       .string()
       .regex(/^[^?#]*$/)
-      .optional()
-      .describe('WebSocket path without query parameters, only for ws and wss'),
+      .optional(),
+    description: 'WebSocket path without query parameters, only for ws and wss',
     // WebSocket query strings can contain access tokens.
     read: (record) => record.path?.split(/[?#]/, 1)[0],
     summary: false,
   }),
   clientId: agentField({ input: z.string().optional(), summary: (id) => `Client ID ${id}` }),
   mqttVersion: agentField({
-    input: z.enum(['3.1.1', '5.0']).optional().describe('MQTT protocol version, default 5.0'),
+    input: z.enum(['3.1.1', '5.0']).optional(),
+    description: 'MQTT protocol version, default 5.0',
     summary: (version) => `MQTT ${version}`,
   }),
   clean: agentField({
-    input: z.boolean().optional().describe('Clean session / clean start'),
+    input: z.boolean().optional(),
+    description: 'Clean session / clean start',
     summary: (clean) => `Clean ${clean}`,
   }),
   keepalive: agentField({
-    input: z.number().int().min(0).optional().describe('Keep alive in seconds'),
+    input: z.number().int().min(0).optional(),
+    description: 'Keep alive in seconds',
     summary: (seconds) => `Keep Alive ${seconds}s`,
   }),
   connectTimeout: agentField({
-    input: z.number().int().min(1).max(3600).optional().describe('Seconds to wait for the broker, default 10'),
+    input: z.number().int().min(1).max(3600).optional(),
+    description: 'Seconds to wait for the broker, default 10',
     summary: (seconds) => `Connect Timeout ${seconds}s`,
   }),
   reconnect: agentField({
-    input: z.boolean().optional().describe('Reconnect automatically after the connection is lost, default true'),
+    input: z.boolean().optional(),
+    description: 'Reconnect automatically after the connection is lost, default true',
     summary: (reconnect) => `Auto Reconnect ${reconnect}`,
   }),
   reconnectPeriod: agentField({
     // A timer holds at most 2^31 - 1 ms
-    input: z.number().int().min(1).max(2_147_483_647).optional().describe('Milliseconds between two attempts'),
+    input: z.number().int().min(1).max(2_147_483_647).optional(),
+    description: 'Milliseconds between two attempts',
     summary: (period) => `Reconnect Period ${period}ms`,
   }),
   proxy: agentField({
     input: z
       .strictObject({
         type: z.enum(['socks5', 'http', 'https']),
-        host: z.string().describe('Proxy hostname or IP address, without a URL or credentials'),
+        host: z.string(),
         port: z.number().int().min(1).max(65535),
       })
       .refine(({ host, port }) => isValidProxyAddress(host, port), 'Enter a valid proxy host and port')
       .nullable()
-      .optional()
-      .describe('Reach the broker through this proxy; null removes the proxy'),
+      .optional(),
+    description: 'Reach the broker through this proxy; the host is a hostname or IP address without credentials',
     write: (proxy, { socksProxy: saved }) => ({
       socksProxy: proxy && saved && proxyAddress(saved) === proxyAddress(proxy) ? saved : proxy,
     }),
@@ -227,34 +243,29 @@ export const AGENT_FIELDS = {
     z.boolean(),
     'Ask the broker for reasons of failures',
   ),
-  userProperties: {
-    ...mqtt5Field(
-      'userProperties',
-      z.record(z.string(), z.string().nullable()),
-      'User properties of the CONNECT packet. Added to the saved ones, a null value removes one',
-    ),
-    write: (value: Record<string, string | null> | null, record: ConnectionModel) => {
+  userProperties: agentField({
+    input: z.record(z.string(), z.string().nullable()).nullable().optional(),
+    description: 'User properties of the CONNECT packet. MQTT 5.0 only',
+    write: (value, record) => {
       if (value) assertMqtt5(record, 'userProperties')
-      const entries = Object.entries({ ...record.properties?.userProperties, ...value })
-      const kept = entries.filter((entry): entry is [string, string | string[]] => entry[1] !== null)
-      return { properties: { ...record.properties, userProperties: value && Object.fromEntries(kept) } }
+      const merged = { ...record.properties?.userProperties, ...value }
+      const userProperties = value && (_.omitBy(merged, _.isNull) as Record<string, string | string[]>)
+      return { properties: { ...record.properties, userProperties } }
     },
     // The values can hold tokens
-    read: (record: ConnectionModel) => {
+    read: (record) => {
       const names = usesMqtt5(record) ? Object.keys(record.properties?.userProperties ?? {}) : []
       return names.length ? { names } : undefined
     },
-  },
+  }),
   authenticationMethod: mqtt5Field(
     'authenticationMethod',
-    z.enum(['SCRAM-SHA-1', 'SCRAM-SHA-256', 'SCRAM-SHA-512']),
+    z.enum(SCRAM_ALGORITHMS),
     'SCRAM login with username and password',
   ),
   will: agentField({
-    input: willInput
-      .nullable()
-      .optional()
-      .describe('Last will. Parts that are left out keep their saved value, null removes the will'),
+    input: willInput.nullable().optional(),
+    description: 'Last will',
     write: writeWill,
     read: readWill,
     summary: (will) => (will ? `Will ${JSON.stringify(will)}` : 'No will message'),
@@ -264,9 +275,14 @@ export const AGENT_FIELDS = {
 type AgentFields = typeof AGENT_FIELDS
 const agentRows = Object.entries(AGENT_FIELDS) as [keyof AgentFields, AgentField<any>][]
 
-export const agentFieldShape = Object.fromEntries(agentRows.map(([name, { input }]) => [name, input])) as {
-  [K in keyof AgentFields]: AgentFields[K]['input']
-}
+type AgentShape = { [K in keyof AgentFields]: AgentFields[K]['input'] }
+
+/** The tool parameters of all settings */
+export const agentFieldShape = _.mapValues(AGENT_FIELDS, 'input') as AgentShape
+/** The same with descriptions. One tool carries them, because the model gets every tool with each request */
+export const describedFieldShape = _.mapValues(AGENT_FIELDS, ({ input, description }: AgentField<any>) =>
+  description ? input.describe(description) : input,
+) as AgentShape
 
 type AgentValues = { [K in keyof AgentFields]?: z.infer<AgentFields[K]['input']> }
 
@@ -313,7 +329,7 @@ interface UserField {
   read?: (record: ConnectionModel) => string | boolean | undefined
 }
 
-const userField = (row: UserField): UserField => row
+const userFields = <K extends string>(rows: Record<K, UserField>) => rows
 
 const TLS = { test: (record: ConnectionModel) => record.ssl, hint: 'Choose mqtts or wss before configuring TLS.' }
 const PROXY = {
@@ -335,55 +351,56 @@ const tlsFile = (file: 'ca' | 'cert' | 'key', description: string): UserField =>
   read: (record) => (record.certType === 'self' ? record[file] : ''),
 })
 
-const userRows = {
-  username: userField({
+/** Settings that only the user fills in, on the private form */
+export const USER_FIELDS = userFields({
+  username: {
     section: 'login',
     control: 'text',
     label: 'connections.username',
     description: 'broker username',
-  }),
-  password: userField({
+  },
+  password: {
     section: 'login',
     control: 'password',
     label: 'connections.password',
     description: 'broker password',
-  }),
+  },
   ca: tlsFile('ca', 'CA certificate of the broker'),
   cert: tlsFile('cert', 'client certificate'),
   key: tlsFile('key', 'private key of the client certificate'),
-  ALPNProtocols: userField({
+  ALPNProtocols: {
     section: 'advanced',
     control: 'text',
     label: 'ALPN',
     description: 'ALPN protocols',
     trim: true,
     requires: TLS,
-  }),
-  rejectUnauthorized: userField({
+  },
+  rejectUnauthorized: {
     section: 'advanced',
     control: 'checkbox',
     label: 'agent.credentials.verifyServer',
     description: 'verification of the broker certificate',
     requires: TLS,
     read: (record) => record.rejectUnauthorized !== false,
-  }),
-  proxyUsername: userField({
+  },
+  proxyUsername: {
     section: 'proxy',
     control: 'text',
     label: 'connections.username',
     description: 'proxy username, needed together with proxyPassword',
     requires: PROXY,
     read: (record) => record.socksProxy?.username,
-  }),
-  proxyPassword: userField({
+  },
+  proxyPassword: {
     section: 'proxy',
     control: 'password',
     label: 'connections.password',
     description: 'proxy password',
     requires: PROXY,
     read: (record) => record.socksProxy?.encryptedPassword,
-  }),
-  proxyCa: userField({
+  },
+  proxyCa: {
     section: 'proxy',
     control: 'file',
     label: 'agent.credentials.ca',
@@ -391,12 +408,9 @@ const userRows = {
     file: 'ca',
     requires: HTTPS_PROXY,
     read: (record) => record.socksProxy?.ca,
-  }),
-}
-export type UserFieldName = keyof typeof userRows
-
-/** Settings that only the user fills in, on the private form */
-export const USER_FIELDS: Record<UserFieldName, UserField> = userRows
+  },
+})
+export type UserFieldName = keyof typeof USER_FIELDS
 export const USER_FIELD_NAMES = Object.keys(USER_FIELDS) as UserFieldName[]
 
 export const readUserField = (record: ConnectionModel, name: UserFieldName): string | boolean => {
@@ -404,7 +418,16 @@ export const readUserField = (record: ConnectionModel, name: UserFieldName): str
   return (read ? read(record) : (record as unknown as Record<string, string>)[name]) ?? ''
 }
 
-/** Login details and certificates belong to one broker and never move to another one */
+/** Everything on the form except the proxy belongs to one broker. For another one a check is on and the rest is empty */
+export const blankBrokerFields = (): Partial<ConnectionModel> =>
+  Object.fromEntries(
+    USER_FIELD_NAMES.filter((name) => USER_FIELDS[name].section !== 'proxy').map((name) => [
+      name,
+      USER_FIELDS[name].control === 'checkbox' || '',
+    ]),
+  )
+
+/** Login details and certificates */
 export const BROKER_CREDENTIALS = USER_FIELD_NAMES.filter((name) =>
   ['login', 'certificates'].includes(USER_FIELDS[name].section),
 )
