@@ -1,6 +1,8 @@
+import '../mocks/browserStorage'
 import { expect } from 'chai'
 import fs from 'fs'
 import path from 'path'
+import { createLocalVue, shallowMount } from '@vue/test-utils'
 import { compile, parseComponent } from 'vue-template-compiler'
 import AgentComposer from '@/components/agent/AgentComposer.vue'
 import { ConnectionMention } from '@/utils/ai/agent/mentions'
@@ -206,6 +208,31 @@ describe('Agent mention menu', () => {
     methods.mentionCurrentConnection.call(ctx)
 
     expect(ctx.selectedConnections).to.deep.equal([{ id: 'c9', name: 'Local broker' }])
+  })
+
+  it('should hide the button while the chip shows the same connection', async () => {
+    const wrapper = shallowMount(AgentComposer, {
+      localVue: createLocalVue(),
+      sync: false,
+      propsData: { model: 'deepseek-flash', currentConnectionId: 'c1', connectionName: 'Alpha', connections },
+      mocks: { $t: (key: string) => key },
+    })
+    const button = () => wrapper.find('.pill.ctx')
+    const chips = () => wrapper.findAll('[data-test="connection-chip"]').length
+
+    button().trigger('click')
+    await wrapper.vm.$nextTick()
+    expect([chips(), button().exists()]).to.deep.equal([1, false])
+
+    wrapper.find('.chip-remove').trigger('click')
+    await wrapper.vm.$nextTick()
+    expect([chips(), button().exists()]).to.deep.equal([0, true])
+
+    // Another mentioned connection is not a repetition
+    ;(wrapper.vm as any).selectConnection({ id: 'c2', name: 'Beta' })
+    await wrapper.vm.$nextTick()
+    expect([chips(), button().exists()]).to.deep.equal([1, true])
+    wrapper.destroy()
   })
 
   it('should render the menu from the shared Skill menu shell', () => {

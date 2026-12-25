@@ -269,7 +269,7 @@
           <i class="caret el-icon-arrow-down"></i>
         </button>
         <button
-          v-if="connectionName"
+          v-if="connectionName && !currentConnectionMentioned"
           class="pill ctx"
           :title="$t('agent.mentions.current')"
           @click="mentionCurrentConnection"
@@ -575,6 +575,11 @@ export default class AgentComposer extends Vue {
     return filterConnections(this.mentionQuery?.query ?? '', this.connections, this.currentConnectionId)
   }
 
+  /** The chip above the input already shows the current connection, so its button would only repeat it */
+  get currentConnectionMentioned(): boolean {
+    return this.selectedConnections.some((selected) => selected.id === this.currentConnectionId)
+  }
+
   private connectionEndpointOf(connection: ConnectionMention): string {
     return connectionEndpoint(connection)
   }
@@ -669,6 +674,8 @@ export default class AgentComposer extends Vue {
     if (!this.currentConnectionId || !this.connectionName) return
     this.selectConnection({ id: this.currentConnectionId, name: this.connectionName })
     this.closeMenus()
+    // The button is gone now, and the question comes next
+    this.focus()
   }
 
   /** The `@word` is only complete once the IME composition ended */
