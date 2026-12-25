@@ -549,6 +549,49 @@ describe('Desktop batch message pipeline', () => {
       expect(await outcome(view.publish(tooMany, 'Plaintext'))).to.not.equal('ok')
       expect(context.sendTimeId).to.equal(timer).and.not.equal(null)
     })
+
+    it('stops a timed publish only when one of its own messages fails', async () => {
+      const originalInterval = window.setInterval
+      let tick!: () => void
+      window.setInterval = ((callback: () => void, ms: number) =>
+        originalInterval.call(window, (tick = callback), ms)) as any
+      // What the send button does, with an interval when the user has set one
+      const send = async (seconds?: number) => {
+        context.sendFrequency = seconds
+        await context.sendMessage(draft(), 'Plaintext')
+      }
+      try {
+        await send()
+        await send(60)
+        tick()
+        await settle()
+        context.stopTimedSend()
+        await send(60)
+        const timer = context.sendTimeId
+        expect(sent).to.have.length(4)
+
+        for (const earlier of sent.slice(0, 3)) {
+          earlier.done(new Error('Not authorized'))
+          expect(context.sendTimeId).to.equal(timer).and.not.equal(null)
+        }
+        sent[3].done(new Error('Not authorized'))
+        expect(context.sendTimeId).to.equal(null)
+      } finally {
+        window.setInterval = originalInterval
+      }
+    })
+
+    it('reports a message that could not be saved to the history', async () => {
+      await startTimed()
+      const timer = context.sendTimeId
+      context.insertHistory = async () => {
+        throw new Error('database is locked')
+      }
+      expect(await outcome(view.publish(draft(), 'Plaintext'))).to.equal('database is locked')
+      expect(await outcome(view.startTimedPublish(draft(), 'Plaintext', 5))).to.equal('database is locked')
+      expect(sent).to.have.length(1)
+      expect(context.sendTimeId).to.equal(timer).and.not.equal(null)
+    })
   })
 
   it('keeps sent Batch text in history and the published bubble', async () => {

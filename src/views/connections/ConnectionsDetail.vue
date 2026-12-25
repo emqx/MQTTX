@@ -1955,17 +1955,22 @@ export default class ConnectionsDetail extends Vue {
     input?: BatchInput,
   ): Promise<void> {
     const batchInput = message.batch ? input ?? inspectBatchLines(message.payload, type) : undefined
+    const timer = { id: this.sendTimeId }
     const published = await this.publishMessage(
       { ...message },
       type,
       afterpublishMessageCallback,
       undefined,
       batchInput,
+      undefined,
+      timer,
     )
     if (!published) return
     if (this.sendFrequency) {
       this.notifyTimedMessageSuccess(this.sendFrequency)
       this.timedSendMessage(this.sendFrequency, message, type, batchInput)
+      // This message is the first one of the timer, so its failure stops the timer too
+      timer.id = this.sendTimeId
     }
     afterCallback?.()
   }
@@ -2026,6 +2031,7 @@ export default class ConnectionsDetail extends Vue {
     onResult?: (error?: Error) => void,
     input?: BatchInput,
     timedIndex?: number,
+    timer = { id: this.sendTimeId },
   ): Promise<boolean> {
     const { topic, qos, payload, retain, properties } = message
 
@@ -2035,8 +2041,8 @@ export default class ConnectionsDetail extends Vue {
     const { record } = this
     const connectionId = record.id
     const fail = (error: Error) => {
-      // An Agent publish waits for its own result, so it leaves a timed publish alone
-      const stopTimer = !onResult && this.curConnectionId === connectionId
+      // A late failure leaves a newer timed publish alone. An Agent publish waits for its own result, so it stops none
+      const stopTimer = !onResult && this.curConnectionId === connectionId && timer.id === this.sendTimeId
       this.handleErrorOnPublish(error, Boolean(message.batch), record, stopTimer)
       onResult?.(error)
       return false
@@ -2558,7 +2564,7 @@ export default class ConnectionsDetail extends Vue {
     const publish = (message: PublishDraft, type: PayloadType, timedIndex?: number) =>
       new Promise<void>((resolve, reject) => {
         const onResult = (error?: Error) => (error ? reject(error) : resolve())
-        this.publishMessage(message, type, undefined, onResult, undefined, timedIndex)
+        this.publishMessage(message, type, undefined, onResult, undefined, timedIndex).catch(reject)
       })
     return {
       get connectionId() {
