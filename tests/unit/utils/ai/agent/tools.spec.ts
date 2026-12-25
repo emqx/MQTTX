@@ -535,7 +535,8 @@ describe('MQTT tools', () => {
 
       const numbered = { '1/2': 'one', '2/2': '{"seq":2}' }
       const batch = { logicalTopic: 'a/b', count: 2, messages: numbered }
-      expect(received.batch).to.deep.equal({ ...batch, payloadType: 'Plaintext' })
+      // The model must not take the format selected in the app for a property of the batch
+      expect(received.batch).to.deep.equal({ ...batch, selectedReceiveFormat: 'Plaintext' })
       expect(published.batch).to.deep.equal({ ...batch, payloadType: 'JSON' })
       expect(received).not.to.have.any.keys('payload', 'truncated')
     })

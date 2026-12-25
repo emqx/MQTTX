@@ -16,8 +16,10 @@ export interface BatchSummary extends Omit<BatchMetadata, 'carrier'> {
   error?: string
   /** Only the first messages were stored (batch storage mode "summary") */
   summary?: boolean
-  /** The format in which the stored messages are written */
+  /** The format in which the published messages were written */
   payloadType?: PayloadType
+  /** Only for a received batch: the format that the user had selected for incoming messages, not one of the batch */
+  selectedReceiveFormat?: PayloadType
   /** By position, such as `2/3`, so that the model can tell them apart */
   messages?: Record<string, StoredBatchItem>
 }
@@ -82,8 +84,8 @@ export const storedBatch = (
   const summary: BatchSummary = pick(batch, ['count', 'logicalTopic', 'error', 'summary'])
   // A batch that could not be decoded is stored as a hex preview
   if (batch.error) return { ...truncatePayload(payload), encoding: 'hex', batch: summary }
-  const payloadType = batch.payloadType ?? msgType
-  if (payloadType) summary.payloadType = payloadType
+  const format = batch.payloadType ?? msgType
+  if (format) summary[out ? 'payloadType' : 'selectedReceiveFormat'] = format
   try {
     return readableBatch(out ? splitBatchLines(payload) : JSON.parse(payload), summary)
   } catch {
