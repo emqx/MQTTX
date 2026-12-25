@@ -111,7 +111,7 @@
           {{ $t('common.cancel') }}
         </button>
         <button type="submit" class="btn primary" :disabled="saveDisabled">
-          {{ $t(prompt.editing ? 'common.save' : 'connections.newConnections') }}
+          <span class="label-gap">{{ $t(prompt.editing ? 'common.save' : 'connections.newConnections') }}</span>
           <span v-if="section === 'password'" class="kbd">↵</span>
         </button>
       </div>

@@ -68,10 +68,10 @@
     </div>
     <contextmenu :visible.sync="menuVisible" :anchor="menuAnchor">
       <a href="javascript:;" class="context-menu__item" @click="handleWidgetEdit">
-        <i class="iconfont icon-edit"></i>{{ $t('common.edit') }}
+        <i class="iconfont icon-edit"></i><span class="label-gap">{{ $t('common.edit') }}</span>
       </a>
       <a href="javascript:;" class="context-menu__item danger" @click="handleWidgetDelete">
-        <i class="iconfont icon-delete"></i>{{ $t('common.delete') }}
+        <i class="iconfont icon-delete"></i><span class="label-gap">{{ $t('common.delete') }}</span>
       </a>
     </contextmenu>
   </div>

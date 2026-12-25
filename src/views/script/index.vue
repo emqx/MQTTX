@@ -35,7 +35,9 @@
           MQTTX Agent
         </el-button>
         <el-button class="upload-btn" size="mini" @click="showImportScript = true">{{ uploadButtonLabel }}</el-button>
-        <el-button class="save-btn" type="primary" size="mini" @click="handleSave">{{ $t('common.save') }}</el-button>
+        <el-button class="save-btn" type="primary" size="mini" @click="handleSave"
+          ><span class="label-gap">{{ $t('common.save') }}</span></el-button
+        >
         <el-tooltip
           placement="top"
           :disabled="!inUseScript"
@@ -52,7 +54,7 @@
               plain
               @click="handleDelete"
             >
-              {{ $t('common.delete') }}
+              <span class="label-gap">{{ $t('common.delete') }}</span>
             </el-button>
           </span>
         </el-tooltip>
@@ -99,7 +101,9 @@
         ></el-input>
       </el-col>
       <el-col :span="activeTab == schemaTab && currentSchema === 'protobuf' ? 3 : 6">
-        <el-button class="test-btn" type="outline" size="mini" @click="handleTest">{{ $t('script.test') }}</el-button>
+        <el-button class="test-btn" type="outline" size="mini" @click="handleTest"
+          ><span class="label-gap">{{ $t('script.test') }}</span></el-button
+        >
       </el-col>
     </el-row>
     <div class="editor-container script-editor script-test-input">

@@ -76,7 +76,7 @@
                 type="text"
                 :loading="saveMetaLoading"
                 @click="saveMeta"
-                >{{ $t('common.save') }}</el-button
+                ><span class="label-gap">{{ $t('common.save') }}</span></el-button
               >
             </div>
           </el-card>

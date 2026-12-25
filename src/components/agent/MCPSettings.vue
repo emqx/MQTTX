@@ -124,7 +124,7 @@
               size="mini"
               :loading="testingServer === name"
               @click="testServerConnection(name, server, true)"
-              >{{ $t('connections.connectBtn') }}</el-button
+              ><span class="label-gap">{{ $t('connections.connectBtn') }}</span></el-button
             >
             <el-dropdown trigger="click" @command="(action) => runServerAction(action, name, server)">
               <button
@@ -138,13 +138,13 @@
               </button>
               <el-dropdown-menu slot="dropdown">
                 <el-dropdown-item command="copy">
-                  <i class="iconfont icon-copy"></i>{{ $t('common.copy') }}
+                  <i class="iconfont icon-copy"></i><span class="label-gap">{{ $t('common.copy') }}</span>
                 </el-dropdown-item>
                 <el-dropdown-item v-if="isConnected(name)" command="refresh">
-                  <i class="iconfont icon-refresh"></i>{{ $t('common.refresh') }}
+                  <i class="iconfont icon-refresh"></i><span class="label-gap">{{ $t('common.refresh') }}</span>
                 </el-dropdown-item>
                 <el-dropdown-item class="delete-item" command="delete" divided>
-                  <i class="iconfont icon-delete"></i>{{ $t('common.delete') }}
+                  <i class="iconfont icon-delete"></i><span class="label-gap">{{ $t('common.delete') }}</span>
                 </el-dropdown-item>
               </el-dropdown-menu>
             </el-dropdown>
