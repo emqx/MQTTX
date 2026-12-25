@@ -14,6 +14,11 @@ export default {
     en: 'Website',
     ja: '公式サイト',
   },
+  blog: {
+    zh: '最新动态',
+    en: 'News',
+    ja: '最新情報',
+  },
   support: {
     zh: '支持',
     en: 'Support',
@@ -85,13 +90,13 @@ export default {
     ja: '無料トライアル',
   },
   deviceAgentAsk: {
-    zh: '如果设备会思考呢？',
-    en: 'What if your devices could think?',
-    ja: 'もしデバイスが考えられたら？',
+    zh: '怎样让 AI 智能体操作我的设备？',
+    en: 'How do I put AI agents to work on my devices?',
+    ja: 'AI エージェントにデバイスを操作させるには？',
   },
   deviceAgentReply: {
-    zh: '让每台设备拥有 AI 大脑。',
-    en: 'Give every device an AI brain.',
-    ja: 'すべてのデバイスにAIの頭脳を。',
+    zh: '面向物理 AI 的运行框架，让智能体驱动物理世界',
+    en: 'The physical AI harness for your devices.',
+    ja: 'フィジカル AI のための実行基盤。',
   },
 }
