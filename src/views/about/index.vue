@@ -63,23 +63,15 @@
 
           <!-- Link Buttons -->
           <div class="link-buttons">
-            <button type="button" class="link-btn" @click="goToLink('https://github.com/emqx/MQTTX')">
-              <i class="iconfont icon-github"></i>
-              <span>GitHub</span>
-              <svg class="arrow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
-                <path d="M7 17L17 7M17 7H7M17 7V17" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </button>
-            <button type="button" class="link-btn" @click="goToLink(mqttxWebsite)">
-              <i class="iconfont icon-website"></i>
-              <span>{{ $t('about.web') }}</span>
-              <svg class="arrow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
-                <path d="M7 17L17 7M17 7H7M17 7V17" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </button>
-            <button type="button" class="link-btn" @click="goToLink(faqLink)">
-              <i class="iconfont icon-faq"></i>
-              <span>FAQ</span>
+            <button
+              v-for="button in linkButtons"
+              :key="button.icon"
+              type="button"
+              class="link-btn"
+              @click="goToLink(button.link)"
+            >
+              <i :class="button.icon"></i>
+              <span>{{ button.text }}</span>
               <svg class="arrow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
                 <path d="M7 17L17 7M17 7H7M17 7V17" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
@@ -219,6 +211,16 @@ export default class About extends Vue {
     return gaCustomLinks(this.getterLang).about.EMQ
   }
 
+  get linkButtons() {
+    const links = gaCustomLinks(this.getterLang).about
+    return [
+      { icon: 'iconfont icon-github', text: 'GitHub', link: 'https://github.com/emqx/MQTTX' },
+      { icon: 'iconfont icon-website', text: this.$t('about.web'), link: links.MQTTX },
+      { icon: 'iconfont icon-faq', text: 'FAQ', link: links.faq },
+      { icon: 'el-icon-reading', text: this.$t('about.blog'), link: links.blog },
+    ]
+  }
+
   get emqMessages() {
     const links = gaCustomLinks(this.getterLang).about
     return [
@@ -255,16 +257,8 @@ export default class About extends Vue {
     return gaCustomLinks(this.getterLang).about.signIn
   }
 
-  get mqttxWebsite(): string {
-    return gaCustomLinks(this.getterLang).about.MQTTX
-  }
-
   get releasesLink(): string {
     return gaCustomLinks(this.getterLang).about.releases
-  }
-
-  get faqLink(): string {
-    return gaCustomLinks(this.getterLang).about.faq
   }
 
   private checkUpdate(): void {
@@ -288,7 +282,8 @@ export default class About extends Vue {
 .about-view {
   position: relative;
   padding: 0 16px;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .about-topbar {
@@ -331,11 +326,11 @@ export default class About extends Vue {
 
 .about-container {
   position: relative;
-  height: calc(100% - 60px);
+  min-height: calc(100% - 60px);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: 0 24px;
 }
 
 /* Background Effects */
@@ -517,7 +512,7 @@ export default class About extends Vue {
 .about-right {
   flex: 1;
   min-width: 0;
-  padding: 20px 0;
+  padding: 12px 0;
 }
 
 /* Header */
@@ -617,6 +612,7 @@ export default class About extends Vue {
 /* Link Buttons */
 .link-buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 28px;
 }
@@ -632,10 +628,11 @@ export default class About extends Vue {
   color: var(--color-text-default);
   font-size: 14px;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition: all 0.25s ease;
 
-  .iconfont {
+  i {
     font-size: 18px;
     color: var(--color-text-card_icon);
   }
