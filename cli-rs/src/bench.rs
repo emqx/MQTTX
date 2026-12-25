@@ -32,6 +32,7 @@ struct Stats {
     reserved: AtomicU64,
     /// Set once every connection is up; publishing starts then, like the Node edition.
     started: OnceLock<Instant>,
+    ready: Notify,
     aborted: AtomicBool,
     stopped: Notify,
     stdout_error: OnceLock<io::Error>,
@@ -60,7 +61,18 @@ impl Stats {
     }
 
     fn start(&self) -> Instant {
-        *self.started.get_or_init(Instant::now)
+        let start = *self.started.get_or_init(Instant::now);
+        self.ready.notify_waiters();
+        start
+    }
+
+    async fn wait_for_start(&self) {
+        // Register before checking the timestamp so a concurrent start cannot
+        // be missed. Cancelling the coordinator must never release publishers.
+        let ready = self.ready.notified();
+        if self.started.get().is_none() {
+            ready.await;
+        }
     }
 
     fn elapsed(&self) -> f64 {
@@ -547,12 +559,10 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
         p.opts.interval, c.message_interval
     ));
     let common = Arc::new(p.common.clone());
-    let (start_tx, _) = watch::channel(());
     let username = p.common.username.clone();
     let start = spawn_all(&p, stats, |i, id, client, mut el| {
         let (stats, common, opts, body) = (stats.clone(), common.clone(), opts.clone(), body.clone());
         let topic = topic_for(&c.topic, i, &id, username.as_deref());
-        let mut start_rx = start_tx.subscribe();
         async move {
             let mut state = ConnectionState::default();
             let mut publish = client.bench_publisher(&topic, body, &opts);
@@ -597,7 +607,7 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
                             }
                         }
                     },
-                    _ = start_rx.changed(), if !started => {
+                    _ = stats.wait_for_start(), if !started => {
                         started = true;
                         tick.reset_after(first_delay(period, connected_at.elapsed()));
                     }
@@ -619,7 +629,6 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
         return 1;
     }
     let ready_at = stats.start();
-    let _ = start_tx.send(());
     let mut tick = interval(Duration::from_secs(1));
     tick.tick().await;
     let mut rate = Rate {
@@ -784,6 +793,20 @@ async fn subscribe(c: BenchSubCmd, stats: &Arc<Stats>) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn only_readiness_releases_waiting_and_late_publishers() {
+        let stats = Arc::new(Stats::default());
+        let coordinator = stats.clone();
+        let waiting = stats.wait_for_start();
+        tokio::pin!(waiting);
+        assert!(waiting.as_mut().now_or_never().is_none());
+        drop(coordinator);
+        assert!(waiting.as_mut().now_or_never().is_none());
+        stats.start();
+        assert!(waiting.as_mut().now_or_never().is_some());
+        assert!(stats.wait_for_start().now_or_never().is_some());
+    }
 
     #[test]
     fn paced_publishers_keep_the_connection_phase_without_catching_up() {
