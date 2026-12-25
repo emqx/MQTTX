@@ -108,7 +108,10 @@ on macOS. Restore execute permission on downloaded Unix binaries.
 4. Review the upload result and approve `macos-release` for the `register` job.
    It rechecks the tag, release and asset IDs and digests before sending the
    product, repository and original GitHub tag to the website. A skipped
-   registration fails the job even if the API returns HTTP 200.
+   registration fails the job even if the API returns HTTP 200. Record the
+   tag, HTTP status and confirmation from the job log. The stable workflow
+   warns on an unconfirmed successful HTTP response. Neither path logs the
+   response body.
 5. Check the [preview list](https://www.emqx.com/api/v1/all_version?product=mqttx-cli-rs)
    contains `v<version>` and the [stable list](https://www.emqx.com/api/v1/all_version?product=MQTTX)
    is unchanged. Fetch all seven files from

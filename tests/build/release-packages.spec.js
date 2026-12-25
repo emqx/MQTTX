@@ -273,10 +273,14 @@ if (process.platform !== 'win32') {
         path.join(work, 'bin/curl'),
         `#!/bin/sh
 set -eu
-while [ "$1" != --json ]; do shift; done
+while [ "$1" != --json ]; do
+  if [ "$1" = --output ]; then output=$2; fi
+  shift
+done
 [ "$3" = https://www.emqx.com/api/v1/github_releases ]
 echo "$2" > "$ROOT/payload"
-echo '{"code":200,"data":true,"success":true}'
+echo "$RESPONSE" > "$output"
+printf 200
 `,
       )
       const env = {
@@ -284,12 +288,21 @@ echo '{"code":200,"data":true,"success":true}'
         ROOT: work,
         GH_REPO: 'emqx/MQTTX',
         TOKEN: 'test',
+        RESPONSE: '{"code":200,"data":true,"success":true}',
         GITHUB_EVENT_NAME: 'release',
         GITHUB_REF_NAME: 'v1.14.1',
       }
       const result = spawnSync('bash', [script], { env, encoding: 'utf8' })
       assert.strictEqual(result.status, 0, result.stderr)
+      assert.match(result.stdout, /Website registration confirmed for v1\.14\.1 \(HTTP 200\)/)
       assert.deepStrictEqual(fs.readJsonSync(path.join(work, 'payload')), { repo: 'emqx/MQTTX', tag: 'v1.14.1' })
+      const skipped = spawnSync('bash', [script], {
+        env: { ...env, RESPONSE: '{"code":200,"success":true,"data":{"msg":"private diagnostic"}}' },
+        encoding: 'utf8',
+      })
+      assert.strictEqual(skipped.status, 0, skipped.stderr)
+      assert.match(skipped.stderr, /::warning::Website registration unconfirmed for v1\.14\.1 \(HTTP 200\)/)
+      assert.doesNotMatch(skipped.stdout + skipped.stderr, /private diagnostic|token: test/)
       assert.notStrictEqual(spawnSync('bash', [script], { env: { ...env, GITHUB_REF_NAME: 'v1.14.1-test' } }).status, 0)
     })
 

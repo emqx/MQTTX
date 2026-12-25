@@ -14,12 +14,21 @@ fi
 # the first error body and make a successful retry look like two responses.
 response=$(mktemp)
 trap 'rm -f "$response"' EXIT
-curl -sS --fail-with-body --retry 3 --max-time 120 -H "token: $TOKEN" --output "$response" --json "$body" \
-  https://www.emqx.com/api/v1/github_releases
-if [[ $GITHUB_REF_NAME == cli-rs-v* ]]; then
-  # A skipped pre-release can be reported as HTTP 200 with a message in data.
-  jq -es 'length == 1 and (.[0] | .success == true and .code == 200 and .data == true)' "$response" >/dev/null || {
-    echo "::error::Website did not register $GITHUB_REF_NAME" >&2
-    exit 1
-  }
+status=0
+http=$(curl -sS --fail-with-body --retry 3 --max-time 120 -H "token: $TOKEN" \
+  --output "$response" --write-out '%{http_code}' --json "$body" \
+  https://www.emqx.com/api/v1/github_releases) || status=$?
+
+# Log only the validated tag and outcome. A skipped release can return HTTP 200.
+if (( status != 0 )); then
+  echo "::error::Website registration failed for $GITHUB_REF_NAME (HTTP $http, curl $status)" >&2
+  exit "$status"
+elif jq -es 'length == 1 and (.[0] | .success == true and .code == 200 and .data == true)' "$response" >/dev/null 2>&1; then
+  echo "Website registration confirmed for $GITHUB_REF_NAME (HTTP $http)"
+elif [[ $GITHUB_REF_NAME == cli-rs-v* ]]; then
+  echo "::error::Website did not register $GITHUB_REF_NAME (HTTP $http)" >&2
+  exit 1
+else
+  # Preserve the regular release's existing HTTP-only acceptance rule.
+  echo "::warning::Website registration unconfirmed for $GITHUB_REF_NAME (HTTP $http)" >&2
 fi

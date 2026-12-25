@@ -44,6 +44,7 @@ test "$(tail -1 "$FIXTURES/uploads")" = SHA256SUMS
 [[ "$*" == *'token: test'* ]] || exit 1
 while [[ $1 != --json ]]; do
   if [[ $1 == --output ]]; then output=$2; fi
+  if [[ $1 == --write-out ]]; then test "$2" = '%{http_code}'; fi
   shift
 done
 [[ $3 == https://www.emqx.com/api/v1/github_releases ]] || exit 1
@@ -52,6 +53,8 @@ echo synced >> "$FIXTURES/calls"
 # On a retry curl rewinds --output, but an error sent to stdout stays there.
 if [[ -n ${output:-} ]]; then
   cp "$FIXTURES/response" "$output"
+  printf '%s' "${MOCK_HTTP:-200}"
+  exit "${MOCK_EXIT:-0}"
 else
   echo '{"code":503,"success":false}'
   cat "$FIXTURES/response"
@@ -144,9 +147,17 @@ test ! -e calls
 jq .release event.json > current.json
 echo '{"code":200,"success":true,"data":{"msg":"The tag is a prerelease."}}' > response
 reject register "website skipped registration"
+grep -Fq "Website did not register $GITHUB_REF_NAME (HTTP 200)" log
+if grep -q 'The tag is a prerelease' log; then
+  echo 'Unexpected website response body in logs' >&2
+  exit 1
+fi
 test "$(wc -l < calls)" -eq 1
 echo '{"code":503}{"code":200,"success":true,"data":true}' > response
 reject register "multiple responses in one body"
 echo '{"code":200,"success":true,"data":true}' > response
-bash "$script" register
-test "$(wc -l < calls)" -eq 3
+bash "$script" register > log
+grep -Fq "Website registration confirmed for $GITHUB_REF_NAME (HTTP 200)" log
+MOCK_HTTP=503 MOCK_EXIT=22 reject register "HTTP error with a stale success body"
+grep -Fq "Website registration failed for $GITHUB_REF_NAME (HTTP 503, curl 22)" log
+test "$(wc -l < calls)" -eq 4
