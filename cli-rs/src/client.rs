@@ -70,24 +70,40 @@ pub fn user_properties(items: &[String]) -> Result<Vec<Property>, String> {
 pub struct Client(TokioAsyncMqttClient);
 
 type Notification = Result<Event, PollError>;
-pub struct EventLoop(mpsc::Receiver<Notification>);
+pub enum EventLoop {
+    Direct(mpsc::Receiver<Notification>),
+    Compact(mpsc::Receiver<Box<Notification>>),
+}
 
 impl EventLoop {
+    fn channel(v5: bool, compact: bool) -> (Box<dyn TokioMqttEventHandler>, Self) {
+        // Tokio reserves a block of slots up front. Keep only pointers in
+        // rarely used queues, and avoid per-message boxes on subscribers.
+        if compact {
+            let (tx, rx) = mpsc::channel(64);
+            (Box::new(Events { tx, v5 }), Self::Compact(rx))
+        } else {
+            let (tx, rx) = mpsc::channel(64);
+            (Box::new(Events { tx, v5 }), Self::Direct(rx))
+        }
+    }
+
     pub async fn poll(&mut self) -> Notification {
-        self.0
-            .recv()
-            .await
-            .unwrap_or_else(|| Err(PollError::Error("MQTT worker stopped".into())))
+        match self {
+            Self::Direct(rx) => rx.recv().await,
+            Self::Compact(rx) => rx.recv().await.map(|event| *event),
+        }
+        .unwrap_or_else(|| Err(PollError::Error("MQTT worker stopped".into())))
     }
 }
 
-struct Events {
-    tx: mpsc::Sender<Notification>,
+struct Events<T> {
+    tx: mpsc::Sender<T>,
     v5: bool,
 }
 
 #[async_trait::async_trait]
-impl TokioMqttEventHandler for Events {
+impl<T: From<Notification> + Send> TokioMqttEventHandler for Events<T> {
     async fn on_event_batch(&mut self, events: Vec<TokioMqttEvent>) {
         use TokioMqttEvent as E;
         // A transport failure includes Error, Disconnected and ConnectionLost.
@@ -133,12 +149,12 @@ impl TokioMqttEventHandler for Events {
                 E::PubRelReceived { packet_id } => Event::PubRel(packet_id),
                 _ => continue,
             };
-            if self.tx.send(Ok(message)).await.is_err() {
+            if self.tx.send(Ok(message).into()).await.is_err() {
                 return;
             }
         }
         if let Some(error) = failure {
-            let _ = self.tx.send(Err(error)).await;
+            let _ = self.tx.send(Err(error).into()).await;
         }
     }
 }
@@ -161,13 +177,12 @@ pub async fn create(
         .buffer_messages(false)
         .command_queue_size(usize::from(session.inflight).max(16))
         .build();
-    let (tx, rx) = mpsc::channel(64);
-    let handler = Events { tx, v5: conn.v5 };
-    let sdk = TokioAsyncMqttClient::new(options, Box::new(handler), config)
+    let (handler, events) = EventLoop::channel(conn.v5, session.compact);
+    let sdk = TokioAsyncMqttClient::new(options, handler, config)
         .await
         .map_err(|e| e.to_string())?;
     sdk.connect().await.map_err(|e| e.to_string())?;
-    Ok((Client(sdk), EventLoop(rx)))
+    Ok((Client(sdk), events))
 }
 
 pub struct Publication {
@@ -281,5 +296,36 @@ impl Client {
 
     pub async fn disconnect(&self) {
         let _ = self.0.disconnect_sync().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn both_queue_layouts_preserve_events_and_report_one_transport_failure() {
+        for compact in [false, true] {
+            let (mut handler, mut events) = EventLoop::channel(true, compact);
+            handler
+                .on_event_batch(vec![
+                    TokioMqttEvent::PubRelReceived { packet_id: 7 },
+                    TokioMqttEvent::DisconnectReceived {
+                        reason_code: 0x89,
+                        properties: vec![],
+                    },
+                    TokioMqttEvent::Disconnected(None),
+                    TokioMqttEvent::ConnectionLost,
+                ])
+                .await;
+            drop(handler);
+            assert!(matches!(events.poll().await, Ok(Event::PubRel(7))));
+            assert!(matches!(
+                events.poll().await,
+                Ok(Event::Disconnect { code: 0x89, .. })
+            ));
+            assert!(matches!(events.poll().await, Err(PollError::Closed(_))));
+            assert!(matches!(events.poll().await, Err(PollError::Error(_))));
+        }
     }
 }

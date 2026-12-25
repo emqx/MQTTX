@@ -165,8 +165,8 @@ pub struct Session {
     pub req_response_info: bool,
     /// Maximum number of outgoing QoS 1/2 messages awaiting acknowledgement.
     pub inflight: u16,
-    /// Initial receive buffer capacity. Leave unset to use the SDK default.
-    pub parser_buffer_size: Option<usize>,
+    /// Optimize receive storage for benchmarks that mostly see control packets.
+    pub compact: bool,
 }
 
 #[derive(Args, Debug)]
