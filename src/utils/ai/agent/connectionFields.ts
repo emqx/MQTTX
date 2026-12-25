@@ -297,10 +297,12 @@ export const writeAgentFields = (record: ConnectionModel, values: AgentValues): 
 export const readAgentFields = (record: ConnectionModel): Record<string, unknown> =>
   Object.fromEntries(agentRows.map(([name, { read }]) => [name, read ? read(record) : record[name as never]]))
 
+const plainText = (value: unknown): string => String(_.isObject(value) ? JSON.stringify(value) : value ?? 'none')
+
 export const summarizeAgentFields = (values: AgentValues): string[] =>
   agentRows
     .filter(([name, { summary }]) => values[name] !== undefined && summary !== false)
-    .map(([name, { summary }]) => (summary ? summary(values[name]) : `${name} ${JSON.stringify(values[name])}`))
+    .map(([name, { summary }]) => (summary ? summary(values[name]) : `${_.startCase(name)} ${plainText(values[name])}`))
     .filter(Boolean)
 
 /** The tabs of the private form. The title names the form for screen readers and for a connection without a name */

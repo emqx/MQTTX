@@ -56,7 +56,7 @@
           :closable="false"
         />
 
-        <div :key="section" class="credential-section">
+        <div :key="section" class="credential-section" :class="{ 'keep-height': hasFiles }">
           <div v-if="inputs.length" class="credential-fields" :class="{ 'tls-options': section === 'advanced' }">
             <template v-for="field in inputs">
               <label v-if="field.control === 'checkbox'" :key="field.name" class="check">
@@ -188,6 +188,12 @@ export default class AgentCredentialCard extends Vue {
         const { base, name, ext } = path.parse(this.form.values[field.name] || '')
         return { ...field, base, text: base ? name : this.$tc('agent.credentials.chooseFile'), ext }
       })
+  }
+
+  /** The other tabs have one row, the one with files has more */
+  get hasFiles(): boolean {
+    const names = Object.values(this.prompt.sections).flat()
+    return !this.passwordOnly && names.some((name) => USER_FIELDS[name].control === 'file')
   }
 
   private passwordPlaceholder({ name, saved }: { name: UserFieldName; saved: boolean }): string {
@@ -375,7 +381,7 @@ export default class AgentCredentialCard extends Vue {
     gap: var(--agent-space-3);
   }
   // Keep the tabs in place when switching between login, files and TLS options.
-  .credential-body:has(.credential-sections) .credential-section {
+  .credential-section.keep-height {
     min-height: 112px;
   }
   .credential-fields > label,
