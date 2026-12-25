@@ -327,12 +327,8 @@ export default class AgentMessages extends Vue {
 
   /** Called when older messages were just added on top: what the user is reading stays in its place */
   public keepPosition() {
-    const el = this.scrollEl
     // The page still shows the old list here
-    const fromEnd = el.scrollHeight - el.scrollTop
-    this.$nextTick(() => {
-      el.scrollTop = el.scrollHeight - fromEnd
-    })
+    this.$nextTick(this.stick.hold())
   }
 
   private markCopied(messageId: string) {
@@ -410,6 +406,7 @@ export default class AgentMessages extends Vue {
   }
 
   /** Loads attached images from disk into blob URLs, once per file, and releases the ones no longer shown */
+  @Watch('messages', { immediate: true })
   private syncImageUrls() {
     const live = new Set<string>()
     for (const message of this.messages) {
@@ -440,8 +437,8 @@ export default class AgentMessages extends Vue {
 
   /** The approval the reply is waiting for */
   get pendingApproval(): string {
-    for (const part of this.streamingMessage?.parts ?? []) {
-      if (part.type === 'tool' && part.state === 'awaiting-approval') return part.toolCallId
+    for (const block of this.streamingBlocks) {
+      if (block.kind === 'approval') return block.part.toolCallId
     }
     return ''
   }
@@ -452,13 +449,7 @@ export default class AgentMessages extends Vue {
     if (id) this.$nextTick(() => this.scrollToBottom())
   }
 
-  @Watch('messages')
-  onMessagesChange() {
-    this.syncImageUrls()
-  }
-
   mounted() {
-    this.syncImageUrls()
     this.stick = new StickToBottom(this.scrollEl, this.$refs.column as HTMLElement, (away) => {
       this.showJump = away
     })

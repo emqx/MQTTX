@@ -37,7 +37,6 @@ const context = (overrides: Record<string, unknown> = {}): any => ({
   $nextTick: (callback: () => void) => callback(),
   closeMentionMenu: methods.closeMentionMenu,
   closeSkillMenu: methods.closeSkillMenu,
-  closeMenus: methods.closeMenus,
   moveMentionSelection: methods.moveMentionSelection,
   showSelectedOption: methods.showSelectedOption,
   confirmMentionSelection: methods.confirmMentionSelection,

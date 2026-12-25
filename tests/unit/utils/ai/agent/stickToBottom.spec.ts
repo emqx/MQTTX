@@ -112,7 +112,8 @@ describe('StickToBottom', () => {
     expect(distance()).to.equal(0)
   })
 
-  it('is at the end at once when the closed panel opens again', () => {
+  it('is at the end at once when the closed panel opens again, also after scrolling up', () => {
+    userScrollsTo(200)
     resize({ clientHeight: 0 })
     resize({ clientHeight: 300, scrollHeight: 4000 })
     expect(distance()).to.equal(0)
@@ -157,6 +158,19 @@ describe('StickToBottom', () => {
     scroller.dispatchEvent(new Event('scroll'))
     run(60)
     expect(distance()).to.equal(0)
+  })
+
+  it('keeps the lines on screen when content is added on top, and does not follow because of it', () => {
+    resize({ scrollHeight: 360 })
+    userScrollsTo(0)
+    const putBack = stick.hold()
+    resize({ scrollHeight: 2000 })
+    putBack()
+    scroller.dispatchEvent(new Event('scroll'))
+    expect(distance()).to.equal(60)
+    resize({ scrollHeight: 2100 })
+    run(60)
+    expect(distance()).to.equal(160)
   })
 
   it('follows again when the user comes back near the end or asks for it', () => {

@@ -40,6 +40,16 @@ export default class StickToBottom {
     this.report()
   }
 
+  /** Call before content is added on top; the returned function puts the lines on screen back in place */
+  public hold(): () => void {
+    const fromEnd = this.scroller.scrollHeight - this.scroller.scrollTop
+    return () => {
+      this.scroller.scrollTop = this.scroller.scrollHeight - fromEnd
+      // Not a move of the user, which near the end would follow it again
+      this.lastTop = this.scroller.scrollTop
+    }
+  }
+
   public destroy(): void {
     this.stop()
     this.observer?.disconnect()
@@ -90,10 +100,11 @@ export default class StickToBottom {
     const wasClosed = !this.lastHeight
     this.lastHeight = clientHeight
     if (!clientHeight) return
+    // A panel that opens again starts at its end, wherever the user was before
+    if (wasClosed) return this.toBottom(true)
     if (this.following) {
-      if (wasClosed) this.jump()
       // What the input would cover moves up together with it, without a delay
-      else if (hidden > 0) this.scroller.scrollTop += hidden
+      if (hidden > 0) this.scroller.scrollTop += hidden
       this.follow()
     }
     this.lastTop = this.scroller.scrollTop
@@ -123,8 +134,9 @@ export default class StickToBottom {
     let step = 0
     let last = performance.now()
     const move = (now: number): void => {
-      if (this.distance <= 1) return this.jump()
-      velocity = 0.56 * velocity + 0.064 * this.distance
+      const { distance } = this
+      if (distance <= 1) return this.jump()
+      velocity = 0.56 * velocity + 0.064 * distance
       step += velocity * Math.max(0, (now - last) / FRAME_MS)
       last = now
       const before = this.scroller.scrollTop

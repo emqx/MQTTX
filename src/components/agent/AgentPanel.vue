@@ -1431,9 +1431,7 @@ export default class AgentPanel extends Vue {
   private onShowChange() {
     this.emitStatus()
     // Connections may have been renamed or created outside the Agent; history shows the current names
-    if (!this.showAgent) return
-    this.refreshConnections()
-    this.scrollToBottom(true)
+    if (this.showAgent) this.refreshConnections()
   }
 
   private created() {
