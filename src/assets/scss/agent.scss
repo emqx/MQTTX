@@ -653,7 +653,7 @@
   .chat-content {
     line-height: 1.8;
 
-    // Headings stay close to the body size: a chat reply is not a document
+    // Headings are bold text in the body size: a chat reply is not a document
     h1,
     h2,
     h3,
@@ -661,21 +661,10 @@
     h5,
     h6 {
       color: var(--color-text-title);
+      font-size: inherit;
       font-weight: 600;
-      line-height: 1.45;
-      margin: var(--agent-space-6) 0 var(--agent-space-3);
-    }
-    h1 {
-      font-size: 16px;
-    }
-    h2 {
-      font-size: 15px;
-    }
-    h3,
-    h4,
-    h5,
-    h6 {
-      font-size: 14px;
+      line-height: inherit;
+      margin: var(--agent-space-6) 0 var(--agent-space-2);
     }
     p {
       margin: 0 0 var(--agent-space-4);
@@ -727,13 +716,11 @@
         margin: 0;
       }
     }
-    // Wide tables scroll inside a rounded wrapper without breaking native table layout
+    // Wide tables scroll inside a wrapper without breaking native table layout
     .md-table-wrap {
       max-width: 100%;
       overflow-x: auto;
-      margin: var(--agent-space-4) 0;
-      border: 1px solid var(--color-border-default);
-      border-radius: var(--agent-radius-sm);
+      margin: var(--agent-space-3) 0 var(--agent-space-4);
     }
     table {
       width: 100%;
@@ -744,18 +731,19 @@
       th,
       td {
         border-bottom: 1px solid var(--color-border-default);
-        border-right: 1px solid var(--color-border-default);
         padding: 8px 12px;
         text-align: left;
+        &:first-child {
+          padding-left: 0;
+        }
         &:last-child {
-          border-right: 0;
+          padding-right: 0;
         }
       }
       tr:last-child td {
         border-bottom: 0;
       }
       th {
-        background: var(--color-bg-primary);
         color: var(--color-text-title);
         font-weight: 600;
       }
