@@ -37,9 +37,24 @@ For models with adjustable reasoning, choose a level below the model list or in 
 
 When you switch models, MQTTX selects the closest supported level. The level appears next to the model name unless set to Auto.
 
+### Set the reply style
+
+Starting from v1.14.2, adjust the replies in Settings > MQTTX Agent:
+
+- **Reply preset**: Choose the style and focus of the replies: None, Concise (default), Professional, Physical AI, or Embodied AI.
+- **Custom instructions**: Add your own requirements in up to 2,000 characters, such as “I use MQTT 5.0. Write sample code in C.” They take priority over the preset.
+- **Thinking**: Normal (default) shows only the status and duration; click it to read the thinking. Verbose always shows the thinking.
+
+The preset and the custom instructions apply from your next message. Custom instructions are sent to your model provider, so keep credentials out of them.
+
+### Use input suggestions
+
+Starting from v1.14.2, the current model suggests your next message after each reply and shows it as gray text in the empty input. Press `Tab` to fill it in, then edit or send it. Each suggestion uses a few extra tokens. To turn this off, go to Settings > MQTTX Agent > Input suggestions.
+
 ## Give the Agent useful context
 
-- Type `@` to select a connection with `↑`, `↓`, and `Enter`. The current connection appears first. A green dot means connected. MQTTX sends the connection name and ID to the model and asks it to read the connection before using it.
+- Starting from v1.14.2, the connection you are viewing appears above the input and is sent with your message. Click `×` to remove it.
+- Type `@` to select other connections with `↑`, `↓`, and `Enter`. They replace the current connection. A green dot means connected. MQTTX sends the connection name and ID to the model and asks it to read the connection before using it.
 - Type `/` to choose a Skill for tasks such as connection diagnostics or code generation. The MQTTX CLI Skill suggests commands for you to run in a terminal.
 - Paste a screenshot, drag a file into the chat, or click 📎. Your provider receives up to 64 KB per text file. To send images, choose a model that supports image input.
 
@@ -87,6 +102,8 @@ For connecting, subscribing, publishing (Plaintext, JSON, Base64, or Hex), sched
 > Connect Factory Demo, subscribe to `factory/+/telemetry`, and show the latest messages.
 
 Confirm the connection status, subscription list, and received messages on the connection page.
+
+Starting from v1.14.2, the Agent can also send several messages at once as a [batch](./pub-sub.md#batch-messages). Batch publishing is off by default, and the Agent asks for approval before turning it on.
 
 ### Control a device
 
