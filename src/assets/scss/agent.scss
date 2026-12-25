@@ -34,11 +34,11 @@
     border-radius: var(--agent-radius-xs);
     font-size: 12px;
     font-weight: 500;
-    line-height: 1;
+    /* The names hide their overflow, which cuts the lower part of letters such as "g" at a line height of 1 */
+    line-height: 1.5;
   }
 
-  /* One dot for every "connected" marker: the composer button, the chips and the mention rows */
-  .pill .on-dot,
+  /* One dot for every "connected" marker: the chips and the mention rows */
   .chip-dot,
   .mention-dot {
     flex: none;
@@ -50,9 +50,6 @@
   .chip-dot.off,
   .mention-dot.off {
     background: var(--color-text-light);
-  }
-  .pill .on-dot.off {
-    background: var(--color-text-tips);
   }
 
   position: fixed;
@@ -663,7 +660,6 @@
       color: var(--color-text-title);
       font-size: inherit;
       font-weight: 600;
-      line-height: inherit;
       margin: var(--agent-space-6) 0 var(--agent-space-2);
     }
     p {
@@ -1942,8 +1938,6 @@
   .chip-name {
     min-width: 0;
     max-width: 180px;
-    /* The hidden overflow cuts the lower part of letters such as "g" at the line height of the shell */
-    line-height: 1.5;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -2125,23 +2119,6 @@
     border-color: #e6a23c80;
     color: var(--agent-amber);
     background: #e6a23c10;
-  }
-  /* The "@ current connection" button speaks the same language as the connection chip */
-  .pill.ctx {
-    max-width: 180px;
-    min-width: 0;
-    flex: 0 1 auto;
-  }
-  .pill.ctx .ctx-at {
-    flex: none;
-    color: var(--color-text-default);
-  }
-  .pill.ctx .ctx-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--color-text-title);
   }
   /* Composer queue (inspired by AI Elements Queue) */
   .composer-queue {

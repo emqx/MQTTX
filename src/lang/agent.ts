@@ -1072,14 +1072,6 @@ export default {
       hu: 'Kapcsolat eltávolítása',
       ko: '연결 제거',
     },
-    current: {
-      zh: '提及当前连接',
-      en: 'Mention the current connection',
-      tr: 'Mevcut bağlantıdan söz et',
-      ja: '現在の接続を指定',
-      hu: 'A jelenlegi kapcsolat említése',
-      ko: '현재 연결 언급',
-    },
   },
   changeModel: {
     zh: '切换模型',

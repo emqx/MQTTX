@@ -96,8 +96,6 @@
             :disabled="isSending || isResponseStream || compacting"
             :is-response-streaming="isResponseStream"
             :permission-mode="permissionMode"
-            :connection-name="currentConnectionName"
-            :connected="currentConnected"
             :model="model"
             :agent-reasoning="agentReasoning"
             :connections="connectionMentions"
@@ -349,14 +347,6 @@ export default class AgentPanel extends Vue {
 
   get runningConversationId(): string | null {
     return this.isResponseStream ? this.conversationId : null
-  }
-
-  get currentConnectionName(): string {
-    return connectionBridge.current()?.record.name || ''
-  }
-
-  get currentConnected(): boolean {
-    return isConnectionConnected(this.activeConnection, this.currentConnectionId)
   }
 
   /** Id of the connection the user is looking at, so its mention is listed first */

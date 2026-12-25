@@ -268,15 +268,6 @@
           <span class="mode-label">{{ modeLabel }}</span>
           <i class="caret el-icon-arrow-down"></i>
         </button>
-        <button
-          v-if="connectionName && !currentConnectionMentioned"
-          class="pill ctx"
-          :title="$t('agent.mentions.current')"
-          @click="mentionCurrentConnection"
-        >
-          <i class="on-dot" :class="{ off: !connected }"></i>
-          <span class="ctx-name" :title="connectionName"><span class="ctx-at">@</span>{{ connectionName }}</span>
-        </button>
         <agent-context-meter
           :tokens="contextTokens"
           :window="contextWindow"
@@ -399,8 +390,6 @@ export default class AgentComposer extends Vue {
   @Prop({ default: false }) readonly disabled!: boolean
   @Prop({ default: false }) readonly isResponseStreaming!: boolean
   @Prop({ default: 'ask' }) readonly permissionMode!: PermissionMode
-  @Prop({ default: '' }) readonly connectionName!: string
-  @Prop({ default: false }) readonly connected!: boolean
   @Prop({ default: '' }) readonly model!: string
   @Prop({ default: DEFAULT_AGENT_REASONING }) readonly agentReasoning!: AgentReasoning
   /** Connections offered by the `@` menu */
@@ -575,11 +564,6 @@ export default class AgentComposer extends Vue {
     return filterConnections(this.mentionQuery?.query ?? '', this.connections, this.currentConnectionId)
   }
 
-  /** The chip above the input already shows the current connection, so its button would only repeat it */
-  get currentConnectionMentioned(): boolean {
-    return this.selectedConnections.some((selected) => selected.id === this.currentConnectionId)
-  }
-
   private connectionEndpointOf(connection: ConnectionMention): string {
     return connectionEndpoint(connection)
   }
@@ -667,15 +651,6 @@ export default class AgentComposer extends Vue {
 
   private removeConnection(id: string) {
     this.selectedConnections = this.selectedConnections.filter((connection) => connection.id !== id)
-  }
-
-  /** The "@ current connection" button mentions the connection the user is looking at */
-  private mentionCurrentConnection() {
-    if (!this.currentConnectionId || !this.connectionName) return
-    this.selectConnection({ id: this.currentConnectionId, name: this.connectionName })
-    this.closeMenus()
-    // The button is gone now, and the question comes next
-    this.focus()
   }
 
   /** The `@word` is only complete once the IME composition ended */
