@@ -603,15 +603,16 @@
   }
 
   // Markdown in replies
+  // A reply is split into one block per paragraph, so only its outer edges drop their margin
+  .message-render > .chat-content:first-child > :first-child {
+    margin-top: 0;
+  }
+  .message-render > .chat-content:last-child > :last-child {
+    margin-bottom: 0;
+  }
   .chat-content {
     line-height: 1.8;
 
-    > :first-child {
-      margin-top: 0;
-    }
-    > :last-child {
-      margin-bottom: 0;
-    }
     // Headings stay close to the body size: a chat reply is not a document
     h1,
     h2,
