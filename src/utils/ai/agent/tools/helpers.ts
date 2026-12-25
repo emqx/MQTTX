@@ -1,15 +1,12 @@
 import time from '@/utils/time'
+import { BROKER_CREDENTIALS, readAgentFields } from '../connectionFields'
 
 export const MASKED = '***'
 export const PAYLOAD_LIMIT = 2000
 
 export const hasCredentials = (record: ConnectionModel): boolean =>
   Boolean(
-    record.username ||
-      record.password ||
-      record.ca ||
-      record.cert ||
-      record.key ||
+    BROKER_CREDENTIALS.some((name) => record[name as keyof ConnectionModel]) ||
       record.properties?.authenticationMethod ||
       record.properties?.authenticationData?.length,
   )
@@ -21,17 +18,8 @@ export const truncatePayload = (payload: string): { payload: string; truncated?:
 /** Removes secrets from a connection record before it is returned to the model */
 export const sanitizeConnection = (record: ConnectionModel, connected: boolean) => ({
   id: record.id,
-  name: record.name,
-  host: record.host,
-  port: record.port,
-  protocol: record.protocol,
-  // WebSocket query strings can contain access tokens.
-  path: record.path?.split(/[?#]/, 1)[0],
-  clientId: record.clientId,
+  ...readAgentFields(record),
   hasCredentials: hasCredentials(record),
-  mqttVersion: record.mqttVersion,
-  clean: record.clean,
-  keepalive: record.keepalive,
   ssl: record.ssl,
   connected,
   subscriptions: (record.subscriptions ?? []).map((sub) => ({

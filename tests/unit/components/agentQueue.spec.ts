@@ -218,7 +218,7 @@ describe('Agent conversation queue', () => {
     composer.draft = message('draft B')
     const prompt = panel.requestCredentials(panel.gate, getDefaultRecord(), false, {
       toolCallId: 'login',
-      focus: 'default',
+      fields: [],
     })
     panel.aiAgent.onUsage({ totalTokens: 12, inputTokens: 10, outputTokens: 2 })
     oldAgent.onUsage({ totalTokens: 99 })

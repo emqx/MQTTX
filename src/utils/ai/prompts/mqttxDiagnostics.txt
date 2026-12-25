@@ -5,7 +5,7 @@ Work through the steps below in order and stop as soon as you have the root caus
 ## 1. Collect the facts
 
 - `get_app_context` for the current page, connection and applied script.
-- `get_connection` for host, port, protocol, path, MQTT version, clientId, TLS, keepalive, clean session, credentials presence (`hasCredentials`) and the saved subscriptions.
+- `get_connection` for host, port, protocol, path, MQTT version, clientId, TLS, keepalive, clean session, proxy, credentials presence (`hasCredentials`) and the saved subscriptions.
 - Reproduce once with `connect` (or subscribe/publish) and use the available error and reason codes. Keep private error details on the device.
 
 ## 2. Classify the failure from the error
@@ -54,7 +54,7 @@ Work through the steps below in order and stop as soon as you have the root caus
 ## 5. Conclude
 
 - State the root cause, the evidence (which log line, which reason code, which certificate field) and the concrete fix.
-- Offer `update_connection` for connection settings. Set `changes.requestCredentials: true` for login details or `changes.configureTls: true` for TLS settings. The user enters values in the private setup card. Never ask for them in a message.
+- Offer `update_connection` for connection settings. Name login details, certificates and TLS settings in `changes.askUser`. The user enters the values on the private form. Never ask for them in a message.
 - To cross-check outside MQTTX, load the MQTTX CLI skill with `use_skill('mqttx_cli', reference: 'troubleshooting')` and give the user an equivalent command to run on another machine.
 
 Rules: never print passwords, private key contents or tokens; the log tools already redact secrets. Distinguish "connected", "subscription accepted", "published" and "message observed" — they are four different facts.

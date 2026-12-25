@@ -3,36 +3,29 @@ import { tool, ToolSet } from 'ai'
 import { getDefaultRecord, getMQTTProtocol, getUrl } from '@/utils/mqttUtils'
 import type { AgentToolDeps, CredentialRequest } from './types'
 import { ApprovalContext, requestApproval } from '../approval'
+import {
+  agentFieldShape,
+  summarizeAgentFields,
+  USER_FIELDS,
+  USER_FIELD_NAMES,
+  writeAgentFields,
+} from '../connectionFields'
 import { hasCredentials, now, sanitizeConnection } from './helpers'
 import { findGroup } from './groups'
 import { emitAgentDataChanged } from '../agentEvents'
 import { provisionZeroEmqx } from '../zeroEmqx'
 
-const PROTOCOLS = ['mqtt', 'mqtts', 'ws', 'wss'] as const
-const DEFAULT_PORTS: Record<(typeof PROTOCOLS)[number], number> = { mqtt: 1883, mqtts: 8883, ws: 8083, wss: 8084 }
+const DEFAULT_PORTS: Record<Protocol, number> = { mqtt: 1883, mqtts: 8883, ws: 8083, wss: 8084 }
 
 const createSchema = z.strictObject({
-  name: z.string().describe('Display name of the connection'),
-  host: z
-    .string()
-    .regex(/^[^/\\?#@\s]+$/)
-    .describe('Broker hostname or IP address, without a URL or credentials'),
-  port: z.number().int().min(1).max(65535).optional().describe('Broker port; defaults depend on the protocol'),
-  protocol: z.enum(PROTOCOLS).optional().describe('Transport protocol, default mqtt'),
-  path: z
-    .string()
-    .regex(/^[^?#]*$/)
+  ...agentFieldShape,
+  askUser: z
+    .array(z.enum(USER_FIELD_NAMES))
     .optional()
-    .describe('WebSocket path without query parameters, only for ws and wss'),
-  clientId: z.string().optional(),
-  requestCredentials: z
-    .boolean()
-    .optional()
-    .describe('Ask the user to enter login details privately. Never ask for credentials in chat.'),
-  configureTls: z.boolean().optional().describe('Open certificate settings for TLS setup or changes.'),
-  mqttVersion: z.enum(['3.1.1', '5.0']).optional().describe('MQTT protocol version, default 5.0'),
-  clean: z.boolean().optional().describe('Clean session / clean start'),
-  keepalive: z.number().int().min(0).optional().describe('Keep alive in seconds'),
+    .describe(
+      'Settings that the user fills in on a private form in the chat. Never ask for their values in chat. ' +
+        USER_FIELD_NAMES.map((name) => `${name}: ${USER_FIELDS[name].description}`).join('; '),
+    ),
   groupId: z
     .string()
     .nullable()
@@ -51,15 +44,9 @@ const cancelled = { denied: true, message: 'The request was cancelled. No change
 
 /** The private form also approves the public edits submitted in the same call. */
 const changeSummary = (fields: ConnectionInput): string =>
-  [
-    fields.clientId !== undefined && `Client ID ${fields.clientId}`,
-    fields.mqttVersion && `MQTT ${fields.mqttVersion}`,
-    fields.clean !== undefined && `Clean ${fields.clean}`,
-    fields.keepalive !== undefined && `Keep Alive ${fields.keepalive}s`,
-    fields.groupId !== undefined && `Group ${fields.groupId ?? '/'}`,
-  ]
-    .filter(Boolean)
-    .join(', ')
+  [...summarizeAgentFields(fields), ...(fields.groupId === undefined ? [] : [`Group ${fields.groupId ?? '/'}`])].join(
+    ', ',
+  )
 
 /** The user is in the connection form; the agent must not touch connections then */
 const assertNotEditing = (deps: AgentToolDeps): void => {
@@ -104,7 +91,11 @@ const confirmConnection = async (
   current?: ConnectionModel,
 ): Promise<boolean> => {
   if (abortSignal?.aborted) return false
-  if (input.configureTls && !draft.ssl) throw new Error('Choose mqtts or wss before configuring TLS.')
+  const fields = [...(input.askUser ?? [])]
+  for (const name of fields) {
+    const { requires } = USER_FIELDS[name]
+    if (requires && !requires.test(draft)) throw new Error(requires.hint)
+  }
   const changedBroker = !!current && getUrl(current) !== getUrl(draft)
   // Query parameters and enhanced authentication can carry secrets the card cannot edit.
   if (
@@ -130,16 +121,23 @@ const confirmConnection = async (
     })
   }
 
-  if (input.requestCredentials || input.configureTls || resetCredentials || (!current && draft.ssl)) {
+  // A proxy sees what the connection sends, so a new one never gets saved credentials without the user's confirmation.
+  let newProxy: CredentialRequest['newProxy']
+  if (current && draft.socksProxy && draft.socksProxy !== current.socksProxy) {
+    const { username, encryptedPassword } = current.socksProxy ?? {}
+    newProxy = username || encryptedPassword ? 'replaced' : 'added'
+    const sendsSecrets = !changedBroker && (hasCredentials(current) || /[?#]/.test(current.path))
+    if (!fields.length && (newProxy === 'replaced' || sendsSecrets)) fields.push('proxyUsername')
+  }
+
+  if (fields.length || resetCredentials || (!current && draft.ssl)) {
     if (!deps.requestCredentials) return false
-    let focus: CredentialRequest['focus'] = 'default'
-    if (input.configureTls) focus = 'tls'
-    else if (current && !changedBroker) focus = 'password'
     approval?.onAwaiting(toolCallId, 'awaiting-credentials')
     const saved = await deps
       .requestCredentials(draft, changedBroker, {
         toolCallId,
-        focus,
+        fields,
+        newProxy,
         previousName: current?.name !== draft.name ? current?.name : undefined,
         changes: changeSummary(input),
       })
@@ -224,28 +222,28 @@ export const createConnectionTools = (deps: AgentToolDeps, approval?: ApprovalCo
     title: 'Create connection',
     description:
       'Create a new MQTT connection configuration and open it in MQTTX. The connection is not connected; call connect afterwards. ' +
-      'Use requestCredentials for sign-in or configureTls for certificates. TLS connections require confirmation in the chat input area.',
+      'List login details, certificates and TLS settings in askUser. TLS connections require confirmation in the chat input area.',
     inputSchema: createSchema,
     execute: async (input, options) => {
       assertNotEditing(deps)
       const data = createSchema.parse(input)
-      const { requestCredentials, configureTls, groupId, ...fields } = data
+      const { askUser, groupId, ...fields } = data
       const protocol = fields.protocol ?? 'mqtt'
       if (groupId) {
         const groups = (await deps.services.collectionService.getAll()) ?? []
         if (!findGroup(groups, groupId)) throw new Error(`Group ${groupId} not found`)
       }
-      const record: ConnectionModel = {
+      const defaults: ConnectionModel = {
         ...getDefaultRecord(),
-        ...fields,
         protocol,
-        port: fields.port ?? DEFAULT_PORTS[protocol],
+        port: DEFAULT_PORTS[protocol],
         ssl: isTlsProtocol(protocol),
         // ConnectionService stores the group as parentId; the model keeps no groupId field
         parentId: groupId ?? null,
         createAt: now(),
         updateAt: now(),
       }
+      const record = writeAgentFields(defaults, fields)
       if (!(await confirmConnection(deps, approval, options, record, data))) return cancelled
       const created = await saveConnection(deps, record)
       return { connectionId: created.id, name: created.name }
@@ -293,7 +291,7 @@ export const createConnectionTools = (deps: AgentToolDeps, approval?: ApprovalCo
     title: 'Update connection',
     description:
       'Update a connection while the user is not editing it. Changes take effect the next time it connects. ' +
-      'Use changes.requestCredentials for login details or changes.configureTls for certificates and TLS settings.',
+      'List login details, certificates and TLS settings that the user has to fill in in changes.askUser.',
     inputSchema: updateSchema,
     execute: async (input, options) => {
       assertNotEditing(deps)
@@ -302,14 +300,14 @@ export const createConnectionTools = (deps: AgentToolDeps, approval?: ApprovalCo
       if (!current) throw new Error(`Connection ${connectionId} not found`)
       const currentProtocol = getMQTTProtocol(current)
       const protocol = changes.protocol ?? currentProtocol
-      const { requestCredentials, configureTls, groupId, ...recordChanges } = changes
-      const next: ConnectionModel = {
+      const { askUser, groupId, ...recordChanges } = changes
+      const base: ConnectionModel = {
         ...current,
-        ...recordChanges,
         protocol,
-        port: changes.port ?? (protocol === currentProtocol ? current.port : DEFAULT_PORTS[protocol]),
+        port: protocol === currentProtocol ? current.port : DEFAULT_PORTS[protocol],
         ssl: isTlsProtocol(protocol),
       }
+      const next = writeAgentFields(base, recordChanges)
       if (!(await confirmConnection(deps, approval, options, next, changes, current))) return cancelled
       const latest = await deps.services.connectionService.get(connectionId, { remember: false })
       if (options.abortSignal?.aborted) return cancelled

@@ -3,7 +3,7 @@ import { EventEmitter } from 'events'
 import { createConnectionTools } from '@/utils/ai/agent/tools/connections'
 import { createBatchTools } from '@/utils/ai/agent/tools/batch'
 import { createMessagingTools } from '@/utils/ai/agent/tools/messaging'
-import { AgentToolDeps } from '@/utils/ai/agent/tools/types'
+import { AgentToolDeps, CredentialRequest } from '@/utils/ai/agent/tools/types'
 import { ConnectionView } from '@/utils/ai/agent/connectionBridge'
 import { withTimeout } from '@/utils/ai/agent/tools/helpers'
 import { encodeBatchPayload } from '@/utils/batchPublishing'
@@ -11,7 +11,20 @@ import { encodeBatchPayload } from '@/utils/batchPublishing'
 type FakeClient = EventEmitter & { connected: boolean }
 
 describe('MQTT tools', () => {
-  const privateFields = ['username', 'password', 'ca', 'cert', 'key', 'rejectUnauthorized', 'ALPNProtocols', 'certType']
+  const privateFields = [
+    'username',
+    'password',
+    'ca',
+    'cert',
+    'key',
+    'rejectUnauthorized',
+    'ALPNProtocols',
+    'certType',
+    'socksProxy',
+    'proxyUsername',
+    'proxyPassword',
+    'proxyCa',
+  ]
   const connection = {
     id: 'c1',
     name: 'Local EMQX',
@@ -243,7 +256,7 @@ describe('MQTT tools', () => {
     })
 
     it('lets the user fill in the draft without adding credentials to the tool call or result', async () => {
-      const input = { connectionId: 'c1', changes: { requestCredentials: true } }
+      const input = { connectionId: 'c1', changes: { askUser: ['password'] } }
       deps.requestCredentials = async (draft, changedBroker) => {
         expect(changedBroker).to.equal(false)
         draft.password = 'local-only'
@@ -251,7 +264,7 @@ describe('MQTT tools', () => {
       }
       const result = await createConnectionTools(deps).update_connection.execute!(input, {} as any)
       expect(updateCalls[0].password).to.equal('local-only')
-      expect(updateCalls[0]).not.to.have.property('requestCredentials')
+      expect(updateCalls[0]).not.to.have.property('askUser')
       expect(JSON.stringify({ input, result })).not.to.include('local-only')
       expect(connection.password).to.equal('secret')
     })
@@ -268,7 +281,7 @@ describe('MQTT tools', () => {
     })
 
     it('does not save when cancelled, interrupted or no private form is available', async () => {
-      expect(await create({ requestCredentials: true })).to.include({ denied: true })
+      expect(await create({ askUser: ['password'] })).to.include({ denied: true })
       deps.requestCredentials = async () => false
       expect(await create({ protocol: 'wss' })).to.include({ denied: true })
       const controller = new AbortController()
@@ -276,7 +289,7 @@ describe('MQTT tools', () => {
         controller.abort()
         return true
       }
-      expect(await update({ requestCredentials: true, groupId: null }, controller.signal)).to.include({ denied: true })
+      expect(await update({ askUser: ['password'], groupId: null }, controller.signal)).to.include({ denied: true })
       expect(createCalls).to.be.empty
       expect(updateCalls).to.be.empty
       expect(updateCollectionCalls).to.be.empty
@@ -354,7 +367,7 @@ describe('MQTT tools', () => {
         deps.services.connectionService.get = async () => ({ ...connection, host: 'other.example' })
         return true
       }
-      const error = await update({ requestCredentials: true }).catch((reason: Error) => reason)
+      const error = await update({ askUser: ['password'] }).catch((reason: Error) => reason)
       expect(error).to.be.an('error').with.property('message').that.includes('changed')
       expect(updateCalls).to.be.empty
     })
@@ -364,14 +377,95 @@ describe('MQTT tools', () => {
         throw new Error('local-only')
       }
       deps.requestCredentials = fail
-      expect(await create({ requestCredentials: true })).to.include({ denied: true })
+      expect(await create({ askUser: ['password'] })).to.include({ denied: true })
       deps.requestCredentials = async () => true
       deps.services.connectionService.create = fail
       deps.services.connectionService.update = fail
       for (const call of [create, update]) {
-        const error = await call({ requestCredentials: true }).catch((reason: Error) => reason)
+        const error = await call({ askUser: ['password'] }).catch((reason: Error) => reason)
         expect(error).to.be.an('error').with.property('message').that.does.not.include('local-only')
       }
+    })
+
+    describe('proxy', () => {
+      const proxy = { type: 'socks5' as const, host: 'proxy.example', port: 1080 }
+      const saved = { ...proxy, username: 'proxy-user', encryptedPassword: 'cipher' }
+      const anonymous = { ...connection, username: '', password: '', ca: '', cert: '', key: '' }
+      const useConnection = (record: ConnectionModel) => {
+        deps.services.connectionService.get = async () => record
+      }
+      let requests: CredentialRequest[]
+
+      beforeEach(() => {
+        requests = []
+        deps.requestCredentials = async (_draft, _changedBroker, options) => {
+          requests.push(options)
+          return true
+        }
+      })
+
+      it('reports the address and whether a password is saved, but no login details', async () => {
+        const read = async (record: ConnectionModel) => {
+          useConnection(record)
+          return createConnectionTools(deps).get_connection.execute!({ connectionId: 'c1' }, {} as any) as any
+        }
+        const result = await read({ ...connection, socksProxy: { ...saved, ca: '/local/ca.crt' } })
+        expect(result.proxy).to.deep.equal({ ...proxy, hasPassword: true })
+        expect(JSON.stringify(result)).not.to.match(/proxy-user|cipher|local/)
+        expect((await read(connection)).proxy).to.equal(null)
+      })
+
+      it('creates a connection through a proxy and removes the proxy again', async () => {
+        await create({ proxy })
+        expect(createCalls[0].socksProxy).to.deep.equal(proxy)
+        expect(createCalls[0]).not.to.have.property('proxy')
+        useConnection({ ...connection, socksProxy: saved })
+        await update({ proxy: null })
+        expect(updateCalls[0].socksProxy).to.equal(null)
+        expect(requests).to.be.empty
+      })
+
+      it('keeps the login details for the same address and drops them for another one', async () => {
+        useConnection({ ...anonymous, socksProxy: saved })
+        await update({ proxy, keepalive: 30 })
+        expect(updateCalls[0].socksProxy).to.deep.equal(saved)
+        expect(requests).to.be.empty
+        for (const change of [{ type: 'http' }, { host: 'other.example' }, { port: 1081 }]) {
+          await update({ proxy: { ...proxy, ...change } })
+          expect(updateCalls[updateCalls.length - 1].socksProxy).to.deep.equal({ ...proxy, ...change })
+        }
+        expect(requests.map(({ newProxy }) => newProxy)).to.deep.equal(['replaced', 'replaced', 'replaced'])
+      })
+
+      it('lets the user confirm a proxy that would receive saved credentials', async () => {
+        deps.getPermissionMode = () => 'auto'
+        await update({ proxy })
+        expect(requests).to.have.length(1)
+        expect(requests[0]).to.deep.include({ fields: ['proxyUsername'], newProxy: 'added' })
+        useConnection(anonymous)
+        await update({ proxy })
+        expect(requests).to.have.length(1)
+        expect(updateCalls).to.have.length(2)
+      })
+
+      it('rejects an invalid address and a private setting that the connection cannot use', async () => {
+        for (const change of [{ host: 'user:pass@proxy.example' }, { port: 0 }, { username: 'private' }]) {
+          const error = await create({ proxy: { ...proxy, ...change } }).catch((reason: Error) => reason)
+          expect(error).to.be.an('error')
+        }
+        const inputs = [
+          { askUser: ['proxyPassword'] },
+          { askUser: ['proxyCa'], proxy },
+          { askUser: ['ca'] },
+          { askUser: ['token'] },
+        ]
+        for (const input of inputs) {
+          const error = await create(input).catch((reason: Error) => reason)
+          expect(error).to.be.an('error')
+        }
+        expect(requests).to.be.empty
+        expect(createCalls).to.be.empty
+      })
     })
 
     it('keeps the custom port when the protocol is unchanged', async () => {

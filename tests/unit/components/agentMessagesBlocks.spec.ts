@@ -77,7 +77,7 @@ describe('AgentMessages.buildBlocks', () => {
           type: 'tool',
           toolCallId: 'b',
           toolName: 'update_connection',
-          input: { changes: { requestCredentials: true } },
+          input: { changes: { askUser: ['password'] } },
           credentials: true,
           state: 'awaiting-credentials',
         },

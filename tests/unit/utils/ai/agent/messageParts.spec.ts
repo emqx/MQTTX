@@ -134,10 +134,10 @@ describe('messageParts', () => {
         type: 'tool-call',
         toolCallId: 'c1',
         toolName: 'update_connection',
-        input: { connectionId: 'c', changes: { username: 'private', key: '/local/key', requestCredentials: true } },
+        input: { connectionId: 'c', changes: { username: 'private', key: '/local/key', askUser: ['password'] } },
         dynamic: true,
       })
-      expect((parts[0] as any).input).to.deep.equal({ connectionId: 'c', changes: { requestCredentials: true } })
+      expect((parts[0] as any).input).to.deep.equal({ connectionId: 'c', changes: { askUser: ['password'] } })
     })
 
     it('should keep the full input of other tools', () => {

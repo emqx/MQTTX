@@ -171,7 +171,7 @@ describe('Agent credential approval flow', () => {
     await ordinary
     expect(saved[0].keepalive).to.equal(50)
     const first = update('first', { host: 'other.example' })
-    const second = update('second', { requestCredentials: true })
+    const second = update('second', { askUser: ['password'] })
     await tick()
     expect(wrapper.findAll('form')).to.have.length(1)
     expect(wrapper.text()).to.contain('other.example')
@@ -225,7 +225,7 @@ describe('Agent credential approval flow', () => {
       reads.push(options)
       return read(id, options)
     }
-    const changes = { name: 'Office', protocol: 'mqtts', configureTls: true, keepalive: 90 }
+    const changes = { name: 'Office', protocol: 'mqtts', askUser: ['ca'], keepalive: 90 }
     const pending = update('tls', changes)
     await tick()
     expect(wrapper.text()).to.contain('Test → Office')
@@ -238,7 +238,7 @@ describe('Agent credential approval flow', () => {
 
   it('does not overwrite a connection edited while the private form was open', async () => {
     const update = await updateTool()
-    const pending = update('edit', { requestCredentials: true })
+    const pending = update('edit', { askUser: ['password'] })
     await tick()
     connection = { ...connection, updateAt: 'changed' }
     wrapper.find('#agent-password').setValue('replacement')
@@ -281,7 +281,7 @@ describe('Agent credential approval flow', () => {
     expect(wrapper.find('form').exists()).to.equal(false)
     vm.conversations = [{ id: 'old' }, { id: 'new' }]
     vm.startCancelled = false
-    const next = vm.requestCredentials(vm.gate, getDefaultRecord(), false, { toolCallId: 'new', focus: 'default' })
+    const next = vm.requestCredentials(vm.gate, getDefaultRecord(), false, { toolCallId: 'new', fields: [] })
     await vm.finishWithMessage({ conversationId: 'old', content: '' }, gate, 'complete')
     expect(wrapper.find('form').exists()).to.equal(true)
     cancelPrompt()
