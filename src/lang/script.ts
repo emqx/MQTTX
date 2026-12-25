@@ -48,7 +48,7 @@ export default {
     ko: '스키마',
   },
   test: {
-    zh: '测 试',
+    zh: '测试',
     en: 'Test',
     tr: 'Test',
     ja: 'テスト',

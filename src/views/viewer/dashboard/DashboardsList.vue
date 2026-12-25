@@ -55,10 +55,10 @@
       </el-tree>
       <contextmenu :visible.sync="menuVisible" v-bind="menuConfig" :anchor="menuAnchor">
         <a href="javascript:;" class="context-menu__item" @click="handleEdit">
-          <i class="iconfont icon-edit"></i>{{ $t('common.edit') }}
+          <i class="iconfont icon-edit"></i><span class="label-gap">{{ $t('common.edit') }}</span>
         </a>
         <a href="javascript:;" class="context-menu__item danger" @click="handleDelete">
-          <i class="iconfont icon-delete"></i>{{ $t('common.delete') }}
+          <i class="iconfont icon-delete"></i><span class="label-gap">{{ $t('common.delete') }}</span>
         </a>
       </contextmenu>
     </div>

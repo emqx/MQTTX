@@ -30,7 +30,7 @@
               @keyup.esc.native="cancelEditTopbar"
             />
             <el-button size="small" type="primary" @click="handleSaveDashboardEdit">
-              {{ $t('common.save') }}
+              <span class="label-gap">{{ $t('common.save') }}</span>
             </el-button>
             <el-button size="small" class="cancel-button" @click="cancelEditTopbar">
               {{ $t('common.cancel') }}

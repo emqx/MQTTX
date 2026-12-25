@@ -190,7 +190,8 @@
                     <i class="iconfont icon-bytes-statistics"></i>{{ $t('viewer.trafficMonitor') }}
                   </el-dropdown-item>
                   <el-dropdown-item command="disconnect" :disabled="!clientConnected">
-                    <i class="el-icon-switch-button"></i>{{ $t('connections.disconnect') }}
+                    <i class="el-icon-switch-button"></i
+                    ><span class="label-gap">{{ $t('connections.disconnect') }}</span>
                   </el-dropdown-item>
                   <el-dropdown-item class="delete-item" command="deleteConnect" divided>
                     <i class="iconfont icon-delete"></i>{{ $t('connections.deleteConnect') }}
@@ -331,7 +332,7 @@
             <i class="iconfont icon-copy"></i>{{ $t('common.copyTarget', { target: 'Topic' }) }}
           </a>
           <a href="javascript:;" class="context-menu__item danger" @click="handleDeleteMessage">
-            <i class="iconfont icon-delete"></i>{{ $t('common.delete') }}
+            <i class="iconfont icon-delete"></i><span class="label-gap">{{ $t('common.delete') }}</span>
           </a>
         </contextmenu>
       </div>

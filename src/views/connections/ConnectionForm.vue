@@ -17,12 +17,14 @@
         </a>
       </div>
       <div class="body">
-        <h2>{{ oper === 'create' ? $t('common.new') : $t('common.edit') }}</h2>
+        <h2>
+          <span class="label-gap">{{ oper === 'create' ? $t('common.new') : $t('common.edit') }}</span>
+        </h2>
       </div>
       <div class="tail">
         <div class="connect-btn-group">
           <a href="javascript:;" @click="handleSave('connect')" class="connect-btn">
-            {{ $t('connections.connectBtn') }}
+            <span class="label-gap">{{ $t('connections.connectBtn') }}</span>
           </a>
           <el-dropdown trigger="click" @command="handleActionCommand">
             <a href="javascript:;" class="dropdown-btn">
