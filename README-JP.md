@@ -83,7 +83,7 @@ macOS では [Homebrew](https://formulae.brew.sh/cask/mqttx) でもインスト�
 brew install --cask mqttx
 ```
 
-1. MQTTX を開き、左側のサイドバーの `+` をクリックし、フォームの必須項目を入力します。
+1. MQTTX を開き、接続リスト上部の `+` から**新しい接続**を選び、フォームの必須項目を入力します。
 2. ブローカーのアドレスを入力し、`Connect` をクリックします。独自のブローカー、または [EMQX Cloud](https://www.emqx.com/en/cloud) が提供する無料の[パブリック MQTT 5.0 ブローカー](https://www.emqx.com/en/mqtt/public-mqtt5-broker) `broker.emqx.io`（TCP ポート `1883`、TLS ポート `8883`）を使用できます。
 3. トピックをサブスクライブし、同じトピックに JSON メッセージをパブリッシュします。受信した内容がメッセージ一覧に表示されます。
 
