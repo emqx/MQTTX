@@ -139,11 +139,7 @@
       <div v-if="!compacting && (isSending || streamingBlocks.length)" class="turn-agent is-streaming">
         <div class="avatar"><agent-icon :size="16" colored /></div>
         <div class="agent-content">
-          <agent-thinking
-            v-if="isSending && !hasReasoningPart(streamingMessage)"
-            :reasoning="''"
-            :is-streaming="true"
-          />
+          <agent-thinking v-if="isSending" :reasoning="''" :is-streaming="true" />
           <block-render
             v-for="(block, index) in streamingBlocks"
             :key="index"
@@ -258,10 +254,6 @@ export default class AgentMessages extends Vue {
     const blocks = AgentMessages.buildBlocks(message, false)
     AgentMessages.blockCache.set(message, blocks)
     return blocks
-  }
-
-  private hasReasoningPart(message: AgentMessage | null): boolean {
-    return (message?.parts ?? []).some((part) => part.type === 'reasoning')
   }
 
   static blockCache = new WeakMap<AgentMessage, any[]>()

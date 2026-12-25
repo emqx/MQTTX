@@ -70,7 +70,7 @@
             ref="messages"
             :messages="messages"
             :streaming-message="streamingMessage"
-            :is-sending="isSending && isResponseStream"
+            :is-sending="isResponseStream && !streamingMessage"
             :connection-names="connectionNames"
             :error-message="errorMessage"
             :compacting="compacting"
@@ -1197,8 +1197,6 @@ export default class AgentPanel extends Vue {
     this.updateFrame = window.requestAnimationFrame(() => {
       this.updateFrame = null
       if (this.pendingStreamMessage) {
-        // Together with the first part of the reply: a moment without either row would move the list up
-        this.isSending = false
         this.streamingMessage = this.pendingStreamMessage
         this.syncConnectionNames(this.pendingStreamMessage)
       }
@@ -1229,20 +1227,18 @@ export default class AgentPanel extends Vue {
     } else if (!hasContent || !this.conversations.some((conversation) => conversation.id === targetId)) {
       return
     }
+    const saved: AgentMessage = { ...responseMessage, id: getAgentMessageId() }
     // A stopped reply may still be saved in its original chat, but cannot advance another queue.
     if (hasContent) {
       const { agentMessageService, agentConversationService } = useServices()
-      const saved: AgentMessage = { ...responseMessage, id: getAgentMessageId() }
       await agentMessageService.create(saved)
       if (targetId) await agentConversationService.touch(targetId)
-      // Nothing may wait from here until the streamed copy is removed, or the reply shows twice for a moment.
-      // Only show it if the user is still looking at the conversation it belongs to
-      if (gate === this.gate && targetId && targetId === this.conversationId) {
-        this.messages.push(saved)
-      }
     }
+    // Only show it if the user is still looking at the conversation it belongs to
     if (gate !== this.gate || targetId !== this.conversationId) return
     this.refreshConnectionsQuietly()
+    // Both in one step, or the reply shows twice or not at all for a moment
+    if (hasContent) this.messages.push(saved)
     this.resetResponseState()
     void this.refreshContextUsage()
 

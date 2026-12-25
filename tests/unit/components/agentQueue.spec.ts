@@ -63,44 +63,23 @@ const createPanel = () => {
 }
 
 describe('Agent reply in the list', () => {
-  it('shows that it waits until the first part of the reply takes its place', async () => {
-    const { panel } = createPanel()
-    const { requestAnimationFrame } = window
-    let showUpdate!: FrameRequestCallback
-    window.requestAnimationFrame = (callback) => {
-      showUpdate = callback
-      return 1
-    }
-    try {
-      await panel.generateAIResponse()
-      panel.aiAgent.onUpdate({ parts: [{ type: 'reasoning', text: 'thinking' }] })
-      expect([panel.isSending, panel.streamingMessage]).to.deep.equal([true, null])
-      showUpdate(0)
-      expect(panel.isSending).to.equal(false)
-      expect(panel.streamingMessage.parts).to.have.length(1)
-    } finally {
-      window.requestAnimationFrame = requestAnimationFrame
-    }
-  })
   it('swaps the streamed copy for the saved reply in one step', async () => {
     const { panel } = createPanel()
     const originalGet = Container.get
-    let touched!: () => void
-    const touch = () => new Promise<void>((resolve) => (touched = resolve))
     const shown = () => [panel.messages.length, Boolean(panel.streamingMessage)]
+    const seen: unknown[] = []
     try {
-      ;(Container as any).get = () => ({ create: async () => undefined, touch })
+      ;(Container as any).get = () => ({ create: async () => undefined, touch: async () => seen.push(shown()) })
       await panel.generateAIResponse()
       panel.streamingMessage = { parts: [{ type: 'text', text: 'Done' }] }
-      const finished = panel.aiAgent.onComplete({ conversationId: 'A', content: 'Done' })
-      await new Promise((resolve) => setTimeout(resolve))
-      expect(shown()).to.deep.equal([0, true])
-      touched()
-      await finished
-      expect(shown()).to.deep.equal([1, false])
+      await panel.aiAgent.onComplete({ conversationId: 'A', content: 'Done' })
     } finally {
       Container.get = originalGet
     }
+    expect([...seen, shown()]).to.deep.equal([
+      [0, true],
+      [1, false],
+    ])
   })
 })
 
