@@ -2,14 +2,12 @@ import settingsTexts from '@/lang/settings'
 
 export const AGENT_INSTRUCTION_PRESETS = ['concise', 'professional', 'physicalAI', 'embodiedAI'] as const
 
-export type AgentInstructionPreset = (typeof AGENT_INSTRUCTION_PRESETS)[number]
-
 /**
  * What is stored. A preset is stored by name only, so an improved preset text also reaches the users
  * who chose it. A text the user wrote or edited is `custom`.
  */
 export interface AgentInstructions {
-  preset: AgentInstructionPreset | 'custom'
+  preset: (typeof AGENT_INSTRUCTION_PRESETS)[number] | 'custom'
   /** The user's own text, also kept while a preset is active */
   text: string
 }

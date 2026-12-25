@@ -698,8 +698,6 @@
       </el-row>
       <el-divider></el-divider>
 
-      <AgentInstructionsDialog :visible.sync="showAgentInstructions" />
-
       <el-row class="settings-item" type="flex" justify="space-between" align="middle">
         <el-col :span="20">
           <label>{{ $t('settings.agentSuggestion') }}</label>
@@ -723,6 +721,8 @@
         </el-col>
       </el-row>
       <el-divider></el-divider>
+
+      <AgentInstructionsDialog :visible.sync="showAgentInstructions" />
     </div>
 
     <MCP-settings v-if="enableAgent" />
