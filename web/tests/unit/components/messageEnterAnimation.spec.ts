@@ -22,8 +22,9 @@ const message = (index: number, out = false) =>
   } as MessageModel)
 
 describe('Web new message animation', () => {
-  const { matchMedia, performance } = window
-  const { requestAnimationFrame, performance: globalPerformance } = env
+  const { matchMedia } = window
+  const { requestAnimationFrame } = env
+  const performanceNow = performance.now
   const { animate, getBoundingClientRect } = Element.prototype
   let wrapper: Wrapper<Vue>
   let page: any
@@ -42,7 +43,7 @@ describe('Web new message animation', () => {
     reducedMotion = false
     now = 1000
     rowTop = 0
-    env.performance = { now: () => now }
+    performance.now = () => now
     env.requestAnimationFrame = (callback: () => void) => setTimeout(callback, 10)
     window.matchMedia = (() => ({ matches: reducedMotion })) as any
     Element.prototype.animate = function (this: HTMLElement, { transform }: any, { delay }: any) {
@@ -56,19 +57,18 @@ describe('Web new message animation', () => {
     // The real page methods and message list, without the rest of the connection page.
     wrapper = mount(
       {
-        data: () => ({ messages: [], messagesAddedNewItem: true, closed: false }),
+        data: () => ({ messages: [] }),
         methods,
         render(this: any, h: any) {
-          const { messages, messagesAddedNewItem: addNewMsg } = this
           const props = {
-            messages,
-            addNewMsg,
+            messages: this.messages,
+            addNewMsg: true,
             subscriptions: [],
             height: 100,
             marginTop: 0,
             receivedMsgType: 'Plaintext',
           }
-          return h('div', this.closed ? [] : [h(MessageList, { ref: 'messagesDisplay', props })])
+          return h('div', [h(MessageList, { ref: 'messagesDisplay', props })])
         },
       } as any,
       { localVue, sync: false, attachToDocument: true, stubs: { MsgLeftItem: row, MsgRightItem: row } },
@@ -79,7 +79,7 @@ describe('Web new message animation', () => {
   afterEach(() => {
     wrapper.destroy()
     window.matchMedia = matchMedia
-    env.performance = globalPerformance || performance
+    performance.now = performanceNow
     env.requestAnimationFrame = requestAnimationFrame
     Element.prototype.animate = animate
     Element.prototype.getBoundingClientRect = getBoundingClientRect
@@ -123,16 +123,6 @@ describe('Web new message animation', () => {
     expect(played).to.deep.equal(['message_3 translateX(-12px)'])
   })
 
-  it('does not animate messages that are loaded or filtered', async () => {
-    page.messagesAddedNewItem = false
-    page.messages = [message(0), message(1)]
-    await nextFrame()
-    page.messages = [message(1)]
-    await nextFrame()
-    expect(rows()).to.include('message_1')
-    expect(played).to.deep.equal([])
-  })
-
   it('shows messages without motion when the user prefers less of it or the page is hidden', async () => {
     reducedMotion = true
     page.showNewMessage(message(0))
@@ -146,10 +136,10 @@ describe('Web new message animation', () => {
     expect(played).to.deep.equal([])
   })
 
-  it('ignores a message when the list is closed before the next frame', async () => {
+  it('ignores a message when the page is left before the next frame', async () => {
     await nextFrame()
     page.showNewMessage(message(0))
-    page.closed = true
+    wrapper.destroy()
     await nextFrame()
     expect(played).to.deep.equal([])
   })

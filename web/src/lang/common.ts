@@ -129,11 +129,6 @@ export default {
     en: 'Advanced Config',
     ja: '詳細設定',
   },
-  copy: {
-    zh: '复制',
-    en: 'Copy',
-    ja: 'コピー',
-  },
 
   copyTarget: {
     zh: '复制 {target}',
