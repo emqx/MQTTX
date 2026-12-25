@@ -1,9 +1,6 @@
 <template>
   <div class="viewer-view rightbar">
-    <div class="titlebar flex items-center">
-      <h1>{{ $t('viewer.viewer') }}</h1>
-      <el-tag class="ml-2" size="mini" type="info">Beta</el-tag>
-    </div>
+    <h1 class="titlebar">{{ $t('viewer.viewer') }}</h1>
     <div class="viewer-view-tabs">
       <el-tabs v-model="activeTab" @tab-click="handleTabClick">
         <el-tab-pane :label="$t('viewer.topicsTree')" name="TopicTree"></el-tab-pane>
