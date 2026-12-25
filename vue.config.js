@@ -17,7 +17,10 @@ module.exports = {
     // Merge with the electron-builder externals (typeorm, mqtt, ...) instead of replacing them.
     // `@ai-sdk/mistral` dynamically imports the optional `livekit-client` peer for realtime voice.
     config.externals(
-      [config.get('externals'), { vm2: 'commonjs vm2', 'livekit-client': 'commonjs livekit-client' }].filter(Boolean),
+      [
+        config.get('externals'),
+        { zlib: 'commonjs zlib', vm2: 'commonjs vm2', 'livekit-client': 'commonjs livekit-client' },
+      ].filter(Boolean),
     )
     // The AI SDK v5+ packages rely on package `exports` subpaths that webpack 4
     // cannot resolve, so resolve them with Node, which honors `exports` and finds

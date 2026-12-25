@@ -735,6 +735,14 @@ export default {
     hu: 'Üzenet küldése',
     ko: '메시지 발행',
   },
+  gzipLimitExceeded: {
+    zh: 'GZIP 解压后的消息超过 {limit} MiB，已跳过该消息。',
+    en: 'Skipped a GZIP message because its decompressed size exceeded {limit} MiB.',
+    ja: 'GZIP 解凍後のサイズが {limit} MiB を超えたため、メッセージをスキップしました。',
+    tr: 'Açılan GZIP mesajı {limit} MiB sınırını aştığı için atlandı.',
+    hu: 'A kitömörített GZIP-üzenet mérete meghaladta a(z) {limit} MiB-os korlátot, így kimaradt.',
+    ko: 'GZIP 압축 해제 후 크기가 {limit} MiB를 초과하여 메시지를 건너뛰었습니다.',
+  },
   receivedMsg: {
     zh: '接收消息',
     en: 'Received message',

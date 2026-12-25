@@ -269,7 +269,7 @@ import historyMessageHeaderService from '@/utils/api/historyMessageHeaderService
 import historyMessagePayloadService from '@/utils/api/historyMessagePayloadService'
 import { jsonParse, jsonStringify } from '@/utils/jsonUtils'
 import getErrorReason from '@/utils/mqttErrorReason'
-import { gunzipIfCompressed } from '@/utils/gzip'
+import { GZIP_LIMIT_MIB, GzipLimitError, gunzipIfCompressed } from '@/utils/gzip'
 
 type MessageType = 'all' | 'received' | 'publish'
 type CommandType = 'searchByTopic' | 'disconnect' | 'deleteConnect'
@@ -856,6 +856,12 @@ export default class ConnectionsDetail extends Vue {
     })
   }
 
+  private warnGzipLimit = _.throttle(
+    () => this.$message.warning(this.$t('connections.gzipLimitExceeded', { limit: GZIP_LIMIT_MIB }) as string),
+    3000,
+    { trailing: false },
+  )
+
   private onMessageArrived(id: string) {
     return (topic: string, payload: Buffer, packet: IPublishPacket) => {
       const { qos, retain, properties } = packet
@@ -863,6 +869,10 @@ export default class ConnectionsDetail extends Vue {
         try {
           payload = gunzipIfCompressed(payload)
         } catch (error) {
+          if (error instanceof GzipLimitError) {
+            this.warnGzipLimit()
+            return
+          }
           this.$message.warning(`${this.$t('connections.receivedMsg')} ${error.toString()}`)
         }
       }

@@ -435,7 +435,7 @@ import { jsonStringify } from '@/utils/jsonUtils'
 import { LeftValues, BodyTopValues, MsgTopValues, DetailLeftValues } from '@/utils/styles'
 import getErrorReason from '@/utils/mqttErrorReason'
 import { isLargeData } from '@/utils/data'
-import { gunzipIfCompressed } from '@/utils/gzip'
+import { GZIP_LIMIT_MIB, gunzipIfCompressed } from '@/utils/gzip'
 import { serializeAvroToBuffer, deserializeBufferToAvro } from '@/utils/avro'
 import { globalEventBus } from '@/utils/globalEventBus'
 import { AGENT_DATA_CHANGED, AgentDataChangedPayload } from '@/utils/ai/agent/agentEvents'
@@ -1532,6 +1532,12 @@ export default class ConnectionsDetail extends Vue {
     this.$log.info(`Script removed successfully from ${this.record.name}@${this.record.host}`)
   }
 
+  private warnGzipLimit = _.throttle(
+    () => this.$message.warning(this.$t('connections.gzipLimitExceeded', { limit: GZIP_LIMIT_MIB }) as string),
+    3000,
+    { trailing: false },
+  )
+
   /*
    * Handles the processing of received MQTT messages
    * according to the specified schema, type, and user-defined function
@@ -1591,6 +1597,10 @@ export default class ConnectionsDetail extends Vue {
         gzipDecompressed = decompressedPayload !== payload
         payload = decompressedPayload
       } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') {
+          this.warnGzipLimit()
+          return
+        }
         gzipError = (e as Error).toString()
       }
     }
