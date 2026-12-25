@@ -16,10 +16,6 @@ use std::time::{Duration, Instant};
 use tokio::sync::{watch, Notify};
 use tokio::time::{interval, sleep, Interval, MissedTickBehavior};
 
-// Connection and publish benchmarks mostly receive small control packets.
-// FlowSDK grows the buffer on demand, independently of the MQTT packet limit.
-const CONTROL_BUFFER_SIZE: usize = 1500;
-
 #[derive(Default)]
 struct Stats {
     connected: AtomicU64,
@@ -267,7 +263,8 @@ where
                 tokio::spawn(async move {
                     tokio::select! {
                         biased;
-                        _ = shutdown.changed() => client.disconnect().await,
+                        // Keep the large SDK disconnect future out of each idle task.
+                        _ = shutdown.changed() => Box::pin(client.disconnect()).await,
                         _ = work => {}
                     }
                 });
@@ -439,7 +436,7 @@ async fn conn(c: BenchConnCmd, stats: &Arc<Stats>) -> i32 {
         connect_user_properties: c.user_properties.clone(),
         req_response_info: c.bench.req_response_info,
         inflight: 1,
-        parser_buffer_size: Some(CONTROL_BUFFER_SIZE),
+        compact: true,
     };
     let p = match plan(c.common, c.bench, session) {
         Ok(p) => p,
@@ -495,7 +492,7 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
         connect_user_properties: c.conn_user_properties.clone(),
         req_response_info: c.bench.req_response_info,
         inflight: c.max_inflight.min(u16::MAX as u32) as u16,
-        parser_buffer_size: Some(CONTROL_BUFFER_SIZE),
+        compact: true,
     };
     let p = match plan(c.common, c.bench, session) {
         Ok(p) => p,
@@ -618,7 +615,7 @@ async fn subscribe(c: BenchSubCmd, stats: &Arc<Stats>) -> i32 {
         connect_user_properties: c.conn_user_properties.clone(),
         req_response_info: c.bench.req_response_info,
         inflight: 1,
-        parser_buffer_size: None,
+        compact: false,
     };
     let p = match plan(c.common, c.bench, session) {
         Ok(p) => p,

@@ -171,7 +171,7 @@ pub async fn conn(mut c: ConnCmd) -> i32 {
         connect_user_properties: c.user_properties,
         req_response_info: c.req_response_info,
         inflight: 32,
-        parser_buffer_size: None,
+        compact: false,
     };
     let (_client, mut el) = match client::create(&c.common, &session, &conn).await {
         Ok(v) => v,
@@ -302,7 +302,7 @@ pub async fn publish(mut c: PubCmd) -> i32 {
         connect_user_properties: c.conn_user_properties.clone(),
         req_response_info: c.req_response_info,
         inflight: 32,
-        parser_buffer_size: None,
+        compact: false,
     };
     let (client, mut el) = match client::create(&c.common, &session, &conn).await {
         Ok(v) => v,
@@ -494,7 +494,7 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
         connect_user_properties: c.conn_user_properties.clone(),
         req_response_info: c.req_response_info,
         inflight: 32,
-        parser_buffer_size: None,
+        compact: false,
     };
     let (client, mut el) = match client::create(&c.common, &session, &conn).await {
         Ok(v) => v,

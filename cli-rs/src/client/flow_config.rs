@@ -51,8 +51,10 @@ pub(super) fn options(
         .receive_maximum(session.inflight.max(1))
         .max_incoming_packet_size(incoming_maximum.min(MAX_PACKET) as usize)
         .max_outgoing_packet_count(usize::from(session.inflight).max(64));
-    if let Some(size) = session.parser_buffer_size {
-        options = options.parser_buffer_size(size);
+    if session.compact {
+        // Enough for common CONNACKs and several ACKs. FlowSDK grows the
+        // buffer on demand, independently of the MQTT packet size limit.
+        options = options.parser_buffer_size(256);
     }
     if conn.protocol == "mqtts" {
         options = options.rustls_tls_config(tls(common)?);
