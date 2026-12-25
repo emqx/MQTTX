@@ -18,7 +18,7 @@
     </button>
     <div class="steps-collapse">
       <div class="steps-collapse-inner">
-        <div class="step-list" :class="{ 'has-rail': steps.length > 1 }">
+        <div class="step-list">
           <agent-step
             v-for="step in steps"
             :key="step.toolCallId"

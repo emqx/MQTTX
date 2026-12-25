@@ -1,14 +1,12 @@
 <template>
   <div class="step" :class="[part.state, { open: expanded, 'is-terminal': toolMeta.terminalOutput }]">
     <button class="step-row" type="button" :aria-expanded="String(expanded)" @click="toggle">
-      <span class="step-rail" aria-hidden="true">
-        <span class="st" :class="part.state">
-          <i v-if="part.state === 'done'" class="el-icon-check"></i>
-          <i v-else-if="part.state === 'error'" class="el-icon-close"></i>
-          <i v-else-if="part.state === 'denied'" class="el-icon-circle-close"></i>
-          <span v-else-if="part.state === 'awaiting-approval'" class="st-dot-warn"></span>
-          <i v-else class="el-icon-loading"></i>
-        </span>
+      <span class="st" :class="part.state" aria-hidden="true">
+        <i v-if="part.state === 'done'" class="el-icon-check"></i>
+        <i v-else-if="part.state === 'error'" class="el-icon-close"></i>
+        <i v-else-if="part.state === 'denied'" class="el-icon-circle-close"></i>
+        <span v-else-if="part.state === 'awaiting-approval'" class="st-dot-warn"></span>
+        <i v-else class="el-icon-loading"></i>
       </span>
       <i class="step-cat-ico" :class="toolMeta.icon" aria-hidden="true"></i>
       <span class="label" :class="{ shimmer: part.state === 'running' }" v-html="label"></span>

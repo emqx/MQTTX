@@ -1238,7 +1238,6 @@
     min-height: 0;
   }
   .step {
-    position: relative;
     border-top: 1px solid var(--color-border-default);
   }
   .step-row {
@@ -1256,26 +1255,6 @@
   }
   .step-row:hover {
     background: var(--color-bg-primary);
-  }
-  .step-rail {
-    position: relative;
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 16px;
-    align-self: stretch;
-  }
-  /* Vertical ChainOfThought connector line between consecutive steps */
-  .step-list.has-rail .step:not(:last-child)::after {
-    content: '';
-    position: absolute;
-    left: 19.5px;
-    top: 26px;
-    bottom: -10px;
-    width: 1px;
-    background: var(--color-border-default);
-    pointer-events: none;
-    z-index: 1;
   }
   .step-cat-ico {
     flex: none;
@@ -1461,7 +1440,7 @@
     width: 16px;
     height: 16px;
     display: grid;
-    place-items: center;
+    place-content: center;
     flex: none;
   }
   .st i {
@@ -2742,10 +2721,6 @@
   &.is-full .suggestions {
     gap: var(--agent-space-4);
   }
-  &.is-narrow .suggestions {
-    grid-template-columns: 1fr;
-    gap: var(--agent-space-2);
-  }
   // The permission pill keeps its icon and tooltip so the connection chip has room
   &.is-narrow .pill.mode .mode-label {
     display: none;
@@ -2767,6 +2742,10 @@
     flex-direction: column;
     gap: var(--agent-space-1);
     min-width: 0;
+    &.is-narrow .suggestions {
+      grid-template-columns: 1fr;
+      gap: var(--agent-space-2);
+    }
     padding: 14px;
     border: 1px solid var(--color-border-default);
     border-radius: var(--agent-radius-md);
@@ -2866,16 +2845,16 @@
     font-size: 16px; /* el-icon-position: 13.2x13.2 */
     line-height: 1;
   }
-  /* Step states: ~12px ink */
+  /* Step states: ~10px ink */
   .st .el-icon-check {
-    font-size: 16px; /* 12.3x8.9 */
+    font-size: 14px; /* 10.8x7.8 */
   }
   .st .el-icon-close {
-    font-size: 20px; /* 12.1x12.1 */
+    font-size: 16px; /* 9.7x9.7 */
   }
   .st .el-icon-circle-close,
   .st .el-icon-loading {
-    font-size: 14px; /* 12.3x12.3 */
+    font-size: 12px; /* 10.5x10.5 */
   }
   .attachment-ico i {
     font-size: 16px;
