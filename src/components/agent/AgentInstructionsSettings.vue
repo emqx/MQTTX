@@ -14,7 +14,7 @@
       </el-col>
       <el-col :span="6">
         <el-select
-          class="fit-select"
+          class="settings-options"
           size="mini"
           :value="agentInstructions.preset"
           :disabled="disabled"

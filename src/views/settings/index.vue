@@ -651,7 +651,7 @@
         </el-col>
         <el-col :span="4">
           <el-select
-            class="fit-select"
+            class="settings-options"
             size="mini"
             :value="agentThinkingDisplay"
             :disabled="!enableAgent"
@@ -670,6 +670,7 @@
         </el-col>
         <el-col :span="6">
           <el-select
+            class="settings-options"
             size="mini"
             :value="agentPermissionMode"
             :disabled="!enableAgent"
@@ -1254,19 +1255,22 @@ export default class Settings extends Vue {
     gap: 8px;
   }
 
-  .settings-options {
-    ::v-deep .el-input__inner {
+  ::v-deep .settings-options {
+    max-width: 100%;
+
+    .el-input__inner {
+      // As wide as the chosen option, up to the width of the column
+      field-sizing: content;
+      width: auto;
+      min-width: 108px;
+      max-width: 100%;
       border: none;
       background: transparent;
       font-size: $font-size--body;
       color: var(--color-text-default);
     }
 
-    &.el-select {
-      width: 108px;
-    }
-
-    &.el-select ::v-deep .el-input .el-select__caret {
+    &.el-select .el-input .el-select__caret {
       color: var(--color-text-default);
     }
   }
@@ -1288,12 +1292,6 @@ export default class Settings extends Vue {
   // Element's control icons are <i> too.
   ::v-deep i {
     font-size: 16px;
-  }
-  // As wide as the chosen option
-  ::v-deep .fit-select .el-input__inner {
-    field-sizing: content;
-    width: auto;
-    min-width: 84px;
   }
   .settings-btn {
     width: 90px;

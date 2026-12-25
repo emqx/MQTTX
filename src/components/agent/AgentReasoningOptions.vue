@@ -1,7 +1,7 @@
 <template>
   <el-select
     :key="model"
-    class="fit-select"
+    class="settings-options"
     size="mini"
     v-bind="$attrs"
     :value="current"
