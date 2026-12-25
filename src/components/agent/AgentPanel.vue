@@ -138,6 +138,7 @@ import { Getter } from 'vuex-class'
 import fs from 'fs'
 import path from 'path'
 import { app, dialog, getCurrentWindow } from '@electron/remote'
+import { MessageBox } from 'element-ui'
 import { getAgentMessageId } from '@/utils/idGenerator'
 import useServices from '@/database/useServices'
 import AgentHeader from './AgentHeader.vue'
@@ -766,9 +767,12 @@ export default class AgentPanel extends Vue {
   private async renameConversation(id: string) {
     const current = this.conversations.find((conversation) => conversation.id === id)
     try {
-      const result = (await this.$prompt(this.$t('agent.renamePrompt') as string, this.$t('agent.rename') as string, {
-        inputValue: current?.title || '',
-      })) as unknown as { value: string }
+      // Not `this.$prompt`: the app does not install it, and the missing method would look like a cancelled dialog
+      const result = (await MessageBox.prompt(
+        this.$t('agent.renamePrompt') as string,
+        this.$t('agent.rename') as string,
+        { inputValue: current?.title || '' },
+      )) as unknown as { value: string }
       await this.applyRename(id, ((result.value as string) || '').slice(0, 80))
     } catch {
       // cancelled

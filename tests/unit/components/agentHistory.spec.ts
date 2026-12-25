@@ -2,7 +2,7 @@ import '../mocks/browserStorage'
 import { expect } from 'chai'
 import fs from 'fs'
 import path from 'path'
-import { Card, Popover } from 'element-ui'
+import { Card, MessageBox, Popover } from 'element-ui'
 import { mount, Wrapper } from '@vue/test-utils'
 import { Vue } from 'vue-property-decorator'
 import { compile, parseComponent } from 'vue-template-compiler'
@@ -188,6 +188,24 @@ describe('Agent history', () => {
       }
       expect(sidebar.emitted()).to.deep.include({ select: [['a']], rename: [['a']], delete: [['a']] })
       sidebar.destroy()
+    })
+
+    it('should ask for the new title and save it', async () => {
+      const saved: string[][] = []
+      const panel = { ...methods, ...mocks, conversations, applyRename: async (...args: string[]) => saved.push(args) }
+      const renamed = methods.renameConversation.call(panel, 'a')
+      await settle()
+
+      const input = document.querySelector('.el-message-box__input input') as HTMLInputElement | null
+      expect(input?.value).to.equal('Active chat')
+      input!.value = 'New title'
+      input!.dispatchEvent(new Event('input'))
+      await settle()
+      ;(document.querySelector('.el-message-box__btns .el-button--primary') as HTMLElement).click()
+      await renamed
+      MessageBox.close()
+
+      expect(saved).to.deep.equal([['a', 'New title']])
     })
   })
 })
