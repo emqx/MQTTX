@@ -1268,6 +1268,13 @@ export default class Settings extends Vue {
       background: transparent;
       font-size: $font-size--body;
       color: var(--color-text-default);
+      // Without a border, the text and the arrow are what lines up with the other rows
+      text-align: right;
+      padding-right: 22px;
+    }
+
+    .el-input__suffix {
+      right: -5px;
     }
 
     &.el-select .el-input .el-select__caret {
