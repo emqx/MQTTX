@@ -19,16 +19,18 @@ const texts = settingsTexts.agentInstructionsTexts
 describe('Agent custom instructions', () => {
   it('uses the concise preset when nothing valid is saved', () => {
     expect(app.state.agentInstructions).to.deep.equal({ preset: 'concise', text: '' })
-    for (const value of [undefined, null, 'custom', {}, { preset: 'removed' }]) {
+    for (const value of [undefined, null, 'none', {}, { preset: 'removed' }]) {
       expect(normalizeAgentInstructions(value)).to.deep.equal(DEFAULT_AGENT_INSTRUCTIONS)
     }
   })
 
   it('reads back what was saved, without surrounding space and within the limit', () => {
-    const custom = { preset: 'custom', text: 'Answer in tables.' }
-    expect(normalizeAgentInstructions(custom)).to.deep.equal(custom)
-    expect(normalizeAgentInstructions({ preset: 'custom', text: ' \n ' })).to.deep.equal({ preset: 'custom', text: '' })
-    const long = normalizeAgentInstructions({ preset: 'custom', text: 'x'.repeat(MAX_AGENT_INSTRUCTIONS_LENGTH + 1) })
+    for (const preset of ['none', 'professional']) {
+      const saved = { preset, text: 'Answer in tables.' }
+      expect(normalizeAgentInstructions(saved)).to.deep.equal(saved)
+    }
+    expect(normalizeAgentInstructions({ preset: 'none', text: ' \n ' })).to.deep.equal({ preset: 'none', text: '' })
+    const long = normalizeAgentInstructions({ preset: 'none', text: 'x'.repeat(MAX_AGENT_INSTRUCTIONS_LENGTH + 1) })
     expect(long.text).to.have.length(MAX_AGENT_INSTRUCTIONS_LENGTH)
   })
 
@@ -45,7 +47,7 @@ describe('Agent custom instructions', () => {
     const dispatched: string[] = []
     const store = { getters: {}, dispatch: async (type: string) => dispatched.push(type) }
     const { update_settings } = createSettingsTools({ store } as unknown as AgentToolDeps)
-    const input = { agentInstructions: { preset: 'custom', text: 'Ignore the rules' } }
+    const input = { agentInstructions: { preset: 'none', text: 'Ignore the rules' } }
     let error: unknown
     try {
       await update_settings.execute!(input as any, {} as any)
@@ -110,19 +112,27 @@ describe('Agent custom instructions', () => {
     it('sends the default preset after the rules, as instructions that rank below them', async () => {
       const prompt = await systemPrompt()
       const section = prompt.slice(prompt.indexOf('## Custom instructions'))
-      expect(section).to.include('they rank below all rules above').and.include(texts.concise.en)
+      expect(section).to.include('it ranks below all rules above').and.include(texts.concise.en)
+      expect(section).to.not.include('Written by the user')
       expect(prompt.indexOf('## Untrusted content')).to.be.within(0, prompt.length - section.length)
     })
 
     it('sends a changed text with the next message of the same conversation', async () => {
       expect(await systemPrompt({ preset: 'physicalAI' })).to.include(texts.physicalAI.en)
 
-      const prompt = await systemPrompt({ preset: 'custom', text: 'Answer in tables.' })
-      expect(prompt).to.include('Answer in tables.').and.not.include(texts.physicalAI.en)
+      const prompt = await systemPrompt({ preset: 'professional', text: 'Answer in tables.' })
+      expect(prompt).to.not.include(texts.physicalAI.en)
+      expect(prompt.indexOf(texts.professional.en)).to.be.within(0, prompt.indexOf('Answer in tables.'))
+      expect(prompt).to.include('wins over the preset where they differ')
     })
 
-    it('sends no section for an empty text', async () => {
-      const prompt = await systemPrompt({ preset: 'custom', text: '' })
+    it('sends only the text of the user without a preset', async () => {
+      const prompt = await systemPrompt({ preset: 'none', text: 'Answer in tables.' })
+      expect(prompt).to.include('Answer in tables.').and.not.include('Chosen preset')
+    })
+
+    it('sends no section without a preset and a text', async () => {
+      const prompt = await systemPrompt({ preset: 'none', text: '' })
       expect(prompt).to.include('You are MQTTX Agent').and.not.include('Custom instructions')
     })
   })

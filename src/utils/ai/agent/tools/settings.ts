@@ -50,7 +50,7 @@ const WRITABLE: Record<SettingKey, string> = {
  * Readable but deliberately not writable: the agent must not change its own reasoning, limits or the
  * running model, enableHardwareAcceleration needs an app restart, debug logging exposes packets, and
  * the "summary" batch storage mode drops message data, which the Settings page confirms with the user.
- * The custom instructions are in neither list: the system prompt already contains them, and only the
+ * The reply preset and the custom instructions are in neither list: the system prompt already contains them, and only the
  * user may change them.
  */
 const READ_ONLY = [
@@ -135,7 +135,7 @@ export const createSettingsTools = (deps: AgentToolDeps): ToolSet => ({
       'Cannot be changed: model, agentReasoning, agentPermissionMode and agentMaxSteps (they affect the running ' +
       'reply or the agent itself), enableHardwareAcceleration (needs an app restart) and batchStorageMode ' +
       '(can discard message data); ' +
-      'the API key, the API host, enableAgent and the custom instructions of the user are never touched. ' +
+      'the API key, the API host, enableAgent, the reply preset and the custom instructions are never touched. ' +
       'Unknown keys are rejected. ' +
       'When the user asks for one of these, ask them to change it on the Settings page.',
     inputSchema: updateSchema,
