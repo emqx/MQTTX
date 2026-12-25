@@ -1,8 +1,9 @@
 import { expect } from 'chai'
 import path from 'path'
 import { dialog } from '@electron/remote'
-import { mount, Wrapper } from '@vue/test-utils'
+import { createLocalVue, mount, Wrapper } from '@vue/test-utils'
 import Vue from 'vue'
+import { Alert } from 'element-ui'
 import AgentCredentialCard from '@/components/agent/AgentCredentialCard.vue'
 import { getDefaultRecord } from '@/utils/mqttUtils'
 import { createCredentialPrompt } from '@/utils/ai/agent/credentialPrompt'
@@ -20,7 +21,10 @@ describe('Agent inline credential form', () => {
     options: CredentialRequest = { toolCallId: 'edit', focus: 'default' },
   ) => {
     const prompt = createCredentialPrompt(draft, changedBroker, options)
+    const localVue = createLocalVue()
+    localVue.use(Alert)
     wrapper = mount(AgentCredentialCard, {
+      localVue,
       propsData: { prompt },
       attachToDocument: true,
       sync: false,

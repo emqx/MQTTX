@@ -2,6 +2,7 @@ import { expect } from 'chai'
 import { ipcRenderer } from 'electron'
 import { createLocalVue, mount, Wrapper } from '@vue/test-utils'
 import Vue from 'vue'
+import { Alert } from 'element-ui'
 import AgentPanel from '@/components/agent/AgentPanel.vue'
 import { getDefaultRecord } from '@/utils/mqttUtils'
 import { MQTTXAgent } from '@/utils/ai/agent/MQTTXAgent'
@@ -38,8 +39,10 @@ describe('Agent credential approval flow', () => {
       },
       methods: { ...panel.methods, emitStatus: () => {} },
     }
+    const localVue = createLocalVue()
+    localVue.use(Alert)
     wrapper = mount(options, {
-      localVue: createLocalVue(),
+      localVue,
       sync: false,
       attachToDocument: true,
       stubs: {

@@ -31,15 +31,33 @@
           </div>
         </div>
         <div v-if="prompt.changes">{{ prompt.changes }}</div>
-        <div v-if="prompt.changedBroker" role="alert">{{ $t('agent.credentials.changedBroker') }}</div>
-        <div v-if="!prompt.tls" role="alert">{{ $t('agent.credentials.noTls') }}</div>
-        <div v-else-if="needsConsent" role="alert">
+        <el-alert
+          v-if="prompt.changedBroker"
+          :title="$t('agent.credentials.changedBroker')"
+          type="warning"
+          show-icon
+          :closable="false"
+        />
+        <el-alert
+          v-if="!prompt.tls"
+          :title="$t('agent.credentials.noTls')"
+          type="warning"
+          show-icon
+          :closable="false"
+        />
+        <el-alert v-else-if="needsConsent" type="warning" :closable="false">
           <label class="check">
             <input v-model="confirmedUnverified" type="checkbox" required />
             {{ $t('agent.credentials.confirmUnverified') }}
           </label>
-        </div>
-        <div v-else-if="!form.rejectUnauthorized" role="alert">{{ $t('agent.credentials.unverified') }}</div>
+        </el-alert>
+        <el-alert
+          v-else-if="!form.rejectUnauthorized"
+          :title="$t('agent.credentials.unverified')"
+          type="warning"
+          show-icon
+          :closable="false"
+        />
 
         <div v-if="section === 'certificates'" key="certificates" class="credential-files">
           <div v-for="file in fileRows" :key="file.field" class="credential-file">
@@ -103,7 +121,7 @@
             />
           </div>
         </div>
-        <div v-if="error" role="alert">{{ error }}</div>
+        <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" />
       </div>
       <div class="approval-actions">
         <span class="approval-meta"><i class="el-icon-lock"></i>{{ $t('agent.credentialCard.private') }}</span>
@@ -112,7 +130,6 @@
         </button>
         <button type="submit" class="btn primary" :disabled="saveDisabled">
           {{ $t(prompt.editing ? 'common.save' : 'connections.newConnections') }}
-          <span v-if="section === 'password'" class="kbd">↵</span>
         </button>
       </div>
     </form>
@@ -286,6 +303,21 @@ export default class AgentCredentialCard extends Vue {
     padding: 3px;
     overflow-wrap: anywhere;
     font-size: 13px;
+  }
+  .el-alert {
+    padding: 6px 10px;
+    &.el-alert--warning {
+      background: color-mix(in srgb, var(--color-main-yellow) 10%, var(--color-bg-normal));
+    }
+    &.el-alert--error {
+      background: color-mix(in srgb, var(--color-minor-red) 8%, var(--color-bg-normal));
+    }
+    .el-alert__title,
+    .el-alert__description {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.5;
+    }
   }
   .credential-header {
     display: flex;
@@ -483,9 +515,6 @@ export default class AgentCredentialCard extends Vue {
   .btn.primary:disabled {
     opacity: 0.5;
     cursor: default;
-  }
-  [role='alert'] {
-    color: var(--color-minor-red);
   }
 }
 
