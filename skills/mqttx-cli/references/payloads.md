@@ -30,6 +30,7 @@ TTY line mode trims lines. Piped multiline mode skips empty lines, bypasses form
 | `binary` | Keep bytes unchanged | Preserve a Buffer; best with per-message file saving |
 | `cbor` | JSON input encoded as CBOR | CBOR decoded to JSON text |
 | `msgpack` | JSON input encoded as MessagePack | MessagePack decoded to JSON text |
+| `sparkplug` | JSON encoded as a Sparkplug B Protobuf payload | Sparkplug B decoded to JSON with numeric `datatype` codes |
 
 For example, first run a bounded subscriber on the matching topic, then publish:
 
@@ -45,9 +46,24 @@ mqttx pub -h 127.0.0.1 -p 1883 -l mqtt -V 5.0 \
 
 Use `msgpack` similarly. Base64 publication such as `-f base64 -m 'AAEC/w=='` sends bytes, not literal Base64 text. Validate decoded bytes or structured values rather than comparing pretty-print whitespace. A decode error may emit a diagnostic and return fallback text; it is not successful decoding.
 
+### Sparkplug B
+
+Use `-f sparkplug` on both commands. The codec uses a built-in schema, so omit custom Protobuf and Avro flags. The format does not apply to `--will-message`, and `pub` rejects `-f sparkplug` with `--batch`.
+
+Start the subscriber with an external deadline, then publish from another terminal. Expect `datatype` 9 (Float) and `float_value` 25.5.
+
+```sh
+mqttx sub -h 127.0.0.1 -p 1883 -V 3.1.1 -t 'spBv1.0/plant/NDATA/pump' -f sparkplug --reconnect-period 0
+```
+
+```sh
+mqttx pub -h 127.0.0.1 -p 1883 -V 3.1.1 -t 'spBv1.0/plant/NDATA/pump' -f sparkplug --reconnect-period 0 \
+  -m '{"metrics":[{"name":"Temperature","datatype":9,"float_value":25.5}]}'
+```
+
 ## Protobuf and Avro
 
-Use one schema system at a time. Protobuf requires **both** `--protobuf-path` (`-Pp`) and `--protobuf-message-name` (`-Pmn`); Avro uses `--avsc-path` (`-Ap`). Keep the schemas consistent between publisher and subscriber. Benchmarks/simulation do not expose these schema flags.
+Use one schema system at a time. Custom Protobuf requires **both** `--protobuf-path` (`-Pp`) and `--protobuf-message-name` (`-Pmn`); Avro uses `--avsc-path` (`-Ap`). Keep the schemas consistent between publisher and subscriber. Benchmarks/simulation do not expose these schema flags.
 
 Create `reading.proto` when a minimal test schema is needed:
 

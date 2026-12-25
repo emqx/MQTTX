@@ -34,11 +34,19 @@ In the publish area, enter a subscribed topic, choose [QoS](https://www.emqx.com
 
 ![mqttx-message](/images/mqttx-message.png)
 
-Choose `Base64`, `Hex`, `JSON`, `Plaintext`, `CBOR`, or `MsgPack` in the publish area's `payload` selector. Use the format selector above the message list to decode received messages.
+Choose `Base64`, `Hex`, `JSON`, `Plaintext`, `CBOR`, `MsgPack`, or `Sparkplug B` in the publish area's `payload` selector. Use the format selector above the message list to decode received messages.
 
 > **Note:** CBOR and MsgPack are efficient binary formats that can reduce payload size compared with JSON. Both use JSON for input and output.
 
-For `Protobuf` and `Avro` encoding and decoding, open **Script > Schema**.
+Select `Sparkplug B` in the publish area and send the following JSON. MQTTX encodes it with the built-in Protobuf schema. In this example, `datatype` is `9` (Float), so the value goes in `float_value`.
+
+```json
+{"metrics":[{"name":"Temperature","datatype":9,"float_value":25.5}]}
+```
+
+Select `Sparkplug B` above the message list to decode incoming binary payloads into the same JSON structure. Will messages and batch publishing do not support this format. If you enable Batch while `Sparkplug B` is selected, MQTTX asks you to confirm the switch to `Plaintext`.
+
+For custom `Protobuf` or `Avro` schemas, open **Script > Schema**.
 
 Use the arrows in the publish area to browse previously published payloads. Right-click a message to copy its payload or topic.
 
@@ -73,7 +81,7 @@ The line below the editor shows the message count and payload size. The three li
 
 `Plaintext`, `JSON`, `Hex` and `Base64` are supported, and each line is encoded in the selected format: one complete JSON value per line, Hex as bytes such as `01 FF`, Base64 as encoded text such as `QQ==`. An empty line is an empty message; the final newline does not add one. If a line is invalid, MQTTX shows which line and does not send.
 
-> **Note:** If the current settings conflict with Batch, such as `JSON`, `CBOR` or `MsgPack` format or QoS 2, MQTTX lists the settings it needs to change when you check Batch and changes them only after you confirm. You can select `JSON` again afterwards. Keep Payload Format Indicator off.
+> **Note:** If the current settings conflict with Batch, such as `JSON`, `CBOR`, `MsgPack`, or `Sparkplug B` format or QoS 2, MQTTX lists the settings it needs to change when you check Batch and changes them only after you confirm. You can select `JSON` again afterwards. Keep Payload Format Indicator off.
 
 ### MQTT 5.0 and 3.1.1
 
