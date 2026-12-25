@@ -39,6 +39,7 @@
           <el-popover placement="top" trigger="hover" popper-class="topic-tooltip">
             <div class="topic-tooltip-content">
               <div :class="{ invisible: copySuccess }">
+                <p v-if="sub.alias">{{ $t('connections.alias') }}: {{ sub.alias }}</p>
                 <p>Topic: {{ sub.topic }}</p>
                 <p v-if="sub.subscriptionIdentifier">
                   {{ $tc('connections.subscriptionIdentifier') }}: {{ sub.subscriptionIdentifier }}
@@ -65,12 +66,13 @@
               v-clipboard:success="onCopySuccess"
               href="javascript:;"
               class="topic"
+              :aria-label="sub.alias || sub.topic"
               :style="{
                 color: topicTextColor(sub.color, theme),
               }"
               @click.stop="stopClick"
             >
-              {{ sub.alias || sub.topic }}
+              <MiddleEllipsis :text="sub.alias || sub.topic" />
             </a>
           </el-popover>
           <span class="qos">QoS {{ sub.qos }}</span>
@@ -252,6 +254,7 @@ import LeftPanel from '@/components/LeftPanel.vue'
 import MyDialog from '@/components/MyDialog.vue'
 import Contextmenu from '@/components/Contextmenu.vue'
 import KeyValueEditor from '@/components/KeyValueEditor.vue'
+import MiddleEllipsis from '@/components/MiddleEllipsis.vue'
 import { updateConnection } from '@/utils/api/connection'
 import time from '@/utils/time'
 import { getSubscriptionId } from '@/utils/idGenerator'
@@ -264,6 +267,7 @@ import { hasPersistentSession, setSubscribeMQTT5Properties } from '@/utils/subsc
     MyDialog,
     Contextmenu,
     KeyValueEditor,
+    MiddleEllipsis,
   },
 })
 export default class SubscriptionsList extends Vue {
@@ -853,8 +857,6 @@ export default class SubscriptionsList extends Vue {
         max-width: calc(100% - 55px);
         margin-left: 5px;
         display: inline-block;
-        white-space: nowrap;
-        text-overflow: ellipsis;
         overflow: hidden;
       }
       .qos {
