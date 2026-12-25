@@ -1807,9 +1807,36 @@ export default class ConnectionsDetail extends Vue {
       this.newMsgsCount = 0
       this.batchUpdateMsgs(msgs)
       this.scrollToBottom()
+      if (msgs.length === 1) this.animateNewMessage(msgs[0])
     } catch (error) {
       this.$log.error((error as Error).toString())
     }
+  }
+
+  // Left undefined so Vue does not make it reactive: it changes on every message.
+  private recentMsgTimes?: number[]
+
+  /**
+   * Slides a live message in: sent from the right, received from the left.
+   * Not a CSS class: Vue moves every kept row once the list is full, and a move replays CSS animations.
+   */
+  private animateNewMessage({ id, out }: MessageModel) {
+    const duration = 180
+    const now = performance.now()
+    const times = (this.recentMsgTimes = this.recentMsgTimes || [])
+    times.push(now)
+    if (times.length > 3) times.shift()
+    // Two at once is a publish and its echo. A third one within the same animation is a burst.
+    const isBurst = () => times.length > 2 && now - times[0] < duration
+    if (isBurst()) return
+    this.$nextTick(() => {
+      // A hidden window would keep the animations and play them all when it is shown again.
+      if (isBurst() || document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+      const from = `translateX(${out ? 12 : -12}px)`
+      document
+        .getElementById(id as string)
+        ?.animate({ opacity: [0, 1], transform: [from, 'none'] }, { duration, easing: 'ease-out' })
+    })
   }
 
   // received message
