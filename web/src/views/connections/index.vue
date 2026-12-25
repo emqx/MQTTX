@@ -9,6 +9,16 @@
               placement="bottom"
               :effect="theme !== 'light' ? 'light' : 'dark'"
               :open-delay="500"
+              :content="$t('connections.newConnections')"
+            >
+              <a href="javascript:;" class="new-connection-button" @click="toCreateConnection">
+                <i class="iconfont icon-create-new"></i>
+              </a>
+            </el-tooltip>
+            <el-tooltip
+              placement="bottom"
+              :effect="theme !== 'light' ? 'light' : 'dark'"
+              :open-delay="500"
               :content="$t('connections.hideConnections')"
             >
               <a
@@ -177,10 +187,12 @@ $collapse-duration: 0.3s;
   .left-list-tailbar {
     display: flex;
     align-items: center;
+    gap: 16px;
     margin-right: 16px;
+    .new-connection-button,
     .hide-connections-button {
       color: var(--color-text-title);
-      .icon-hide-connections {
+      .iconfont {
         font-size: 20px;
         color: var(--color-text-title);
         &:hover {

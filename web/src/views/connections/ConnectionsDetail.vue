@@ -218,7 +218,7 @@
             <i class="iconfont icon-copy"></i>{{ $t('common.copyTarget', { target: 'Topic' }) }}
           </a>
           <a href="javascript:;" class="context-menu__item danger" @click="handleDeleteMessage">
-            <i class="iconfont icon-delete"></i>{{ $t('common.delete') }}
+            <i class="iconfont icon-delete"></i><span class="label-gap">{{ $t('common.delete') }}</span>
           </a>
         </contextmenu>
       </div>
@@ -274,6 +274,9 @@ import { gunzipIfCompressed } from '@/utils/gzip'
 type MessageType = 'all' | 'received' | 'publish'
 type CommandType = 'searchByTopic' | 'disconnect' | 'deleteConnect'
 type PayloadConvertType = 'base64' | 'hex'
+
+// The list scrolls to a new message this long after rendering it.
+const SCROLL_DELAY = 100
 
 @Component({
   components: {
@@ -853,6 +856,35 @@ export default class ConnectionsDetail extends Vue {
     })
   }
 
+  // Left undefined so Vue does not make it reactive: it changes on every message.
+  private recentMsgTimes?: number[]
+
+  /** Adds a live message and slides it in: sent from the right, received from the left. */
+  private showNewMessage(message: MessageModel) {
+    this.messages.push(message)
+    const duration = 180
+    const now = performance.now()
+    const times = (this.recentMsgTimes = this.recentMsgTimes || [])
+    times.push(now)
+    if (times.length > 3) times.shift()
+    // Two at once is a publish and its echo. A third one within the same animation is a burst.
+    const isBurst = () => times.length > 2 && now - times[0] < duration
+    // A hidden page would keep the animations and play them all when it is shown again.
+    if (isBurst() || document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    // The first message also mounts the scroller, which adds its rows some ticks later but before the next frame.
+    requestAnimationFrame(() => {
+      const list = (this.$refs.messagesDisplay as MessageList | undefined)?.$el
+      const row = list?.querySelector(`[data-index="${message.id}"]`)
+      if (!list || !row || isBurst()) return
+      const needsScroll = row.getBoundingClientRect().bottom > list.getBoundingClientRect().bottom
+      const from = `translateX(${message.out ? 12 : -12}px)`
+      row.animate(
+        { opacity: [0, 1], transform: [from, 'none'] },
+        { duration, easing: 'ease-out', delay: needsScroll ? SCROLL_DELAY : 0, fill: 'backwards' },
+      )
+    })
+  }
+
   private onMessageArrived(id: string) {
     return (topic: string, payload: Buffer, packet: IPublishPacket) => {
       const { qos, retain, properties } = packet
@@ -881,9 +913,9 @@ export default class ConnectionsDetail extends Vue {
         updateConnectionMessage(connectionId, { ...receivedMessage })
         const isActiveTopicMessages = matchTopicMethod(this.activeTopic, topic)
         if (this.msgType !== 'publish' && !this.activeTopic) {
-          this.messages.push(receivedMessage)
+          this.showNewMessage(receivedMessage)
         } else if (this.activeTopic && isActiveTopicMessages && this.msgType !== 'publish') {
-          this.messages.push(receivedMessage)
+          this.showNewMessage(receivedMessage)
         }
       } else {
         updateConnectionMessage(id, { ...receivedMessage })
@@ -982,9 +1014,9 @@ export default class ConnectionsDetail extends Vue {
         this.record.messages.push({ ...publishMessage })
         updateConnectionMessage(this.record.id as string, { ...publishMessage })
         if (this.msgType !== 'received' && !this.activeTopic) {
-          this.messages.push(publishMessage)
+          this.showNewMessage(publishMessage)
         } else if (this.activeTopic && isActiveTopicMessages && this.msgType !== 'received') {
-          this.messages.push(publishMessage)
+          this.showNewMessage(publishMessage)
           this.messagesAddedNewItem = true
         }
         this.scrollToBottom()
@@ -1017,7 +1049,7 @@ export default class ConnectionsDetail extends Vue {
         })
       }
       clearTimeout(timer)
-    }, 100)
+    }, SCROLL_DELAY)
   }
 
   private setShowClientInfo(show: boolean) {
