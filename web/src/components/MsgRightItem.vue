@@ -75,7 +75,6 @@ export default class MsgrightItem extends Vue {
   .right-time {
     position: relative;
     left: 0px;
-    animation: rightMsg 0.3s ease-in-out;
   }
 }
 </style>
