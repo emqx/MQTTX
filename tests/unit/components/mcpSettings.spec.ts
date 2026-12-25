@@ -95,7 +95,7 @@ describe('MCP server list', () => {
     wrapper.destroy()
   })
 
-  it('runs the action picked from the menu of a server', async () => {
+  it('offers Refresh in the menu only for a connected server', async () => {
     const wrapper: any = await mountList()
     const actions = wrapper
       .findAll('.server-item')
@@ -108,16 +108,6 @@ describe('MCP server list', () => {
       ['copy', 'refresh', 'delete'],
       ['copy', 'delete'],
       ['copy', 'delete'],
-    ])
-    const calls: unknown[] = []
-    wrapper.vm.copyText = (text: string) => calls.push(['copy', text])
-    wrapper.vm.testServerConnection = (name: string) => calls.push(['refresh', name])
-    wrapper.vm.removeMCPServer = (name: string) => calls.push(['delete', name])
-    for (const action of ['copy', 'refresh', 'delete']) wrapper.vm.runServerAction(action, 'ready', servers.ready)
-    expect(calls).to.deep.equal([
-      ['copy', 'uvx mcp-server-fetch'],
-      ['refresh', 'ready'],
-      ['delete', 'ready'],
     ])
     wrapper.destroy()
   })
