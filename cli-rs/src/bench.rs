@@ -162,6 +162,36 @@ fn publish_interval(ms: f64) -> Result<Duration, String> {
         .ok_or_else(|| "Invalid message interval in milliseconds".to_owned())
 }
 
+// Pacing and tracked writes share a timer driver. For moderate workloads
+// keeping the publisher and its SDK worker together avoids cross-thread wakes.
+// These are scheduling hints, never a limit on the actual rate or payload.
+pub fn use_current_thread(c: &BenchPubCmd) -> bool {
+    let Ok(period) = publish_interval(c.message_interval) else {
+        return false;
+    };
+    let bytes = match generated_size(c) {
+        Some(size) => payload::parse_size(size).unwrap_or(usize::MAX),
+        None => c.message.len(),
+    };
+    const MAX_RATE: f64 = 100_000.0;
+    const MAX_PAYLOAD: usize = 4096;
+    bytes <= MAX_PAYLOAD && f64::from(c.bench.count) <= MAX_RATE * period.as_secs_f64()
+}
+
+fn generated_size(c: &BenchPubCmd) -> Option<&str> {
+    c.props
+        .payload_size
+        .as_deref()
+        .filter(|s| !s.is_empty() && c.message == "Hello From MQTTX CLI")
+}
+
+// Preserve the phase set by each client's CONNACK without waking up on
+// every tick while the remaining clients are still connecting.
+fn first_delay(period: Duration, elapsed: Duration) -> Duration {
+    let remainder = elapsed.as_nanos() % period.as_nanos();
+    period - Duration::from_nanos(remainder as u64)
+}
+
 // MissedTickBehavior::Skip still returns one overdue tick when polling resumes.
 // Drop it after a disconnect or a full window. Keep future deadlines intact.
 fn resume_publishing(tick: &mut Interval) {
@@ -487,6 +517,7 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
         Ok(period) => period,
         Err(e) => return exit_err(&e),
     };
+    let size = generated_size(&c).map(str::to_owned);
     let session = Session {
         keepalive: c.keepalive,
         connect_user_properties: c.conn_user_properties.clone(),
@@ -502,14 +533,12 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
         Ok(o) => Arc::new(o),
         Err(e) => return exit_err(&e),
     };
-    let body = match &c.props.payload_size {
-        Some(s) if !s.is_empty() && c.message == "Hello From MQTTX CLI" => {
-            match payload::generate(s) {
-                Ok(bytes) => bytes,
-                Err(e) => return exit_err(&e),
-            }
-        }
-        _ => c.message.clone().into_bytes(),
+    let body = match size {
+        Some(s) => match payload::generate(&s) {
+            Ok(bytes) => bytes,
+            Err(e) => return exit_err(&e),
+        },
+        None => c.message.into_bytes(),
     };
     let body = Bytes::from(body);
     let (count, limit, max_inflight) = (p.opts.count, c.limit, c.max_inflight as usize);
@@ -518,31 +547,36 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
         p.opts.interval, c.message_interval
     ));
     let common = Arc::new(p.common.clone());
+    let (start_tx, _) = watch::channel(());
     let username = p.common.username.clone();
     let start = spawn_all(&p, stats, |i, id, client, mut el| {
         let (stats, common, opts, body) = (stats.clone(), common.clone(), opts.clone(), body.clone());
         let topic = topic_for(&c.topic, i, &id, username.as_deref());
+        let mut start_rx = start_tx.subscribe();
         async move {
             let mut state = ConnectionState::default();
             let mut publish = client.bench_publisher(&topic, body, &opts);
             let mut tick = interval(period);
             tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
             let mut pending = FuturesUnordered::new();
+            let mut started = false;
+            let mut connected_at = Instant::now();
             loop {
+                let inflight = pending.len();
                 tokio::select! {
                     biased;
-                    Some(result) = pending.next(), if !pending.is_empty() => {
-                        if state.online && pending.len() + 1 == max_inflight {
+                    Some(result) = pending.next(), if inflight > 0 => {
+                        if state.online && inflight == max_inflight {
                             resume_publishing(&mut tick);
                         }
                         stats.settle(result, limit);
                     }
                     event = el.poll() => match event {
                         Ok(Event::ConnAck { .. }) => {
-                            if state.seen_connack {
+                            if started {
                                 resume_publishing(&mut tick);
                             } else {
-                                tick.reset_immediately();
+                                connected_at = Instant::now();
                             }
                             state.connected(&stats, count, &id);
                             state.retries = 0;
@@ -555,7 +589,7 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
                             if !state.reconnect(&common, &stats, count, &id, e) {
                                 // A worker going away must not strand any global -L slots.
                                 // Acknowledgments already available were drained first.
-                                for _ in 0..pending.len() {
+                                for _ in 0..inflight {
                                     stats.settle(Err(PublishFailure::Unknown("connection lost".into())), limit);
                                 }
                                 stats.exhausted(count);
@@ -563,9 +597,13 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
                             }
                         }
                     },
-                    _ = tick.tick(), if state.online && pending.len() < max_inflight
+                    _ = start_rx.changed(), if !started => {
+                        started = true;
+                        tick.reset_after(first_delay(period, connected_at.elapsed()));
+                    }
+                    _ = tick.tick(), if started && state.online && inflight < max_inflight
                         && (limit == 0 || stats.reserved.load(Relaxed) < limit) => {
-                        if stats.started.get().is_some() && stats.reserve(limit) {
+                        if stats.reserve(limit) {
                             match publish() {
                                 Ok(operation) => pending.push(operation.finish()),
                                 Err(e) => stats.settle(Err(PublishFailure::Failed(e)), limit),
@@ -581,6 +619,7 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
         return 1;
     }
     let ready_at = stats.start();
+    let _ = start_tx.send(());
     let mut tick = interval(Duration::from_secs(1));
     tick.tick().await;
     let mut rate = Rate {
@@ -745,6 +784,41 @@ async fn subscribe(c: BenchSubCmd, stats: &Arc<Stats>) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paced_publishers_keep_the_connection_phase_without_catching_up() {
+        let period = Duration::from_micros(1250);
+        assert_eq!(first_delay(period, Duration::ZERO), period);
+        assert_eq!(first_delay(period, period * 10_000), period);
+        assert_eq!(
+            first_delay(period, period * 10_000 + Duration::from_micros(200)),
+            Duration::from_micros(1050)
+        );
+    }
+
+    #[test]
+    fn publish_runtime_accounts_for_target_rate_and_effective_payload() {
+        use crate::cli::{Cli, Cmd};
+        use clap::Parser;
+
+        let cli = Cli::try_parse_from(["mqttx", "bench", "pub", "-t", "test"]).unwrap();
+        let Cmd::Bench(BenchCmd::Pub(mut c)) = cli.cmd else {
+            unreachable!()
+        };
+        c.bench.count = 100;
+        c.message_interval = 0.0; // The CLI treats zero as one millisecond.
+        assert!(use_current_thread(&c));
+        c.message_interval = 0.5;
+        assert!(!use_current_thread(&c));
+        c.bench.count = 50;
+        assert!(use_current_thread(&c));
+        c.props.payload_size = Some("8KB".into());
+        assert!(!use_current_thread(&c));
+        c.message = "explicit message".into();
+        assert!(use_current_thread(&c));
+        c.message = "a".repeat(8192);
+        assert!(!use_current_thread(&c));
+    }
 
     #[tokio::test(start_paused = true)]
     async fn resuming_a_publisher_keeps_future_ticks_and_drops_overdue_ones() {
