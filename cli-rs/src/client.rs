@@ -67,7 +67,10 @@ pub fn user_properties(items: &[String]) -> Result<Vec<Property>, String> {
         .collect()
 }
 
-pub struct Client(TokioAsyncMqttClient);
+pub struct Client {
+    sdk: TokioAsyncMqttClient,
+    queue_capacity: usize,
+}
 
 type Notification = Result<Event, PollError>;
 pub enum EventLoop {
@@ -178,11 +181,18 @@ pub async fn create(
         .command_queue_size(usize::from(session.inflight).max(16))
         .build();
     let (handler, events) = EventLoop::channel(conn.v5, session.compact);
+    let queue_capacity = config.command_queue_size;
     let sdk = TokioAsyncMqttClient::new(options, handler, config)
         .await
         .map_err(|e| e.to_string())?;
     sdk.connect().await.map_err(|e| e.to_string())?;
-    Ok((Client(sdk), events))
+    Ok((
+        Client {
+            sdk,
+            queue_capacity,
+        },
+        events,
+    ))
 }
 
 pub struct Publication {
@@ -236,6 +246,18 @@ impl Publication {
     }
 }
 
+fn qos0_queue_error<T>(error: mpsc::error::TrySendError<T>, capacity: usize) -> MqttClientError {
+    match error {
+        mpsc::error::TrySendError::Full(_) => MqttClientError::BufferFull {
+            buffer_type: "tracked command queue".into(),
+            capacity,
+        },
+        mpsc::error::TrySendError::Closed(_) => MqttClientError::ChannelClosed {
+            channel: "tracked command queue".into(),
+        },
+    }
+}
+
 impl Client {
     /// Keep one SDK publisher per benchmark producer across ticks and reconnects.
     pub fn bench_publisher<'a>(
@@ -244,7 +266,7 @@ impl Client {
         payload: Bytes,
         options: &'a PublishOptions,
     ) -> impl FnMut() -> Result<Publication, String> + 'a {
-        let mut qos0 = (options.qos == 0).then(|| self.0.qos0_publisher());
+        let mut qos0 = (options.qos == 0).then(|| self.sdk.qos0_publisher());
         move || self.enqueue(topic, payload.clone(), options, qos0.as_mut())
     }
 
@@ -270,12 +292,10 @@ impl Client {
         let operation = match qos0 {
             Some(publisher) => publisher
                 .try_publish(cmd, deadline)
-                .map_err(|e| e.to_string())?,
-            None => self
-                .0
-                .try_publish_tracked(cmd, deadline)
-                .map_err(|e| e.to_string())?,
-        };
+                .map_err(|e| qos0_queue_error(e, self.queue_capacity)),
+            None => self.sdk.try_publish_tracked(cmd, deadline),
+        }
+        .map_err(|e| e.to_string())?;
         Ok(Publication {
             operation,
             deadline,
@@ -288,20 +308,33 @@ impl Client {
         properties: Vec<Property>,
     ) -> Result<(), String> {
         let cmd = SubscribeCommand::new(None, topics.to_vec(), properties);
-        self.0
+        self.sdk
             .subscribe_with_command(cmd)
             .await
             .map_err(|e| e.to_string())
     }
 
     pub async fn disconnect(&self) {
-        let _ = self.0.disconnect_sync().await;
+        let _ = self.sdk.disconnect_sync().await;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn qos0_queue_errors_distinguish_overload_from_shutdown() {
+        use mpsc::error::TrySendError;
+        assert!(matches!(
+            qos0_queue_error(TrySendError::Full(()), 64),
+            MqttClientError::BufferFull { capacity: 64, .. }
+        ));
+        assert!(matches!(
+            qos0_queue_error(TrySendError::Closed(()), 64),
+            MqttClientError::ChannelClosed { .. }
+        ));
+    }
 
     #[tokio::test]
     async fn both_queue_layouts_preserve_events_and_report_one_transport_failure() {
