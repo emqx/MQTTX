@@ -288,6 +288,7 @@
           @compact-now="$emit('compact-now')"
         />
         <button type="button" class="model" :title="$t('agent.changeModel')" @click.stop="toggleModelMenu">
+          <ai-provider-icon :provider="modelProvider && modelProvider.value" :model="model" />
           <span class="model-label">{{ modelLabel }}</span>
           <span v-if="showModelLevel" class="model-level">{{ $t(levelLabel(currentReasoning)) }}</span>
           <i class="caret el-icon-arrow-down"></i>

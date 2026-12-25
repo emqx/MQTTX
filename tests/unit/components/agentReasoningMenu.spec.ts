@@ -1,5 +1,5 @@
 import { expect } from 'chai'
-import { shallowMount } from '@vue/test-utils'
+import { mount, shallowMount } from '@vue/test-utils'
 import AgentComposer from '@/components/agent/AgentComposer.vue'
 import { DEFAULT_AGENT_REASONING, type AgentReasoning } from '@/utils/ai/reasoning'
 
@@ -25,6 +25,21 @@ describe('Agent model menu', () => {
       expect(offered).not.to.include(wrapper.find('.model-label').text())
       wrapper.destroy()
     }
+  })
+
+  it('shows the brand icon of the current model next to its name', () => {
+    const icon = (model: string) => {
+      const wrapper = mount(AgentComposer, { propsData: { model }, mocks: { $t: (key: string) => key }, sync: false })
+      const exists = wrapper.find('button.model .ai-provider-icon').exists()
+      wrapper.destroy()
+      return exists
+    }
+    expect(['deepseek-flash', 'gpt-4o', 'my-claude-proxy', 'my-custom-model'].map(icon)).to.deep.equal([
+      true,
+      true,
+      true,
+      false,
+    ])
   })
 
   it('keeps settings and reasoning available for a custom model', () => {
