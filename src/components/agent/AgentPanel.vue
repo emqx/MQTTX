@@ -55,14 +55,13 @@
             :running-id="runningConversationId"
             @mousedown.native="startFloatDrag"
             @select="selectConversation"
-            @rename-conversation="renameConversation"
-            @delete-conversation="deleteConversation"
             @new-chat="newConversation"
             @export="exportConversation"
             @toggle-full="toggleFull"
             @toggle-sidebar="toggleSidebar"
             @close="closePanel"
-            @rename="renameActiveConversation"
+            @rename="renameConversation"
+            @delete="deleteConversation"
           />
 
           <h2 v-if="isEmpty" class="welcome-title">{{ $t('agent.welcomeTitle') }}</h2>
@@ -138,7 +137,6 @@ import { Getter } from 'vuex-class'
 import fs from 'fs'
 import path from 'path'
 import { app, dialog, getCurrentWindow } from '@electron/remote'
-import { MessageBox } from 'element-ui'
 import { getAgentMessageId } from '@/utils/idGenerator'
 import useServices from '@/database/useServices'
 import AgentHeader from './AgentHeader.vue'
@@ -166,6 +164,7 @@ import { materializeAttachments, OutgoingMessage } from '@/utils/ai/agent/attach
 import { ApprovalGate } from '@/utils/ai/agent/approval'
 import type { ApprovalDecision, PermissionMode } from '@/utils/ai/agent/approval'
 import type { AgentReasoning } from '@/utils/ai/reasoning'
+import type { AgentInstructions } from '@/utils/ai/agent/instructions'
 import { isConnectionConnected } from '@/utils/ai/agent/mentions'
 import type { ConnectionMention } from '@/utils/ai/agent/mentions'
 import { connectionBridge } from '@/utils/ai/agent/connectionBridge'
@@ -221,6 +220,7 @@ export default class AgentPanel extends Vue {
   @Getter('agentMaxSteps') private agentMaxSteps!: number
   @Getter('agentReasoning') private agentReasoning!: AgentReasoning
   @Getter('agentSuggestion') private agentSuggestion!: boolean
+  @Getter('agentInstructions') private agentInstructions!: AgentInstructions
   @Getter('activeConnection') private activeConnection!: ActiveConnection
 
   // Full screen is the Agent route; the float window is a local flag. The panel is a singleton in
@@ -295,7 +295,7 @@ export default class AgentPanel extends Vue {
 
   /** Tokens the system prompt takes in every request */
   get systemTokens(): number {
-    return estimateTokens(loadSystemPrompt(this.currentLang))
+    return estimateTokens(loadSystemPrompt(this.currentLang, this.agentInstructions))
   }
 
   /** Tokens in the context of the conversation on screen, for the meter in the composer */
@@ -767,20 +767,13 @@ export default class AgentPanel extends Vue {
   private async renameConversation(id: string) {
     const current = this.conversations.find((conversation) => conversation.id === id)
     try {
-      // Not `this.$prompt`: the app does not install it, and the missing method would look like a cancelled dialog
-      const result = (await MessageBox.prompt(
-        this.$t('agent.renamePrompt') as string,
-        this.$t('agent.rename') as string,
-        { inputValue: current?.title || '' },
-      )) as unknown as { value: string }
+      const result = (await this.$prompt(this.$t('agent.renamePrompt') as string, this.$t('agent.rename') as string, {
+        inputValue: current?.title || '',
+      })) as unknown as { value: string }
       await this.applyRename(id, ((result.value as string) || '').slice(0, 80))
     } catch {
       // cancelled
     }
-  }
-
-  private renameActiveConversation() {
-    if (this.conversationId) this.renameConversation(this.conversationId)
   }
 
   private async applyRename(id: string, title: string) {

@@ -59,17 +59,18 @@ export const createBatchTools = (deps: AgentToolDeps): ToolSet => ({
 /** All messages of a batch together are cut at the length limit of one payload */
 const readableBatch = (items: StoredBatchItem[], batch: BatchSummary): BatchContent => {
   const messages: Record<string, StoredBatchItem> = {}
+  const content: BatchContent = { batch: { ...batch, messages } }
   let left = PAYLOAD_LIMIT
   for (const [index, item] of items.entries()) {
     const position = `${index + 1}/${batch.count}`
     const text = typeof item === 'string' ? item : item.b64
     left -= position.length
-    if (left <= 0) return { batch: { ...batch, messages }, truncated: true }
+    if (left <= 0) return { ...content, truncated: true }
     messages[position] = typeof item === 'string' ? text.slice(0, left) : { b64: text.slice(0, left) }
     left -= text.length
-    if (left < 0) return { batch: { ...batch, messages }, truncated: true }
+    if (left < 0) return { ...content, truncated: true }
   }
-  return { batch: { ...batch, messages } }
+  return content
 }
 
 /** The batch of a stored message, without the meta fields that only the message list needs */

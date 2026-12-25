@@ -5,6 +5,7 @@ import { Button, Dialog, Form, FormItem, Input } from 'element-ui'
 import { createLocalVue, mount, Wrapper } from '@vue/test-utils'
 import Vue, { type CreateElement } from 'vue'
 import AgentInstructionsDialog from '@/components/agent/AgentInstructionsDialog.vue'
+import AgentPanel from '@/components/agent/AgentPanel.vue'
 import settingsTexts from '@/lang/settings'
 import app from '@/store/modules/app'
 import getters from '@/store/getter'
@@ -142,5 +143,11 @@ describe('Agent custom instructions dialog', () => {
     expect(writes).to.deep.equal([])
     expect(preset()).to.equal('custom')
     expect(field().value).to.equal('用英文术语回答。')
+  })
+
+  it('counts the text in the context usage of the conversation', () => {
+    const { get } = (AgentPanel as any).options.computed.systemTokens
+    const tokens = (text: string) => get.call({ currentLang: 'en', agentInstructions: { preset: 'custom', text } })
+    expect(tokens('a '.repeat(500))).to.be.greaterThan(tokens(''))
   })
 })

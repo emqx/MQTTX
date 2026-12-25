@@ -38,9 +38,9 @@ describe('Agent history', () => {
       keysAtPanel = []
       const Parent = {
         components: { AgentHeader },
-        data: () => ({ open: false, conversations }),
+        data: () => ({ open: false, mode: 'float', conversations }),
         methods: { onEsc: (event: KeyboardEvent) => keysAtPanel.push(event.key) },
-        template: `<div @keydown.esc="onEsc"><agent-header ref="header" :history-open.sync="open"
+        template: `<div @keydown.esc="onEsc"><agent-header ref="header" :mode="mode" :history-open.sync="open"
         :conversations="conversations" active-id="a" running-id="b" /></div>`,
       }
       const parent = mount(Parent as any, { mocks, attachToDocument: true, sync: false })
@@ -69,6 +69,15 @@ describe('Agent history', () => {
     afterEach(() => {
       parent.destroy()
       document.querySelectorAll('.el-message-box__wrapper').forEach((el) => el.remove())
+    })
+
+    it('drops the list when full screen removes the popover before its closing animation ends', async () => {
+      expect(header.findAll('.conv').length).to.equal(3)
+      Object.assign(parent.vm, { open: false, mode: 'full' })
+      await settle()
+      Object.assign(parent.vm, { mode: 'float' })
+      await settle()
+      expect(header.findAll('.conv').length).to.equal(0)
     })
 
     it('shows the sidebar list: groups by day, times and the running conversation', () => {
@@ -129,7 +138,7 @@ describe('Agent history', () => {
       await openRowMenu(1)
       header.find('.context-menu__item.danger').trigger('click')
       await settle()
-      expect(header.emitted()['delete-conversation']).to.deep.equal([['c']])
+      expect(header.emitted().delete).to.deep.equal([['c']])
       expect([hasMenu(), isOpen()]).to.deep.equal([false, true])
 
       const dialog = document.createElement('div')
@@ -190,9 +199,47 @@ describe('Agent history', () => {
       sidebar.destroy()
     })
 
+    it('should close only the row menu on Esc in the full screen sidebar', async () => {
+      const sidebar = mount(AgentSidebar as any, {
+        mocks,
+        propsData: { conversations },
+        attachToDocument: true,
+        sync: false,
+      })
+      const heard: string[] = []
+      const onKeydown = (event: KeyboardEvent) => heard.push(event.key)
+      document.addEventListener('keydown', onKeydown)
+      const pressEsc = async () => {
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+        await settle()
+      }
+      sidebar.find('.conv-actions').trigger('click')
+      await settle()
+      expect(sidebar.find('.contextmenu').exists()).to.equal(true)
+
+      await pressEsc()
+      expect(sidebar.find('.contextmenu').exists()).to.equal(false)
+      expect(heard).to.deep.equal([])
+      await pressEsc()
+      expect(heard).to.deep.equal(['Escape'])
+
+      document.removeEventListener('keydown', onKeydown)
+      sidebar.destroy()
+    })
+
     it('should ask for the new title and save it', async () => {
+      // Without this line in the app, the missing method would look like a cancelled dialog
+      const installed = fs.readFileSync(path.resolve(process.cwd(), 'src/utils/element.ts'), 'utf8')
+      expect(installed).to.match(/^ *Vue\.prototype\.\$prompt = MessageBox\.prompt$/m)
+
       const saved: string[][] = []
-      const panel = { ...methods, ...mocks, conversations, applyRename: async (...args: string[]) => saved.push(args) }
+      const panel = {
+        $prompt: MessageBox.prompt,
+        ...methods,
+        ...mocks,
+        conversations,
+        applyRename: async (...args: string[]) => saved.push(args),
+      }
       const renamed = methods.renameConversation.call(panel, 'a')
       await settle()
 

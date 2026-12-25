@@ -78,10 +78,28 @@ export default class AgentConversationList extends Vue {
 
   @Watch('menuVisible')
   private onMenuVisibleChange(visible: boolean) {
-    if (!visible) {
-      this.menuTargetId = null
-      this.menuAnchor = null
+    this.stopMenuListener()
+    if (visible) {
+      // Captured on the window, so Esc closes the menu before the popover or the panel handles it
+      window.addEventListener('keydown', this.onMenuKeydown, true)
+      return
     }
+    this.menuTargetId = null
+    this.menuAnchor = null
+  }
+
+  private onMenuKeydown(event: KeyboardEvent) {
+    if (event.key !== 'Escape') return
+    event.stopPropagation()
+    this.menuVisible = false
+  }
+
+  private stopMenuListener() {
+    window.removeEventListener('keydown', this.onMenuKeydown, true)
+  }
+
+  beforeDestroy() {
+    this.stopMenuListener()
   }
 
   /** Right click on a row opens the menu where the pointer is */
@@ -111,13 +129,6 @@ export default class AgentConversationList extends Vue {
     const id = this.menuTargetId
     this.menuVisible = false
     if (id) this.$emit(command, id)
-  }
-
-  /** Closes the row menu; false when it was not open */
-  public closeMenu(): boolean {
-    const wasOpen = this.menuVisible
-    this.menuVisible = false
-    return wasOpen
   }
 
   private formatTime(value: string | number | Date): string {

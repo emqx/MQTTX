@@ -16,7 +16,7 @@
         v-if="mode === 'full' && conversationTitle"
         class="conv-title"
         :title="conversationTitle"
-        @dblclick="$emit('rename')"
+        @dblclick="$emit('rename', activeId)"
         >{{ conversationTitle }}</span
       >
     </div>
@@ -44,16 +44,16 @@
         :append-to-body="false"
         @mousedown.native.prevent
         @after-leave="historyRendered = false"
+        @hook:destroyed="historyRendered = false"
       >
         <agent-conversation-list
           v-if="historyRendered"
-          ref="historyList"
           :conversations="conversations"
           :active-id="activeId"
           :running-id="runningId"
           @select="selectConversation"
-          @rename="$emit('rename-conversation', $event)"
-          @delete="$emit('delete-conversation', $event)"
+          @rename="$emit('rename', $event)"
+          @delete="$emit('delete', $event)"
         />
         <button
           slot="reference"
@@ -169,7 +169,7 @@ export default class AgentHeader extends Vue {
   private onDocumentKeydown(event: KeyboardEvent) {
     if (event.key !== 'Escape' || this.isInDialog(event)) return
     event.stopPropagation()
-    if (!(this.$refs.historyList as AgentConversationList | undefined)?.closeMenu()) this.setHistoryOpen(false)
+    this.setHistoryOpen(false)
   }
 
   beforeDestroy() {
