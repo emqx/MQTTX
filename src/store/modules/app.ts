@@ -116,7 +116,7 @@ const app = {
     agentPermissionMode: electronStore.get('settings.agentPermissionMode', 'ask'),
     agentMaxSteps: normalizeAgentMaxSteps(electronStore.get('settings.agentMaxSteps', DEFAULT_AGENT_MAX_STEPS)),
     agentReasoning: normalizeAgentReasoning(electronStore.get('settings.agentReasoning', DEFAULT_AGENT_REASONING)),
-    agentSuggestion: electronStore.get('settings.agentSuggestion', false) === true,
+    agentSuggestion: electronStore.get('settings.agentSuggestion', true) === true,
     agentInstructions: normalizeAgentInstructions(electronStore.get('settings.agentInstructions')),
     batchPublishEnabled: electronStore.get('settings.batchPublishEnabled', false) === true,
     batchStorageMode: normalizeBatchStorageMode(electronStore.get('settings.batchStorageMode')),

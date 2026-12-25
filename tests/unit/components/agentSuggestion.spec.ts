@@ -19,20 +19,20 @@ const mountComposer = () =>
   })
 
 describe('Agent suggestion in the input', () => {
-  it('is off by default and saves the switch', () => {
-    expect(app.state.agentSuggestion).to.equal(false)
+  it('is on by default and saves the switch', () => {
+    expect(app.state.agentSuggestion).to.equal(true)
     const state = { ...app.state, allConnections: [] }
     const writes: unknown[][] = []
     const originalSet = Store.prototype.set
     Store.prototype.set = (...args: unknown[]) => writes.push(args)
     try {
       const commit = (name: 'SET_AGENT_SUGGESTION', value: boolean) => app.mutations[name](state, value)
-      app.actions.SET_AGENT_SUGGESTION({ commit }, { agentSuggestion: true } as App)
+      app.actions.SET_AGENT_SUGGESTION({ commit }, { agentSuggestion: false } as App)
     } finally {
       Store.prototype.set = originalSet
     }
-    expect(state.agentSuggestion).to.equal(true)
-    expect(writes).to.deep.equal([['settings.agentSuggestion', true]])
+    expect(state.agentSuggestion).to.equal(false)
+    expect(writes).to.deep.equal([['settings.agentSuggestion', false]])
   })
 
   it('replaces the default placeholder unless a reply is running', async () => {
