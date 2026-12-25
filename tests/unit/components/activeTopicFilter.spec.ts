@@ -5,6 +5,7 @@ import Vuex from 'vuex'
 import ElementUI from 'element-ui'
 import VueClipboard from 'vue-clipboard2'
 import SubscriptionsList from '@/components/SubscriptionsList.vue'
+import MiddleEllipsis from '@/components/MiddleEllipsis.vue'
 
 const localVue = createLocalVue()
 localVue.use(Vuex)
@@ -67,6 +68,23 @@ describe('Subscription filter state', () => {
     await wrapper.setData({ subsList: [a, b] })
     await wrapper.find('.topic').trigger('click')
     expect(wrapper.emitted('onClickTopic')).to.be.undefined
+    wrapper.destroy()
+  })
+
+  it('shows the alias in place of the topic and both in the tooltip', async () => {
+    const wrapper = mount()
+    await wrapper.setData({ subsList: [{ ...a, alias: 'My alias' }, b] })
+    expect(wrapper.findAll(MiddleEllipsis).wrappers.map((title) => title.props('text'))).to.deep.equal([
+      'My alias',
+      'b/#',
+    ])
+    // The shortened text hides the full one, so the link has to name itself for screen readers.
+    expect(wrapper.findAll('.topic').wrappers.map((link) => link.attributes('aria-label'))).to.deep.equal([
+      'My alias',
+      'b/#',
+    ])
+    const tooltips = wrapper.findAll('.topic-tooltip-content p').wrappers.map((line) => line.text())
+    expect(tooltips).to.deep.equal(['connections.alias: My alias', 'Topic: a/#', 'Topic: b/#'])
     wrapper.destroy()
   })
 })
