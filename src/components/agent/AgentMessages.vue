@@ -1,11 +1,5 @@
 <template>
-  <div
-    ref="scroll"
-    class="messages"
-    @scroll.passive="onScroll"
-    @wheel.passive="onWheel"
-    @touchstart.passive="onTouchStart"
-  >
+  <div ref="scroll" class="messages" @scroll.passive="onScroll">
     <div ref="column" class="column">
       <template v-for="message in messages">
         <div v-if="message.role === 'user'" :key="message.id" class="turn-user">
@@ -182,7 +176,7 @@
         :class="{ 'has-activity': Boolean(streamingMessage || isSending) }"
         :aria-label="$t('agent.jumpToLatest')"
         :title="$t('agent.jumpToLatest')"
-        @click="jumpToBottom"
+        @click="scrollToBottom()"
       >
         <i class="el-icon-arrow-down"></i>
       </button>
@@ -208,6 +202,7 @@ import { resolveArchiveSync } from '@/utils/ai/agent/files'
 import { AgentSkillName, SKILL_ICONS, renderSkillChip } from '@/utils/ai/agent/skills'
 import { isConnectionConnected } from '@/utils/ai/agent/mentions'
 import { compactionPartOf, getPartsText } from '@/utils/ai/agent/messageParts'
+import StickToBottom from '@/utils/ai/agent/stickToBottom'
 import AgentThinking from './AgentThinking.vue'
 import AgentIcon from './AgentIcon.vue'
 import BlockRender from './BlockRender.vue'
@@ -226,15 +221,14 @@ export default class AgentMessages extends Vue {
   @Prop({ default: false }) readonly compacting!: boolean
 
   private showJump = false
-  /** Stick-to-bottom lock (inspired by AI Elements Conversation / use-stick-to-bottom) */
-  private stickToBottom = true
   private imageUrls: Record<string, string> = {}
   /** Id of the compaction summary the user expanded */
   private expandedCompaction: string | null = null
   /** Id of the message whose copy button recently succeeded */
   private copiedMessageId: string | null = null
   private copyTimer: number | null = null
-  private resizeObserver: ResizeObserver | null = null
+  /** Set when mounted and without a value here, so Vue does not make it reactive */
+  private stick!: StickToBottom
 
   private compactionOf(message: AgentMessage): AgentCompactionPart | undefined {
     return compactionPartOf(message)
@@ -323,52 +317,22 @@ export default class AgentMessages extends Vue {
     return blocks
   }
 
-  private onWheel(event: WheelEvent) {
-    // Any deliberate upward scroll immediately releases stick-to-bottom so streaming never fights the user
-    if (event.deltaY < 0) {
-      this.stickToBottom = false
-    }
-  }
-
-  private onTouchStart() {
-    if (!this.isNearBottom(24)) {
-      this.stickToBottom = false
-    }
-  }
-
   private onScroll() {
-    const el = this.scrollEl
-    if (!el) return
-    const distance = el.scrollHeight - el.scrollTop - el.clientHeight
-    this.showJump = distance > 160
-    if (distance <= 24) {
-      this.stickToBottom = true
-    } else if (distance > 80) {
-      this.stickToBottom = false
-    }
-    if (el.scrollTop < 40) this.$emit('load-more')
+    if (this.scrollEl.scrollTop < 40) this.$emit('load-more')
   }
 
-  private jumpToBottom() {
-    this.stickToBottom = true
-    this.scrollToBottom('smooth')
+  public scrollToBottom(instant = false) {
+    this.stick.toBottom(instant)
   }
 
-  public scrollToBottom(behavior: ScrollBehavior = 'smooth') {
+  /** Called when older messages were just added on top: what the user is reading stays in its place */
+  public keepPosition() {
     const el = this.scrollEl
-    if (!el) return
-    this.stickToBottom = true
-    if (behavior === 'auto') {
-      el.scrollTop = el.scrollHeight
-    } else {
-      el.scrollTo({ top: el.scrollHeight, behavior })
-    }
-    this.showJump = false
-  }
-
-  public isNearBottom(threshold = 80): boolean {
-    const el = this.scrollEl
-    return !el || el.scrollHeight - el.scrollTop - el.clientHeight < threshold
+    // The page still shows the old list here
+    const fromEnd = el.scrollHeight - el.scrollTop
+    this.$nextTick(() => {
+      el.scrollTop = el.scrollHeight - fromEnd
+    })
   }
 
   private markCopied(messageId: string) {
@@ -474,45 +438,35 @@ export default class AgentMessages extends Vue {
     }
   }
 
-  /** Follows growing content instantaneously when locked to bottom, avoiding smooth-scroll jitter during streaming */
-  private followNewContent() {
-    if (!this.stickToBottom) return
-    this.$nextTick(() => {
-      if (this.stickToBottom) this.scrollToBottom('auto')
-    })
+  /** The approval the reply is waiting for */
+  get pendingApproval(): string {
+    for (const part of this.streamingMessage?.parts ?? []) {
+      if (part.type === 'tool' && part.state === 'awaiting-approval') return part.toolCallId
+    }
+    return ''
+  }
+
+  /** The reply cannot go on without the user, so the approval is shown even after scrolling up */
+  @Watch('pendingApproval')
+  onPendingApprovalChange(id: string) {
+    if (id) this.$nextTick(() => this.scrollToBottom())
   }
 
   @Watch('messages')
   onMessagesChange() {
     this.syncImageUrls()
-    this.followNewContent()
-  }
-
-  @Watch('streamingMessage')
-  onStreamingChange() {
-    this.followNewContent()
   }
 
   mounted() {
     this.syncImageUrls()
-    const column = this.$refs.column as HTMLElement | undefined
-    if (column && typeof ResizeObserver !== 'undefined') {
-      this.resizeObserver = new ResizeObserver(() => {
-        if (this.stickToBottom) {
-          const el = this.scrollEl
-          if (el) el.scrollTop = el.scrollHeight
-        }
-      })
-      this.resizeObserver.observe(column)
-    }
+    this.stick = new StickToBottom(this.scrollEl, this.$refs.column as HTMLElement, (away) => {
+      this.showJump = away
+    })
   }
 
   beforeDestroy() {
     if (this.copyTimer !== null) window.clearTimeout(this.copyTimer)
-    if (this.resizeObserver) {
-      this.resizeObserver.disconnect()
-      this.resizeObserver = null
-    }
+    this.stick.destroy()
     for (const url of Object.values(this.imageUrls)) {
       if (url) URL.revokeObjectURL(url)
     }

@@ -488,7 +488,6 @@
     min-height: 0;
     overflow-y: auto;
     padding: var(--agent-space-3) var(--agent-space-4) var(--agent-space-4);
-    scroll-behavior: smooth;
     scrollbar-color: transparent transparent;
   }
   .messages:hover {
@@ -1833,7 +1832,8 @@
   .jump {
     position: sticky;
     bottom: var(--agent-space-3);
-    margin: 0 auto;
+    /* Lies over the last line, so the list keeps its height when the button comes and goes */
+    margin: -32px auto 0;
     width: 32px;
     height: 32px;
     border-radius: 50%;

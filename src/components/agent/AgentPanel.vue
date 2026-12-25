@@ -1344,8 +1344,12 @@ export default class AgentPanel extends Vue {
       if (id !== this.conversationId) return
       this.hasMore = hasMore
       this.messages = this.removeDuplicates([...(newMessages as AgentMessage[]), ...this.messages])
-      if (this.messages.length) this.$nextTick(() => this.scrollToBottom('auto'))
-      if (reset === true) void this.refreshContextUsage()
+      if (reset === true) {
+        this.$nextTick(() => this.scrollToBottom(true))
+        void this.refreshContextUsage()
+      } else {
+        ;(this.$refs.messages as AgentMessages | undefined)?.keepPosition()
+      }
     } finally {
       if (id === this.conversationId) this.isLoading = false
     }
@@ -1367,8 +1371,8 @@ export default class AgentPanel extends Vue {
     })
   }
 
-  private scrollToBottom(behavior: ScrollBehavior = 'smooth') {
-    ;(this.$refs.messages as AgentMessages | undefined)?.scrollToBottom(behavior)
+  private scrollToBottom(instant = false) {
+    ;(this.$refs.messages as AgentMessages | undefined)?.scrollToBottom(instant)
   }
 
   private abortAIResponse(): void {
@@ -1427,8 +1431,9 @@ export default class AgentPanel extends Vue {
   private onShowChange() {
     this.emitStatus()
     // Connections may have been renamed or created outside the Agent; history shows the current names
-    if (this.showAgent) this.refreshConnections()
-    this.$nextTick(() => setTimeout(() => this.scrollToBottom(), 100))
+    if (!this.showAgent) return
+    this.refreshConnections()
+    this.scrollToBottom(true)
   }
 
   private created() {

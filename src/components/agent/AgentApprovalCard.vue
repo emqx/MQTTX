@@ -90,9 +90,10 @@ export default class AgentApprovalCard extends Vue {
   @Prop({ default: () => ({}) }) readonly connectionNames!: Record<string, string>
   @Prop({ default: 1 }) readonly pendingCount!: number
 
+  /** Takes the focus without scrolling: the message list itself brings the card into view */
   mounted() {
     if (document.activeElement?.closest('.credential-prompt')) return
-    ;(this.$refs.card as HTMLElement)?.focus()
+    ;(this.$refs.card as HTMLElement)?.focus({ preventScroll: true })
   }
 
   get input(): Record<string, any> {
