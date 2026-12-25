@@ -581,6 +581,16 @@ describe('Desktop batch message pipeline', () => {
       }
     })
 
+    it('starts timed publishing although a message sent before it fails', async () => {
+      await context.sendMessage(draft(), 'Plaintext')
+      const pending = outcome(view.startTimedPublish(draft(), 'Plaintext', 60))
+      await settle()
+      sent[0].done(new Error('Not authorized'))
+      sent[1].done()
+      expect(await pending).to.equal('ok')
+      expect(view.isTimedPublishing()).to.equal(true)
+    })
+
     it('reports a message that could not be saved to the history', async () => {
       await startTimed()
       const timer = context.sendTimeId

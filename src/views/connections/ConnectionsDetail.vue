@@ -1955,7 +1955,7 @@ export default class ConnectionsDetail extends Vue {
     input?: BatchInput,
   ): Promise<void> {
     const batchInput = message.batch ? input ?? inspectBatchLines(message.payload, type) : undefined
-    const timer = { id: this.sendTimeId }
+    const timer = { startId: this.timedStartId }
     const published = await this.publishMessage(
       { ...message },
       type,
@@ -1970,7 +1970,7 @@ export default class ConnectionsDetail extends Vue {
       this.notifyTimedMessageSuccess(this.sendFrequency)
       this.timedSendMessage(this.sendFrequency, message, type, batchInput)
       // This message is the first one of the timer, so its failure stops the timer too
-      timer.id = this.sendTimeId
+      timer.startId = this.timedStartId
     }
     afterCallback?.()
   }
@@ -2031,7 +2031,7 @@ export default class ConnectionsDetail extends Vue {
     onResult?: (error?: Error) => void,
     input?: BatchInput,
     timedIndex?: number,
-    timer = { id: this.sendTimeId },
+    timer = { startId: this.timedStartId },
   ): Promise<boolean> {
     const { topic, qos, payload, retain, properties } = message
 
@@ -2042,7 +2042,7 @@ export default class ConnectionsDetail extends Vue {
     const connectionId = record.id
     const fail = (error: Error) => {
       // A late failure leaves a newer timed publish alone. An Agent publish waits for its own result, so it stops none
-      const stopTimer = !onResult && this.curConnectionId === connectionId && timer.id === this.sendTimeId
+      const stopTimer = !onResult && this.curConnectionId === connectionId && timer.startId === this.timedStartId
       this.handleErrorOnPublish(error, Boolean(message.batch), record, stopTimer)
       onResult?.(error)
       return false
