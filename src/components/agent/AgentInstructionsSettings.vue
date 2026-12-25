@@ -14,6 +14,7 @@
       </el-col>
       <el-col :span="6">
         <el-select
+          class="fit-select"
           size="mini"
           :value="agentInstructions.preset"
           :disabled="disabled"
@@ -24,7 +25,12 @@
             :key="name"
             :value="name"
             :label="$t(`settings.agentReplyPresets.${name}`)"
-          />
+          >
+            <span class="preset">
+              {{ $t(`settings.agentReplyPresets.${name}`) }}
+              <span class="preset-hint">{{ $t(`settings.agentReplyPresetHints.${name}`) }}</span>
+            </span>
+          </el-option>
         </el-select>
       </el-col>
     </el-row>
@@ -103,6 +109,16 @@ export default class AgentInstructionsSettings extends Vue {
 </script>
 
 <style lang="scss" scoped>
+.preset {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+}
+.preset-hint {
+  color: var(--color-text-light);
+  font-size: 12px;
+  font-weight: normal;
+}
 .instructions {
   margin: 10px 0 20px;
   ::v-deep .el-textarea__inner {

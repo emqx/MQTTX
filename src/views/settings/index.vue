@@ -638,6 +638,33 @@
       </template>
 
       <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+        <el-col :span="20">
+          <label>{{ $t('settings.agentThinkingDisplay') }}</label>
+          <el-tooltip
+            placement="top"
+            :effect="currentTheme !== 'light' ? 'light' : 'dark'"
+            :open-delay="500"
+            :content="$t('settings.agentThinkingDisplayDesc')"
+          >
+            <a href="javascript:;" class="icon-oper"><i class="el-icon-warning-outline"></i></a>
+          </el-tooltip>
+        </el-col>
+        <el-col :span="4">
+          <el-select
+            class="fit-select"
+            size="mini"
+            :value="agentThinkingDisplay"
+            :disabled="!enableAgent"
+            @change="actionSetAgentThinkingDisplay({ agentThinkingDisplay: $event })"
+          >
+            <el-option value="normal" :label="$t('settings.agentThinkingDisplayNormal')" />
+            <el-option value="verbose" :label="$t('settings.agentThinkingDisplayVerbose')" />
+          </el-select>
+        </el-col>
+      </el-row>
+      <el-divider></el-divider>
+
+      <el-row class="settings-item" type="flex" justify="space-between" align="middle">
         <el-col :span="18">
           <label>{{ $t('settings.agentPermissionMode') }}</label>
         </el-col>
@@ -791,6 +818,9 @@ export default class Settings extends Vue {
   }) => void
   @Action('SET_AGENT_MAX_STEPS') private actionSetAgentMaxSteps!: (payload: { agentMaxSteps: number }) => void
   @Action('SET_AGENT_REASONING') private actionSetAgentReasoning!: (payload: { agentReasoning: AgentReasoning }) => void
+  @Action('SET_AGENT_THINKING_DISPLAY') private actionSetAgentThinkingDisplay!: (payload: {
+    agentThinkingDisplay: App['agentThinkingDisplay']
+  }) => void
   @Action('SET_AGENT_SUGGESTION') private actionSetAgentSuggestion!: (payload: { agentSuggestion: boolean }) => void
 
   @Action('SET_BATCH_PUBLISH_ENABLED') private actionBatchPublishEnabled!: (payload: {
@@ -813,6 +843,7 @@ export default class Settings extends Vue {
   @Getter('enableAgent') private enableAgent!: boolean
   @Getter('agentPermissionMode') private agentPermissionMode!: PermissionMode
   @Getter('agentMaxSteps') private agentMaxSteps!: number
+  @Getter('agentThinkingDisplay') private agentThinkingDisplay!: App['agentThinkingDisplay']
   @Getter('agentSuggestion') private agentSuggestion!: boolean
   @Getter('agentReasoning') private agentReasoning!: AgentReasoning
   @Getter('openAIAPIHost') private openAIAPIHost!: string
@@ -1257,6 +1288,12 @@ export default class Settings extends Vue {
   // Element's control icons are <i> too.
   ::v-deep i {
     font-size: 16px;
+  }
+  // As wide as the chosen option
+  ::v-deep .fit-select .el-input__inner {
+    field-sizing: content;
+    width: auto;
+    min-width: 84px;
   }
   .settings-btn {
     width: 90px;

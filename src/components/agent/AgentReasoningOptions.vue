@@ -1,7 +1,7 @@
 <template>
   <el-select
     :key="model"
-    class="reasoning-options"
+    class="fit-select"
     size="mini"
     v-bind="$attrs"
     :value="current"
@@ -40,11 +40,3 @@ export default class AgentReasoningOptions extends Vue {
   }
 }
 </script>
-
-<style lang="scss" scoped>
-.reasoning-options ::v-deep .el-input__inner {
-  field-sizing: content;
-  width: auto;
-  min-width: 84px;
-}
-</style>

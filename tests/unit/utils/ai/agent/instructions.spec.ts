@@ -5,6 +5,7 @@ import settingsTexts from '@/lang/settings'
 import app from '@/store/modules/app'
 import { ApprovalGate } from '@/utils/ai/agent/approval'
 import {
+  AGENT_INSTRUCTION_PRESETS,
   DEFAULT_AGENT_INSTRUCTIONS,
   MAX_AGENT_INSTRUCTIONS_LENGTH,
   normalizeAgentInstructions,
@@ -40,6 +41,10 @@ describe('Agent custom instructions', () => {
       expect(text).to.equal(text.trim())
       expect(text.length).to.be.within(1, MAX_AGENT_INSTRUCTIONS_LENGTH)
     })
+  })
+
+  it('says for every preset what sets it apart', () => {
+    expect(settingsTexts.agentReplyPresetHints).to.have.all.keys(...AGENT_INSTRUCTION_PRESETS)
   })
 
   it('cannot be changed by the Agent', async () => {

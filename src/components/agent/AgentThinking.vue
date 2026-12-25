@@ -33,8 +33,8 @@
 
 <script lang="ts">
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
+import { Getter } from 'vuex-class'
 import { renderSafeMarkdown } from '@/utils/ai/agent/markdown'
-import { REASONING_AUTO_CLOSE_DELAY } from '@/utils/ai/agent/timing'
 
 @Component
 export default class AgentThinking extends Vue {
@@ -44,24 +44,23 @@ export default class AgentThinking extends Vue {
   @Prop({ default: null }) readonly startedAt!: number | null
   @Prop({ default: null }) readonly finishedAt!: number | null
 
-  private isOpen = false
-  /** Defers Markdown rendering of historical reasoning blocks until first expanded */
+  @Getter('agentThinkingDisplay') private display?: App['agentThinkingDisplay']
+
+  /** What the user chose for this block, which wins over the setting */
+  private toggled: boolean | null = null
+  /** The Markdown of a block is not rendered before it is first open */
   private hasOpened = false
-  private userToggled = false
-  private hasAutoClosed = false
-  private hasEverStreamed = false
   private stickToBottom = true
   private now = Date.now()
-  private closeTimer: number | null = null
   private tickTimer: number | null = null
 
-  created() {
-    this.isOpen = this.isStreaming
-    this.hasOpened = this.isStreaming
-    if (this.isStreaming) {
-      this.hasEverStreamed = true
-      this.startTick()
-    }
+  get isOpen(): boolean {
+    return this.toggled ?? this.display === 'verbose'
+  }
+
+  @Watch('isOpen', { immediate: true })
+  onOpenChange(isOpen: boolean): void {
+    if (isOpen) this.hasOpened = true
   }
 
   private t(key: string, fallback: string, params?: Record<string, unknown>): string {
@@ -101,10 +100,7 @@ export default class AgentThinking extends Vue {
   }
 
   private toggle(): void {
-    this.clearCloseTimer()
-    this.userToggled = true
-    this.isOpen = !this.isOpen
-    if (this.isOpen) this.hasOpened = true
+    this.toggled = !this.isOpen
   }
 
   private startTick(): void {
@@ -122,35 +118,10 @@ export default class AgentThinking extends Vue {
     }
   }
 
-  private clearCloseTimer(): void {
-    if (this.closeTimer !== null) {
-      window.clearTimeout(this.closeTimer)
-      this.closeTimer = null
-    }
-  }
-
-  @Watch('isStreaming')
+  @Watch('isStreaming', { immediate: true })
   onStreamingChange(streaming: boolean): void {
-    if (streaming) {
-      this.hasEverStreamed = true
-      this.hasAutoClosed = false
-      this.clearCloseTimer()
-      this.startTick()
-      if (!this.userToggled) {
-        this.isOpen = true
-        this.hasOpened = true
-      }
-      return
-    }
-    this.stopTick()
-    if (this.hasEverStreamed && !this.userToggled && this.isOpen && !this.hasAutoClosed) {
-      this.clearCloseTimer()
-      this.closeTimer = window.setTimeout(() => {
-        this.isOpen = false
-        this.hasAutoClosed = true
-        this.closeTimer = null
-      }, REASONING_AUTO_CLOSE_DELAY)
-    }
+    if (streaming) this.startTick()
+    else this.stopTick()
   }
 
   @Watch('reasoning')
@@ -173,7 +144,6 @@ export default class AgentThinking extends Vue {
   }
 
   beforeDestroy(): void {
-    this.clearCloseTimer()
     this.stopTick()
   }
 }

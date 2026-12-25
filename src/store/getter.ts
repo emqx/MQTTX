@@ -18,6 +18,7 @@ const getters = {
   enableAgent: (state: State) => state.app.enableAgent,
   agentPermissionMode: (state: State) => state.app.agentPermissionMode,
   agentMaxSteps: (state: State) => state.app.agentMaxSteps,
+  agentThinkingDisplay: (state: State): App['agentThinkingDisplay'] => state.app.agentThinkingDisplay,
   agentSuggestion: (state: State): boolean => state.app.agentSuggestion,
   agentInstructions: (state: State): App['agentInstructions'] => state.app.agentInstructions,
   agentReasoning: (state: State) => state.app.agentReasoning,
