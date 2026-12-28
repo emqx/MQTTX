@@ -166,6 +166,8 @@ fn playback_keeps_empty_and_non_utf8_records() {
     assert_eq!(fields, [&b"\xff"[..], b"a", b"", b""]);
     assert!(separator("[").is_err());
     assert!(separator("").is_err());
+    assert_eq!(record_count(&separator("::").unwrap(), data).unwrap(), 4);
+    assert!(record_count(&separator(r"\b").unwrap(), b"alpha beta").is_err());
     let utf8 = separator("结束").unwrap();
     assert_eq!(utf8.split("a结束b".as_bytes()).count(), 2);
 }
