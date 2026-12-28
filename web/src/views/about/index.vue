@@ -87,8 +87,8 @@
             </p>
             <template v-for="item in emqMessages">
               <div v-if="item.ask" :key="`${item.type}-ask`" class="emq-msg is-sent">
-                <span class="emq-msg-meta">Topic: {{ item.ask.topic }}<span>QoS: 1</span></span>
-                <span class="emq-msg-body">{{ item.ask.text }}</span>
+                <span class="emq-msg-meta">Topic: {{ item.topic }}<span>QoS: 1</span></span>
+                <span class="emq-msg-body">{{ item.ask }}</span>
               </div>
               <div :key="item.type" class="emq-msg-row">
                 <span v-if="item.ask" class="emq-msg-typing" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -250,7 +250,7 @@ export default class About extends Vue {
         cta: this.$t('about.learnMore'),
         link: links.deviceAgent,
         badge: this.$t('about.deviceAgentBadge'),
-        ask: { topic: 'devices/+/status', text: this.$t('about.deviceAgentAsk') },
+        ask: this.$t('about.deviceAgentAsk'),
       },
     ]
   }
