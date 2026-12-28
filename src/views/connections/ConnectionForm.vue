@@ -436,9 +436,10 @@
                 <el-col :span="22">
                   <el-form-item :label="$t('connections.requestResponseInformation')" prop="requestResponseInformation">
                     <el-switch
-                      v-model="record.properties.requestResponseInformation"
+                      :value="Boolean(record.properties.requestResponseInformation)"
                       active-color="var(--color-action-green)"
                       inactive-color="#A2A9B0"
+                      @change="$set(record.properties, 'requestResponseInformation', $event)"
                     >
                     </el-switch>
                   </el-form-item>
@@ -447,9 +448,10 @@
                 <el-col :span="22">
                   <el-form-item :label="$t('connections.requestProblemInformation')" prop="requestProblemInformation">
                     <el-switch
-                      v-model="record.properties.requestProblemInformation"
+                      :value="record.properties.requestProblemInformation !== false"
                       active-color="var(--color-action-green)"
                       inactive-color="#A2A9B0"
+                      @change="$set(record.properties, 'requestProblemInformation', $event)"
                     >
                     </el-switch>
                   </el-form-item>
@@ -667,9 +669,10 @@
                     prop="payloadFormatIndicator"
                   >
                     <el-switch
-                      v-model="record.will.properties.payloadFormatIndicator"
+                      :value="Boolean(record.will.properties.payloadFormatIndicator)"
                       active-color="var(--color-action-green)"
                       inactive-color="#A2A9B0"
+                      @change="$set(record.will.properties, 'payloadFormatIndicator', $event)"
                     >
                     </el-switch>
                   </el-form-item>
