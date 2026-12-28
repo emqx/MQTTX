@@ -381,6 +381,44 @@ for (const limit of [0, 5, 100]) {
   })
 }
 
+test('bench pub --split rejects a zero-width match before starting clients', async (t) => {
+  const file = tempFile(t)
+  writeFileSync(file, 'alpha beta')
+  const { args, packets, waitForDisconnects } = await broker(t, 5, (p, peer) => {
+    if (p.cmd === 'connect') peer.accept()
+  })
+  const cli = run(t, [
+    'bench',
+    'pub',
+    ...args,
+    '-c',
+    '1',
+    '-im',
+    '1',
+    '-t',
+    'demo',
+    '--file-read',
+    file,
+    '--split',
+    '\\b',
+  ])
+  const { code } = await cli.exit()
+  const count = await waitForDisconnects()
+  const sent = packets.filter((p) => p.cmd === 'publish').map((p) => p.payload.toString())
+  if (
+    knownNode(
+      t,
+      code === 0 && count === 1 && sent.length === 3 && sent[0] === 'alpha' && sent[1] === ' ' && sent[2] === 'beta',
+      'JavaScript splits benchmark records at word boundaries',
+    )
+  )
+    return
+  assert.equal(code, 1, cli.output())
+  assert.match(cli.output(), /non-empty delimiter/)
+  assert.equal(count, 0)
+  assert.deepEqual(packets, [])
+})
+
 test('bench pub --split preserves invalid UTF-8 bytes and the final empty item', async (t) => {
   const file = tempFile(t)
   writeFileSync(file, Buffer.from([0, 255, 10, 128, 10]))

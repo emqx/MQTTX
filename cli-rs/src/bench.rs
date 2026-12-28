@@ -631,7 +631,14 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
     let (count, max_inflight) = (p.opts.count, c.max_inflight as usize);
     // Each client has its own cursor into one shared byte buffer. Keep trailing
     // empty records, and count the total once to bound the global reservation.
-    let records = separator.as_ref().map(|re| re.split(&body).count() as u64);
+    let records = match separator
+        .as_ref()
+        .map(|re| batch::record_count(re, &body))
+        .transpose()
+    {
+        Ok(n) => n,
+        Err(e) => return exit_err(&e),
+    };
     let limit = match records.map(|n| n * u64::from(count)) {
         Some(n) if c.limit == 0 => n,
         Some(n) => c.limit.min(n),
