@@ -13,7 +13,7 @@ import {
   USER_FIELD_NAMES,
   writeAgentFields,
 } from '../connectionFields'
-import { hasCredentials, now, sanitizeConnection, sendsSecrets } from './helpers'
+import { hasCredentials, hasUserProperties, now, sanitizeConnection, sendsSecrets } from './helpers'
 import { findGroup } from './groups'
 import { emitAgentDataChanged } from '../agentEvents'
 import { provisionZeroEmqx } from '../zeroEmqx'
@@ -123,13 +123,17 @@ const confirmConnection = async (
     fields.push('username', 'password')
   }
 
-  if (fields.length || resetCredentials || (!current && draft.ssl)) {
+  // User properties can carry secrets too, and they stay in the connection.
+  const sendsUserProperties = changedBroker && hasUserProperties(draft)
+
+  if (fields.length || resetCredentials || sendsUserProperties || (!current && draft.ssl)) {
     if (!deps.requestCredentials) return false
     approval?.onAwaiting(toolCallId, 'awaiting-credentials')
     const saved = await deps
       .requestCredentials(draft, changedBroker, {
         toolCallId,
         fields,
+        resetCredentials,
         newProxy,
         previousName: current?.name !== draft.name ? current?.name : undefined,
         changes: changeSummary(input),

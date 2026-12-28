@@ -455,6 +455,20 @@ describe('MQTT tools', () => {
         expect(requests[0]).to.deep.include({ fields: ['proxyUsername'], newProxy: 'added' })
       })
 
+      it('lets the user confirm another broker that would receive saved user properties', async () => {
+        const properties = { userProperties: { token: 'private-value' } }
+        useConnection({ ...anonymous, properties })
+        await update({ host: 'other.example' })
+        expect(requests).to.have.length(1)
+        expect(requests[0]).to.deep.include({ fields: [], resetCredentials: false })
+        expect(updateCalls[0]).to.deep.include({ host: 'other.example', properties })
+
+        await update({ host: 'other.example', userProperties: null })
+        await update({ name: 'Renamed' })
+        expect(requests).to.have.length(1)
+        expect(updateCalls).to.have.length(3)
+      })
+
       it('rejects an invalid address and a private setting that the connection cannot use', async () => {
         for (const change of [{ host: 'user:pass@proxy.example' }, { port: 0 }, { username: 'private' }]) {
           const error = await create({ proxy: { ...proxy, ...change } }).catch((reason: Error) => reason)

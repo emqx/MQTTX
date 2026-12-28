@@ -13,7 +13,7 @@ import {
   USER_FIELD_NAMES,
   usesMqtt5,
 } from './connectionFields'
-import { sendsSecrets } from './tools/helpers'
+import { hasUserProperties, sendsSecrets } from './tools/helpers'
 import type { CredentialRequest } from './tools/types'
 
 export interface CredentialForm {
@@ -94,7 +94,7 @@ export const createCredentialPrompt = (
   }
 
   const focus = options.fields[0] ?? 'username'
-  const { newProxy, previousName, changes } = options
+  const { resetCredentials, newProxy, previousName, changes } = options
 
   const saveProxy = async (form: CredentialForm): Promise<CredentialProblem | undefined> => {
     if (!draft.socksProxy) return undefined
@@ -133,7 +133,8 @@ export const createCredentialPrompt = (
     focus,
     passwordOnly: options.fields.length === 1 && savedPasswords.includes(focus),
     warnings: [
-      changedBroker && 'agent.credentials.changedBroker',
+      resetCredentials && 'agent.credentials.changedBroker',
+      changedBroker && hasUserProperties(draft) && 'agent.credentials.sendsUserProperties',
       newProxy === 'replaced' && 'agent.credentials.changedProxy',
     ].filter((key): key is string => !!key),
     hasChanges: !!(changedBroker || newProxy || previousName || changes),

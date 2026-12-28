@@ -296,6 +296,16 @@ describe('Agent inline credential form', () => {
     expect(wrapper.text()).to.contain('agent.credentials.pairRequired')
   })
 
+  it('says that another broker receives the saved user properties and can be saved as it is', async () => {
+    record.properties = { userProperties: { token: 'private-value' } }
+    render(record, true)
+    expect(wrapper.text()).to.contain('agent.credentials.sendsUserProperties')
+    expect(wrapper.text()).not.to.contain('agent.credentials.changedBroker')
+    expect(wrapper.html()).not.to.contain('private-value')
+    await submit()
+    expect(record.properties).to.deep.equal({ userProperties: { token: 'private-value' } })
+  })
+
   it('starts fresh for another broker and validates TLS files before committing the draft', async () => {
     const cert = path.resolve('tests/unit/fixtures/test-cert.pem')
     const key = path.resolve('tests/unit/fixtures/test-key.pem')
@@ -308,7 +318,7 @@ describe('Agent inline credential form', () => {
       key,
       rejectUnauthorized: false,
     })
-    render(record, true)
+    render(record, true, { toolCallId: 'edit', fields: [], resetCredentials: true })
     expect(wrapper.text()).to.contain('wss://broker.example:8084/mqtt')
     expect(wrapper.text()).to.contain('agent.credentials.changedBroker')
     for (const field of ['username', 'password']) {

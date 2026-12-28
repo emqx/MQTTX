@@ -289,6 +289,14 @@ export default {
       hu: 'Az új broker nem örökli a hitelesítő adatokat. Üres mezők mentésekor a korábbi adatok törlődnek.',
       ko: '새 브로커에 기존 인증 정보가 이어지지 않습니다. 비워 둔 채 저장하면 기존 인증 정보가 삭제됩니다.',
     },
+    sendsUserProperties: {
+      zh: '新服务器会收到已保存的用户属性。',
+      en: 'The new broker will receive the saved user properties.',
+      tr: 'Yeni broker, kayıtlı kullanıcı özelliklerini alır.',
+      ja: '保存済みのユーザー プロパティは新しい接続先に送信されます。',
+      hu: 'Az új broker megkapja a mentett felhasználói tulajdonságokat.',
+      ko: '저장된 사용자 속성이 새 브로커로 전송됩니다.',
+    },
     changedProxy: {
       zh: '新代理不会沿用原来的用户名和密码。',
       en: 'The new proxy needs its own username and password.',

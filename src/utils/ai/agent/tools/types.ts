@@ -7,6 +7,8 @@ export interface CredentialRequest {
   toolCallId: string
   /** What the user is asked for. Empty when the form only confirms the connection */
   fields: UserFieldName[]
+  /** The call sets another broker, which does not get the login details of the old one */
+  resetCredentials?: boolean
   /** The call sets another proxy, and "replaced" also dropped the login details of the old one */
   newProxy?: 'added' | 'replaced'
   previousName?: string
