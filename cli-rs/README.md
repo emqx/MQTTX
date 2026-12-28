@@ -138,7 +138,12 @@ mqttx pub -lo ./local.yaml -m goodbye
 - Explicit flags override the current command's section. Remaining broker
   defaults come from the INI file. Loading a section skips the INI username
   and password. When changing host, port or transport, supply the credentials
-  for the new broker explicitly. Changing the username also clears the inherited password.
+  for the new broker explicitly. File credentials require `hostname`, `port`
+  and `protocol` in the same section. Changing the username clears the
+  inherited password. An explicit port or retry count overrides even a
+  malformed value of that field in the INI profile.
+- Saved user properties use Node's object format. Repeated keys are grouped.
+  To retain an interleaved order such as `a, b, a`, pass `-up` flags directly.
 - Saving replaces just the current section (`conn`, `pub`, `sub`, `benchConn`,
   `benchPub` or `benchSub`) and preserves unrelated sections. Validation
   happens before the save. A later broker refusal still leaves the saved
