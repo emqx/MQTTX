@@ -29,7 +29,7 @@ export const assertConnected = (view: ConnectionView): void => {
   }
 }
 
-/** Publishes through the connection page, once or every intervalSeconds. `options` are the page's own extra options */
+/** Publishes through the connection page, once or every intervalSeconds. `extra` are the page's own extra options */
 export const publishMessage = async (
   deps: AgentToolDeps,
   {
@@ -41,7 +41,8 @@ export const publishMessage = async (
     payloadType = 'Plaintext',
     intervalSeconds,
   }: z.infer<typeof publishInput>,
-  options: Pick<PublishDraft, 'batch'> = {},
+  { abortSignal }: { abortSignal?: AbortSignal },
+  extra: Pick<PublishDraft, 'batch'> = {},
 ) => {
   const view = await deps.bridge.open(connectionId)
   assertConnected(view)
@@ -52,14 +53,14 @@ export const publishMessage = async (
     qos,
     retain,
     properties: {},
-    ...options,
+    ...extra,
   }
   const result = { published: true, topic, qos }
   if (!intervalSeconds) {
     await view.publish(message, payloadType)
     return result
   }
-  await view.startTimedPublish(message, payloadType, intervalSeconds)
+  await view.startTimedPublish(message, payloadType, intervalSeconds, abortSignal)
   return {
     ...result,
     timedPublishing: true,

@@ -91,7 +91,7 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
       'Publish a message to a topic on a connected connection. payloadType selects how the payload string is encoded. ' +
       'With intervalSeconds the message is published every intervalSeconds seconds until stop_timed_publish is called.',
     inputSchema: publishInput,
-    execute: (input) => publishMessage(deps, input),
+    execute: (input, options) => publishMessage(deps, input, options),
   }),
 
   stop_timed_publish: tool({

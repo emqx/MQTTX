@@ -278,7 +278,6 @@ describe('message batches and pagination', () => {
     it('keeps a late publish outside a reloaded page until history reaches it', async () => {
       const context = await openConnection()
       context.onMessageArrived(client, 'a')
-      context.updateMeta = () => {}
       context.logSuccessfulPublish = () => {}
       const sent = { ...incoming[0], out: true }
       stored.push(...incoming.slice(1, 27))

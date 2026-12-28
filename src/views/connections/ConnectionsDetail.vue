@@ -456,6 +456,14 @@ const packetForLog = (packet: Packet) =>
     ? _.pick(packet, ['cmd', 'protocolVersion', 'clean', 'keepalive', 'sessionPresent', 'returnCode', 'reasonCode'])
     : packet
 
+/** The timed publish that a message belongs to. The message stops it when it fails */
+interface PublishTimer {
+  /** The interval, or null before it starts */
+  id: number | null
+  /** Sent by the interval, so it must not go out after the interval has stopped */
+  repeat?: boolean
+}
+
 type CommandType =
   | 'searchContent'
   | 'disconnect'
@@ -883,15 +891,20 @@ export default class ConnectionsDetail extends Vue {
     }
   }
 
-  // Clean interval
+  /** Stops the timed publish and one that still waits for its first message */
   public stopTimedSend() {
+    this.timedStartId += 1
+    this.clearTimedSend()
+  }
+
+  // Clean interval
+  private clearTimedSend() {
     const timedMessageRef: TimedMessage = this.$refs.timedMessage as TimedMessage
     timedMessageRef['record'] = {
       sendFrequency: undefined,
     }
     this.sendFrequency = undefined
     this.sendTimedMessageCount = 0
-    this.timedStartId += 1
     if (this.sendTimeId) {
       window.clearInterval(this.sendTimeId)
       this.sendTimeId = null
@@ -1955,7 +1968,7 @@ export default class ConnectionsDetail extends Vue {
     input?: BatchInput,
   ): Promise<void> {
     const batchInput = message.batch ? input ?? inspectBatchLines(message.payload, type) : undefined
-    const timer = { startId: this.timedStartId }
+    const timer: PublishTimer = { id: this.sendTimeId }
     const published = await this.publishMessage(
       { ...message },
       type,
@@ -1970,7 +1983,7 @@ export default class ConnectionsDetail extends Vue {
       this.notifyTimedMessageSuccess(this.sendFrequency)
       this.timedSendMessage(this.sendFrequency, message, type, batchInput)
       // This message is the first one of the timer, so its failure stops the timer too
-      timer.startId = this.timedStartId
+      timer.id = this.sendTimeId
     }
     afterCallback?.()
   }
@@ -1994,13 +2007,14 @@ export default class ConnectionsDetail extends Vue {
     this.stopTimedSend()
     this.sendTimedMessageCount += 1
     let inspectedPayload = message.payload
-    this.sendTimeId = window.setInterval(() => {
+    const timerId = window.setInterval(() => {
       if (message.batch && (!input || message.payload !== inspectedPayload)) {
         input = inspectBatchLines(message.payload, type)
         inspectedPayload = message.payload
       }
-      this.publishMessage({ ...message }, type, undefined, undefined, input)
+      this.publishMessage({ ...message }, type, undefined, undefined, input, undefined, { id: timerId, repeat: true })
     }, time * 1000)
+    this.sendTimeId = timerId
   }
 
   /**
@@ -2031,7 +2045,7 @@ export default class ConnectionsDetail extends Vue {
     onResult?: (error?: Error) => void,
     input?: BatchInput,
     timedIndex?: number,
-    timer = { startId: this.timedStartId },
+    timer?: PublishTimer,
   ): Promise<boolean> {
     const { topic, qos, payload, retain, properties } = message
 
@@ -2041,8 +2055,8 @@ export default class ConnectionsDetail extends Vue {
     const { record } = this
     const connectionId = record.id
     const fail = (error: Error) => {
-      // A late failure leaves a newer timed publish alone. An Agent publish waits for its own result, so it stops none
-      const stopTimer = !onResult && this.curConnectionId === connectionId && timer.startId === this.timedStartId
+      // A late failure leaves a newer timed publish alone, also one that still waits for its first message
+      const stopTimer = !!timer && this.curConnectionId === connectionId && timer.id === this.sendTimeId
       this.handleErrorOnPublish(error, Boolean(message.batch), record, stopTimer)
       onResult?.(error)
       return false
@@ -2051,7 +2065,9 @@ export default class ConnectionsDetail extends Vue {
       { payload, payloadType: type, connectionId } as HistoryMessagePayloadModel,
       { qos, topic, retain, batch: Boolean(message.batch), connectionId } as HistoryMessageHeaderModel,
     )
-    if (this.curConnectionId !== connectionId) {
+    if (timer?.repeat && timer.id !== this.sendTimeId) return false
+    // The record and the client follow the route only after the page has loaded them
+    if (this.curConnectionId !== connectionId || this.record.id !== connectionId) {
       return fail(new Error(String(this.$t('connections.publishConnectionChanged'))))
     }
     // Read only now, because a reconnect while the history was saved replaces the client
@@ -2118,7 +2134,13 @@ export default class ConnectionsDetail extends Vue {
 
     const options = { qos, retain, properties: props as IClientPublishOptions['properties'] }
     const outgoing = { ...message, id: getOrderedMessageId(), createAt: time.getNowDate() }
-    if (message.batch) outgoing.properties = props
+    if (message.batch) {
+      outgoing.properties = props
+    } else {
+      // The user can apply another script before the broker answers
+      this.updateMeta(outgoing, 'function', 'publish')
+      this.updateMeta(outgoing, 'schema', 'publish')
+    }
     const onPublish = async (error?: Error) => {
       if (error) {
         fail(error)
@@ -2164,7 +2186,7 @@ export default class ConnectionsDetail extends Vue {
     }
     const errorMsg = error.toString()
     this.notifyMsgWithAgent(errorMsg, { connection: record })
-    if (stopTimer) this.stopTimedSend()
+    if (stopTimer) this.clearTimedSend()
     this.$log.error(
       `Failed to publish message for ${record.name}@${record.host}. Error: ${errorMsg}. Stack trace: ${error.stack}`,
     )
@@ -2195,11 +2217,6 @@ export default class ConnectionsDetail extends Vue {
       retain,
       properties,
       meta: message.meta,
-    }
-
-    if (!message.batch) {
-      this.updateMeta(publishMessage, 'function', 'publish')
-      this.updateMeta(publishMessage, 'schema', 'publish')
     }
 
     if (record.id) {
@@ -2594,11 +2611,11 @@ export default class ConnectionsDetail extends Vue {
         return subList.removeSubscription(row)
       },
       publish,
-      startTimedPublish: async (message, type, seconds) => {
+      startTimedPublish: async (message, type, seconds, abortSignal) => {
         const startId = ++this.timedStartId
         await publish({ ...message }, type, 1)
         // Opening another connection stops timed publishing as well
-        if (startId !== this.timedStartId) {
+        if (abortSignal?.aborted || startId !== this.timedStartId) {
           throw new Error(
             'The first message was published, but timed publishing did not start: ' +
               'it was stopped or replaced, or another connection was opened.',

@@ -47,12 +47,12 @@ export const createBatchTools = (deps: AgentToolDeps): ToolSet => ({
         .optional()
         .describe('Default 0'),
     }),
-    execute: async ({ messages, ...input }) => {
+    execute: async ({ messages, ...input }, options) => {
       // The connection page takes one message per line, so these would change the number of messages
       if (messages.some((message) => !message || /[\r\n]/.test(message))) {
         throw new Error('Every message must be a single line that is not empty.')
       }
-      const result = await publishMessage(deps, { ...input, payload: messages.join('\n') }, { batch: true })
+      const result = await publishMessage(deps, { ...input, payload: messages.join('\n') }, options, { batch: true })
       return { ...result, count: messages.length }
     },
   }),

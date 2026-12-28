@@ -230,7 +230,7 @@ describe('Desktop batch message pipeline', () => {
     const context = publishContext({
       batchPublishEnabled: false,
       sendTimeId: 1,
-      stopTimedSend: () => {
+      clearTimedSend: () => {
         stopped = true
       },
       notifyMsgWithAgent: (message: string) => (shown = message),
@@ -245,6 +245,8 @@ describe('Desktop batch message pipeline', () => {
         context,
         { topic: 'demo', payload: 'one\ntwo', qos: 1, retain: false, batch: true },
         'Plaintext',
+        ...[undefined, undefined, undefined, undefined],
+        { id: 1, repeat: true },
       ),
     ).to.equal(false)
     expect(stopped).to.equal(true)
@@ -457,6 +459,17 @@ describe('Desktop batch message pipeline', () => {
       expect(sent).to.deep.equal([])
     })
 
+    it('does not send through the client of a connection that was open in between', async () => {
+      // The route is back on c1, but the page still loads its record and client
+      context.insertHistory = async () => (open('c2'), void (context.curConnectionId = 'c1'))
+      for (const overrides of [{}, { batch: true }]) {
+        Object.assign(context, { client: client('c1'), record: { id: 'c1', mqttVersion: '5.0' } })
+        const result = await outcome(view.publish(draft(overrides), 'Plaintext'))
+        expect(result).to.equal('connections.publishConnectionChanged')
+      }
+      expect(sent).to.deep.equal([])
+    })
+
     it('sends through the new client when the connection reconnected while the history was saved', async () => {
       context.insertHistory = async () => void (context.client = client('reconnected'))
       const pending = view.publish(draft(), 'Plaintext')
@@ -495,6 +508,22 @@ describe('Desktop batch message pipeline', () => {
       expect(rendered).to.deep.equal([])
     })
 
+    it('stores the script and schema that converted the message', async () => {
+      const metas: string[] = []
+      const script = (name: string) => ({ apply: 'publish', function: { name }, schema: { name: `${name}.proto` } })
+      Object.assign(context, {
+        updateMeta: methods.updateMeta,
+        saveMessage: async (_id: string, [message]: MessageModel[]) => void metas.push(message.meta!),
+        scriptOption: script('old'),
+      })
+      const pending = view.publish(draft(), 'Plaintext')
+      await settle()
+      context.scriptOption = script('new')
+      sent[0].done()
+      await pending
+      expect(JSON.parse(metas[0])).to.deep.equal({ functionName: 'old', schemaName: 'old.proto' })
+    })
+
     it('starts timed publishing only after the first message is accepted', async () => {
       const result = outcome(view.startTimedPublish(draft(), 'Plaintext', 60))
       await settle()
@@ -521,6 +550,16 @@ describe('Desktop batch message pipeline', () => {
         expect(context.sendTimeId).to.equal(timer)
       })
     }
+
+    it('does not start timed publishing when the reply was stopped before the first acknowledgement', async () => {
+      const reply = new AbortController()
+      const pending = outcome(view.startTimedPublish(draft(), 'Plaintext', 60, reply.signal))
+      await settle()
+      reply.abort()
+      sent[0].done()
+      expect(await pending).to.include('timed publishing did not start')
+      expect(view.isTimedPublishing()).to.equal(false)
+    })
 
     it('gives a publish script index 1 for the first timed message and keeps the running count', async () => {
       context.convertPayloadByFunction = methods.convertPayloadByFunction
@@ -550,17 +589,53 @@ describe('Desktop batch message pipeline', () => {
       expect(context.sendTimeId).to.equal(timer).and.not.equal(null)
     })
 
-    it('stops a timed publish only when one of its own messages fails', async () => {
+    describe('with a timer that is due', () => {
       const originalInterval = window.setInterval
       let tick!: () => void
-      window.setInterval = ((callback: () => void, ms: number) =>
-        originalInterval.call(window, (tick = callback), ms)) as any
-      // What the send button does, with an interval when the user has set one
-      const send = async (seconds?: number) => {
-        context.sendFrequency = seconds
-        await context.sendMessage(draft(), 'Plaintext')
+
+      beforeEach(() => {
+        window.setInterval = ((callback: () => void, ms: number) =>
+          originalInterval.call(window, (tick = callback), ms)) as any
+      })
+
+      afterEach(() => (window.setInterval = originalInterval))
+
+      it('stops only the old timer when its message fails while a new one waits', async () => {
+        await startTimed()
+        const pending = outcome(view.startTimedPublish(draft(), 'Plaintext', 60))
+        tick()
+        await settle()
+        sent[2].done(new Error('Not authorized'))
+        expect(view.isTimedPublishing()).to.equal(false)
+        sent[1].done()
+        expect(await pending).to.equal('ok')
+        expect(view.isTimedPublishing()).to.equal(true)
+      })
+
+      for (const [reason, interrupt] of [
+        ['stopped', () => view.stopTimedPublish()],
+        ['replaced', () => startTimed({ payload: 'newer' })],
+      ] as [string, () => unknown][]) {
+        it(`does not send a repeat that still saves its history when the timer is ${reason}`, async () => {
+          await startTimed({ payload: 'repeat' })
+          const saveHistory = context.insertHistory
+          let release!: () => void
+          context.insertHistory = () => new Promise<void>((resolve) => (release = resolve))
+          tick()
+          context.insertHistory = saveHistory
+          await interrupt()
+          release()
+          await settle()
+          expect(sent.filter(({ payload }) => payload === 'repeat')).to.have.length(1)
+        })
       }
-      try {
+
+      it('stops only when one of its own messages fails', async () => {
+        // What the send button does, with an interval when the user has set one
+        const send = async (seconds?: number) => {
+          context.sendFrequency = seconds
+          await context.sendMessage(draft(), 'Plaintext')
+        }
         await send()
         await send(60)
         tick()
@@ -576,9 +651,7 @@ describe('Desktop batch message pipeline', () => {
         }
         sent[3].done(new Error('Not authorized'))
         expect(context.sendTimeId).to.equal(null)
-      } finally {
-        window.setInterval = originalInterval
-      }
+      })
     })
 
     it('starts timed publishing although a message sent before it fails', async () => {
@@ -654,7 +727,7 @@ describe('Desktop batch message pipeline', () => {
     const warnings: string[] = []
     const context = publishContext({
       sendTimedMessageCount: 0,
-      stopTimedSend: () => {
+      clearTimedSend: () => {
         stops++
         context.sendTimeId = null
       },
