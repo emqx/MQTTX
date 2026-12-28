@@ -35,14 +35,19 @@ export default {
     ja: 'テーマ',
   },
   light: {
-    zh: '浅色',
+    zh: '明亮',
     en: 'Light',
     ja: 'ライト',
   },
   dark: {
-    zh: '深色',
+    zh: '暗黑',
     en: 'Dark',
     ja: 'ダーク',
+  },
+  night: {
+    zh: '夜间',
+    en: 'Night',
+    ja: '夜',
   },
   advanced: {
     zh: '高级',

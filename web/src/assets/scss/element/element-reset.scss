@@ -89,9 +89,7 @@
     outline: 2px solid var(--color-main-green);
     outline-offset: 2px;
   }
-  &.is-disabled,
-  &.is-disabled:hover,
-  &.is-disabled:focus {
+  &.is-disabled {
     background-color: var(--color-action-green);
     border-color: var(--color-action-green);
     opacity: 0.5;
@@ -110,8 +108,6 @@
 .el-button--text:focus {
   color: var(--color-minor-green);
 }
-.el-input__inner:focus,
-.el-textarea__inner:focus,
 .el-select .el-input.is-focus .el-input__inner {
   border-color: var(--color-main-green);
 }

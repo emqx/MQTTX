@@ -87,7 +87,7 @@ export default {
   },
   clearHistory: {
     zh: '清除历史记录',
-    en: 'Clear Histroy',
+    en: 'Clear History',
     ja: '履歴データの削除',
   },
   notConnect: {
@@ -245,11 +245,6 @@ export default {
     en: 'Connect Timeout',
     ja: '接続タイムアウト',
   },
-  cleanSession: {
-    zh: '清除会话',
-    en: 'Clean Session',
-    ja: 'セッションクリア',
-  },
   autoReconnect: {
     zh: '自动重连',
     en: 'Auto Reconnect',
@@ -278,7 +273,7 @@ export default {
   topicAliasMaximum: {
     zh: '主题别名最大值',
     en: 'Topic Alias Maximum',
-    ja: 'トピックエイリアスの最大値',
+    ja: 'Topic Aliasの最大値',
   },
   topicAlias: {
     zh: '主题别名',
@@ -311,8 +306,8 @@ export default {
     ja: 'トピックを入力してください',
   },
   topicCannotContain: {
-    zh: '不能向包含通配符 #、+ 的 Topic 发布消息',
-    en: 'You cannot publish the message to a Topic that contains wildcards characters #, +',
+    zh: '不能向包含通配符 #、+ 的主题发布消息',
+    en: 'Cannot publish messages to topics containing wildcard characters #, +',
     ja: 'ワイルドカード文字 #、+ を含むトピックにメッセージを送信できません',
   },
   topicWhitespaceHint: {
@@ -321,9 +316,9 @@ export default {
     ja: '空白検出',
   },
   topicTips: {
-    zh: '可订阅单个或多个主题，订阅多主题时，请使用逗号分隔（,）',
-    en: 'You can subscribe to single or multiple topics, please use comma separation to subscribe to multiple topics (,)',
-    ja: '複数のトピックを購読する場合は、カンマで区切ってください（,）。',
+    zh: '可订阅一个或多个主题。订阅多个主题时，请用逗号（,）分隔每个主题。例如：test1,test2',
+    en: 'Subscribe to one or more topics. Use a comma (,) to separate each topic when subscribing to multiple topics. e.g. test1,test2',
+    ja: '1つまたは複数のトピックを購読できます。複数のトピックを購読する場合は、各トピックをカンマ（,）で区切ってください。例えば：test1,test2',
   },
   payloadReuired: {
     zh: '请输入 Payload',
@@ -371,14 +366,14 @@ export default {
     ja: '遺言ディレイ間隔',
   },
   messageExpiryInterval: {
-    zh: '遗嘱消息过期时间',
+    zh: '消息过期时间',
     en: 'Message Expiry Interval',
-    ja: '遺言有効期限',
+    ja: 'メッセージの有効期限間隔',
   },
   contentType: {
-    zh: '遗嘱消息描述',
+    zh: '内容类型',
     en: 'Content Type',
-    ja: '遺言詳細情報',
+    ja: 'コンテンツタイプ',
   },
   duplicateName: {
     zh: '该名称已存在，请重新命名！',
@@ -548,12 +543,12 @@ export default {
   },
   noLocal: {
     zh: '禁止本地转发',
-    en: 'No Local',
+    en: 'No Local Flag',
     ja: 'ローカル転送禁止',
   },
   retainAsPublished: {
     zh: '发布时状态保留',
-    en: 'Retain as Published',
+    en: 'Retain as Published Flag',
     tr: 'Yayınlandığı Gibi Sakla',
     ja: '公開時の状態を維持',
     hu: 'Megőrzés közzétételként',

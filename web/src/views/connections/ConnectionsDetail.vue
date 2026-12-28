@@ -338,8 +338,6 @@ export default class ConnectionsDetail extends Vue {
   private showContextmenu = false
   private showTitleTooltip = false
 
-  private largeDesktop = false
-  private screenWidth = document.body.clientWidth
   private connectLoading = false
   private disconnectLoding = false
   private isReconnect = false
@@ -546,11 +544,7 @@ export default class ConnectionsDetail extends Vue {
   }
 
   get marginLeft(): string {
-    if (!this.showConnectionList) {
-      // ConnectionsList hidden: subtract its width (320px / 400px) from the offsets.
-      return this.showSubs ? (this.largeDesktop ? '516px' : '356px') : this.largeDesktop ? '116px' : '76px'
-    }
-    return this.showSubs ? (this.largeDesktop ? '916px' : '676px') : this.largeDesktop ? '517px' : '397px'
+    return this.showSubs ? 'calc(var(--content-left) + var(--subs-width))' : 'var(--content-left)'
   }
 
   get subListRef(): SubscriptionsList {
@@ -1131,14 +1125,7 @@ export default class ConnectionsDetail extends Vue {
     this.topbarResizeObserver.observe(this.$refs.connectionTopbar as HTMLElement)
 
     this.setMessageListHeight()
-    this.largeDesktop = document.body.clientWidth >= 1920 ? true : false
-    window.onresize = () => {
-      return (() => {
-        this.screenWidth = document.body.clientWidth
-        this.largeDesktop = this.screenWidth >= 1920 ? true : false
-        this.setMessageListHeight()
-      })()
-    }
+    window.onresize = () => this.setMessageListHeight()
   }
 
   private setClientsMessageListener() {
@@ -1310,7 +1297,7 @@ export default class ConnectionsDetail extends Vue {
         background: var(--color-bg-normal);
         border-bottom: 1px solid var(--color-border-default);
         position: fixed;
-        left: 397px;
+        left: var(--content-left);
         right: 0;
         z-index: 1;
         transition: all 0.4s;
@@ -1393,26 +1380,9 @@ export default class ConnectionsDetail extends Vue {
           @include flex-space-between;
           .received-type-select {
             width: 88px;
-            margin-left: 276px;
+            margin-left: calc(var(--subs-width) - 4px);
             .el-input__inner {
               padding: 4px 10px;
-            }
-          }
-          .icon-tip {
-            position: absolute;
-            left: 300px;
-            font-size: 16px;
-            color: var(--color-text-tips);
-          }
-        }
-        @media (min-width: 1920px) {
-          left: 517px;
-          .message-type {
-            .received-type-select {
-              margin-left: 420px;
-            }
-            .icon-tip {
-              left: 420px;
             }
           }
         }
