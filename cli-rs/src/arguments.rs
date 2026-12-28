@@ -21,6 +21,8 @@ pub fn publish_topic(value: &str) -> Result<String, String> {
 
 fn alias(flag: &str) -> &str {
     match flag {
+        "-lo" => "--load-options",
+        "-so" => "--save-options",
         "-rp" => "--reconnect-period",
         "-se" => "--session-expiry-interval",
         "-up" => "--user-properties",
@@ -64,11 +66,6 @@ fn node_option(flag: &str) -> bool {
             | "--path"
             | "-am"
             | "--authentication-method"
-            | "-so"
-            | "--save-options"
-            | "-lo"
-            | "--load-options"
-            | "--debug"
             | "-b"
             | "--batch"
             | "-bi"
@@ -82,8 +79,6 @@ fn node_option(flag: &str) -> bool {
             | "--line-mode"
             | "-ta"
             | "--topic-alias"
-            | "-d"
-            | "--dup"
             | "-Pp"
             | "--protobuf-path"
             | "-Pmn"
@@ -106,9 +101,7 @@ fn normalize(root: &clap::Command, args: impl IntoIterator<Item = String>) -> Ve
         if !token.starts_with('-') {
             if let Some(sub) = cmd.find_subcommand(&token) {
                 cmd = sub;
-            } else if cmd.get_name() == "mqttx"
-                && matches!(token.as_str(), "simulate" | "init" | "ls")
-            {
+            } else if cmd.get_name() == "mqttx" && matches!(token.as_str(), "simulate" | "ls") {
                 unsupported(&token);
             }
             result.push(token);
@@ -119,10 +112,27 @@ fn normalize(root: &clap::Command, args: impl IntoIterator<Item = String>) -> Ve
             None => (token.as_str(), None),
         };
         let flag = alias(raw);
-        if node_option(flag) || (cmd.get_name() == "pub" && flag == "--subscription-identifier") {
+        if cmd.get_name() == "pub" {
+            match flag {
+                "-d" | "--dup" => invalid(
+                    "DUP is managed by MQTT retransmission. Remove --dup from new publishes."
+                        .into(),
+                ),
+                "--subscription-identifier" => {
+                    invalid("Set --subscription-identifier on sub, not on a client PUBLISH.".into())
+                }
+                _ => {}
+            }
+        }
+        if node_option(flag) {
             unsupported(raw);
         }
-        if flag == "-h" && matches!(cmd.get_name(), "mqttx" | "bench" | "check" | "update") {
+        if flag == "-h"
+            && matches!(
+                cmd.get_name(),
+                "mqttx" | "bench" | "init" | "check" | "update"
+            )
+        {
             result.push("--help".into());
             continue;
         }
@@ -162,14 +172,19 @@ pub(crate) fn network(cmd: &mut Cmd) -> Option<(&mut Common, &mut Option<String>
     }
 }
 
+fn invalid(error: String) -> ! {
+    crate::log::fail(&error);
+    std::process::exit(1)
+}
+
 pub fn parse() -> Cli {
     let mut command = Cli::command();
     command.build();
     let args = normalize(&command, std::env::args().skip(1));
-    let matches = command.try_get_matches_from(args).unwrap_or_else(|err| {
+    let matches = crate::options::parse(&mut command, args).unwrap_or_else(|err| {
         // The desktop installer and scripts parse the first line as a version.
         if err.kind() == clap::error::ErrorKind::DisplayVersion {
-            if let Err(err) = crate::log::line(env!("CARGO_PKG_VERSION")) {
+            if let Err(err) = crate::log::raw_line(env!("CARGO_PKG_VERSION")) {
                 if err.kind() != std::io::ErrorKind::BrokenPipe {
                     crate::log::fail(&err.to_string());
                     std::process::exit(1);
@@ -184,9 +199,17 @@ pub fn parse() -> Cli {
         std::process::exit(1)
     });
     let mut cli = Cli::from_arg_matches(&matches).unwrap_or_else(|err| err.exit());
-    if let Some((common, _)) = network(&mut cli.cmd) {
+    if let Some((common, client_id)) = network(&mut cli.cmd) {
         if common.mqtt_version == "3.1" {
             unsupported("MQTT 3.1");
+        }
+        if common.save_options.is_some() {
+            let id = client_id.get_or_insert_with(crate::log::client_id);
+            common.snapshot = Some(
+                crate::options::snapshot(&command, &matches, id)
+                    .unwrap_or_else(|e| invalid(e))
+                    .into(),
+            );
         }
     }
     cli

@@ -14,9 +14,11 @@ mqttx ls --scenarios
 
 Root `-v` means version; `sub`/benchmark publishing/subscription/simulation `-v` means verbose. Root `-h` means help; networking subcommands use `-h` for hostname, so use `--help` there. Check the exact subcommand before composing a command.
 
-`mqttx check` queries the remote MQTTX version service and reports an available update; it does not install it. Run with a deadline when an update check is requested. A network error is not proof that the installation is current, and the product's reported latest release may not yet exist in every package channel. From v1.13.3, `mqttx update` updates an existing binary, npm or Homebrew installation through its original channel; Docker and unmanaged copies are not supported, and it fails when the channel has not published the release yet. Follow `INSTALL.md` for installation/update actions.
+`mqttx check` queries the remote MQTTX version service and reports an available update; it does not install it. Run with a deadline when an update check is requested. A network error is not proof that the installation is current, and the product's reported latest release may not yet exist in every package channel. From Node v1.13.3, `mqttx update` updates an existing binary, npm or Homebrew installation through its original channel; Docker and unmanaged copies are not supported, and it fails when the channel has not published the release yet. Follow `INSTALL.md` for installation/update actions.
 
 `mqttx ls --scenarios` lists built-in simulation scenarios. It is not broker administration or topic discovery.
+
+The first Rust preview (`0.1.0-preview-rs.1`) requires a manual upgrade. In builds with `check` and `update`, only official release binaries support in-place upgrades. The command uses the Rust preview feed and stays within that channel. Never use a Node installer to update a Rust preview.
 
 ## User defaults and `init`
 
@@ -53,7 +55,7 @@ All networking command families support `--save-options [PATH]` (`-so`) and `--l
 | `bench sub` | `benchSub` |
 | `simulate` | `simulate` |
 
-Loading selects that command's object, then overrides it with explicitly supplied CLI options. It does not fill the object with every Commander default; supply all required settings, particularly counts/intervals, topics, client IDs and output choices for benchmarks/simulation. JSON/YAML values bypass CLI argument parsers, so use correctly typed numbers, booleans and arrays. Environment variable references inside the file are not expanded.
+In the Node edition, loading selects that command's object, then overrides it with explicitly supplied CLI options. It does not fill the object with every Commander default; supply all required settings, particularly counts/intervals, topics, client IDs and output choices for benchmarks/simulation. JSON/YAML values bypass CLI argument parsers, so use correctly typed numbers, booleans and arrays. Environment variable references inside the file are not expanded.
 
 See the [minimal subscription options example](troubleshooting.md#configuration-and-credentials). Key mappings that commonly differ from flags:
 
@@ -75,5 +77,7 @@ mqttx pub -h 127.0.0.1 -p 1883 -l mqtt -V 5.0 \
   -t 'mqttx-test/config' -q 1 -m 'saved options probe' \
   --reconnect-period 0 --save-options ./publish-options.yaml
 ```
+
+In Rust, explicit flags override the loaded section and remaining connection defaults can come from the INI profile. A loaded section never inherits the INI password. Changing the broker or username requires an explicit password for the new identity. Saved options include the effective plaintext password. Multiple `pub -b -m` values are stored as an ordered array, including empty entries.
 
 Replaying `mqttx pub --load-options ./publish-options.yaml` publishes again. A CLI `-m` argument can replace its message. Prefer a fresh file for test options and remove only task-owned temporary files. Never commit credentials or print saved credential objects.

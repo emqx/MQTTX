@@ -1,20 +1,57 @@
 // Output in the Node edition's style (ora and signale badges).
 use std::io::{self, IsTerminal, Write};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+static LOG: AtomicBool = AtomicBool::new(false);
+static DEBUG: AtomicBool = AtomicBool::new(false);
+
+pub fn configure(log: bool, debug: bool) {
+    LOG.store(log, Relaxed);
+    DEBUG.store(debug, Relaxed);
+}
+
+pub fn debug_enabled() -> bool {
+    DEBUG.load(Relaxed)
+}
+
+pub fn debug(msg: std::fmt::Arguments) {
+    if debug_enabled() {
+        status(format_args!("[debug] {msg}"));
+    }
+}
+
+fn timestamp() -> String {
+    let utc = iso_now();
+    format!("[{}] [{}] ", &utc[..10], &utc[11..19])
+}
 
 pub fn tty() -> bool {
     std::io::stdout().is_terminal()
 }
 
-pub fn line(msg: impl std::fmt::Display) -> io::Result<()> {
+/// Raw data streams (clean JSON and --version) must never carry a timestamp.
+pub fn raw_line(msg: impl std::fmt::Display) -> io::Result<()> {
     let mut out = io::stdout().lock();
     writeln!(out, "{msg}")?;
     out.flush()
 }
 
+pub fn line(msg: impl std::fmt::Display) -> io::Result<()> {
+    if LOG.load(Relaxed) {
+        raw_line(format_args!("{}{msg}", timestamp()))
+    } else {
+        raw_line(msg)
+    }
+}
+
 // Status text is optional. Losing stderr must not stop the command.
 fn status(msg: std::fmt::Arguments) {
-    let _ = writeln!(std::io::stderr(), "{msg}");
+    if LOG.load(Relaxed) {
+        let _ = writeln!(std::io::stderr(), "{}{msg}", timestamp());
+    } else {
+        let _ = writeln!(std::io::stderr(), "{msg}");
+    }
 }
 
 // ora (single-command status lines)
@@ -36,7 +73,7 @@ pub fn info(msg: &str) {
 
 /// A line that is rewritten in place on a terminal (signale "interactive" mode).
 pub fn interactive(msg: &str) -> io::Result<()> {
-    if tty() {
+    if tty() && !LOG.load(Relaxed) {
         let mut out = io::stdout().lock();
         write!(out, "\r\x1b[2K{msg}")?;
         out.flush()

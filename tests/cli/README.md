@@ -35,6 +35,31 @@ MQTTX_TARGET=rust MQTTX_BIN="$PWD/../../cli-rs/target/release/mqttx" yarn test
 MQTTX_TARGET=rust node --test --test-name-pattern='SUBACK' dist/behavior.test.js
 ```
 
+### Compare with Node v1.14.1
+
+The [compatibility notes](compatibility.md) list observed differences, expected
+wire data and migration steps. Build the immutable tag separately from the
+development CLI. Both builds can print the same version. From `tests/cli` run
+
+```sh
+baseline=$(mktemp -d)
+git -C ../.. archive v1.14.1 cli | tar -x -C "$baseline"
+(cd "$baseline/cli" && yarn install --frozen-lockfile && yarn build)
+node_tag="$baseline/cli/bin/index.js"
+rust="$PWD/../../cli-rs/target/debug/mqttx"
+MQTTX_TARGET=node MQTTX_NODE_BASELINE_BIN="$node_tag" yarn test
+```
+
+`MQTTX_NODE_BASELINE_BIN` selects the tagged CLI and its historical expectations.
+Use `MQTTX_BIN` for the development CLI. Only the tagged run accepts the
+password-only TCP stall, replay after MQTT 5 session loss and the older
+handling of subscription identifiers. A TODO means the test
+executed and matched a specific known Node outcome. A skip means it did
+not execute. On Unix the only Rust-specific behavior case is the hint for
+unsupported features. Binary installation and upgrade checks live separately.
+
+### Test with EMQX
+
 For end-to-end tests, start an isolated EMQX instance and wait for
 `emqx ctl status` to report that it is running. The tests use unique topics on
 127.0.0.1. Set `MQTTX_PORT` and `MQTTX_TLS_PORT` for different host ports.
@@ -57,7 +82,7 @@ limit of 12 QoS 1 messages. Timing and peak throughput are machine dependent.
 
 From `tests/cli`, point the package suite at a staged binary and supply the
 expected version from Cargo. This runs the controlled scenarios plus version,
-help for eight commands, rejected update requests
+help for nine commands, a disposable `init` profile, rejected update requests
 and four-client publishes at QoS 0, 1 and 2. The peer counts packets independently
 of the benchmark summary. Leave `MQTTX_EXPECT_SELF_UPDATE` unset for a local,
 manual or PR build. Set it to `1` for a validated tag build. A local proxy
@@ -127,5 +152,7 @@ skip, as in the Rust preview's unsupported-option test.
 
 [CI](../../.github/workflows/cli_behavior.yaml) builds and reports each
 affected edition separately. Changes to shared tests or this workflow run
-both. See the [Rust preview notes](../../cli-rs/README.md) for FlowSDK upgrade
-checks and temporary limitations.
+both. The Rust job also builds the pinned Node commit, exercises the same
+controlled cases and runs both directions against EMQX. See the
+[Rust preview notes](../../cli-rs/README.md) for FlowSDK upgrade checks and
+temporary limitations.

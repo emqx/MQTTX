@@ -46,14 +46,10 @@ pub struct PublishOptions {
     pub properties: Vec<Property>,
 }
 
-/// Parses "key: value" user properties like the Node edition.
 pub fn key_value(s: &str) -> Result<(&str, &str), String> {
-    let mut fields = s.split(": ");
-    match (fields.next(), fields.next()) {
-        (Some(key), Some(value)) if !key.is_empty() && !value.is_empty() => Ok((key, value)),
-        _ => Err(format!(
-            "Invalid key-value pair: \"{s}\". Expected format is \"key: value\"."
-        )),
+    match s.split_once(": ") {
+        Some((key, value)) if !key.is_empty() && !value.is_empty() => Ok((key, value)),
+        _ => Err("Invalid key-value pair. Expected \"key: value\".".into()),
     }
 }
 
@@ -113,6 +109,29 @@ impl<T: From<Notification> + Send> TokioMqttEventHandler for Events<T> {
         // Report one failed attempt, preserving a refusal or protocol error.
         let mut failure = None;
         for event in events {
+            if crate::log::debug_enabled() {
+                match &event {
+                    E::Connected(c) => crate::log::debug(format_args!(
+                        "CONNACK code={} session_present={}",
+                        c.reason_code, c.session_present
+                    )),
+                    E::Disconnected(_) | E::DisconnectReceived { .. } => {
+                        crate::log::debug(format_args!("DISCONNECT"))
+                    }
+                    E::MessageReceived(m) => crate::log::debug(format_args!(
+                        "PUBLISH received qos={} bytes={}",
+                        m.qos,
+                        m.payload.len()
+                    )),
+                    E::Subscribed(s) => {
+                        crate::log::debug(format_args!("SUBACK grants={}", s.reason_codes.len()))
+                    }
+                    E::Error(_) => {
+                        crate::log::debug(format_args!("MQTT transport or protocol error"))
+                    }
+                    _ => (),
+                }
+            }
             let message = match event {
                 E::Connected(c) if !c.is_success() => {
                     failure = Some(PollError::flow_refused(c.reason_code, self.v5));
@@ -162,12 +181,26 @@ impl<T: From<Notification> + Send> TokioMqttEventHandler for Events<T> {
     }
 }
 
+pub fn prepare(
+    common: &Common,
+    session: &Session,
+    conn: &Conn,
+) -> Result<flowsdk::mqtt_client::MqttClientOptions, String> {
+    let options = flow_config::options(common, session, conn)?;
+    crate::options::save(common)?;
+    Ok(options)
+}
+
 pub async fn create(
     common: &Common,
     session: &Session,
     conn: &Conn,
 ) -> Result<(Client, EventLoop), String> {
-    let options = flow_config::options(common, session, conn)?;
+    let options = prepare(common, session, conn)?;
+    crate::log::debug(format_args!(
+        "CONNECT MQTT {} over {}, port {}, keepalive {}s",
+        common.mqtt_version, conn.protocol, conn.port, session.keepalive
+    ));
     let attempts = common.maximum_reconnect_times.unwrap_or(10.0);
     let config = TokioAsyncClientConfig::builder()
         .auto_reconnect(common.reconnect_period > 0 && attempts >= 1.0)
@@ -286,6 +319,11 @@ impl Client {
         options: &PublishOptions,
         qos0: Option<&mut Qos0Publisher>,
     ) -> Result<Publication, String> {
+        crate::log::debug(format_args!(
+            "PUBLISH request qos={} bytes={}",
+            options.qos,
+            payload.len()
+        ));
         let mut cmd = PublishCommand::from_bytes(topic, payload, options.qos, options.retain);
         cmd.properties = options.properties.clone();
         let deadline = Instant::now() + Duration::from_secs(30);

@@ -12,8 +12,16 @@ import { generate, Packet, parser } from 'mqtt-packet'
 export const target = process.env.MQTTX_TARGET ?? 'rust'
 if (target !== 'rust' && target !== 'node') throw Error('MQTTX_TARGET must be rust or node')
 const root = resolve(__dirname, '../../..')
-const binary = process.env.MQTTX_BIN
-  ? [resolve(process.env.MQTTX_BIN)]
+// The tag and the development branch can print the same version. Only an
+// explicit tagged build may exercise exceptions already fixed on the branch.
+const baseline = process.env.MQTTX_NODE_BASELINE_BIN
+if (baseline && (target !== 'node' || process.env.MQTTX_BIN)) {
+  throw Error('Use MQTTX_NODE_BASELINE_BIN with MQTTX_TARGET=node and no MQTTX_BIN')
+}
+export const nodeV1141 = !!baseline
+const executable = baseline || process.env.MQTTX_BIN
+const binary = executable
+  ? [resolve(executable)]
   : target === 'node'
   ? [process.execPath, join(root, 'cli/bin/index.js')]
   : [join(root, 'cli-rs/target/debug/mqttx')]
@@ -22,6 +30,16 @@ const binary = process.env.MQTTX_BIN
 const terminal = ['python3', join(root, 'tests/cli/terminal.py')]
 
 export function run(t: TestContext, args: string[], config?: string, stdin?: string, term?: string) {
+  return launch(binary, t, args, config, stdin, term)
+}
+
+// Live interoperability checks can subscribe with the other edition.
+export function runPeer(t: TestContext, args: string[]) {
+  const peer = process.env.MQTTX_PEER_BIN
+  return launch(peer ? [resolve(peer)] : binary, t, args)
+}
+
+function launch(command: string[], t: TestContext, args: string[], config?: string, stdin?: string, term?: string) {
   const home = mkdtempSync(join(tmpdir(), 'mqttx-test-'))
   if (config !== undefined) {
     mkdirSync(join(home, '.mqttx-cli'))
@@ -42,7 +60,7 @@ export function run(t: TestContext, args: string[], config?: string, stdin?: str
     delete env.CI
     env.TERM = term
   }
-  const argv = [...(term ? terminal : []), ...binary, ...args]
+  const argv = [...(term ? terminal : []), ...command, ...args]
   const child = spawn(argv[0], argv.slice(1), { env })
   let stdout = ''
   let stderr = ''
@@ -59,6 +77,7 @@ export function run(t: TestContext, args: string[], config?: string, stdin?: str
   const output = () => stdout + stderr
   return {
     output,
+    closed,
     running: () => child.exitCode === null && child.signalCode === null,
     signal: () => child.kill('SIGINT'),
     type: (text: string) => child.stdin.write(text),
@@ -106,6 +125,7 @@ export async function broker(
   const packets: Packet[] = []
   const errors: Error[] = []
   let connections = 0
+  let bytes = 0
   const acceptSocket = (socket: Socket) => {
     sockets.add(socket)
     socket.on('close', () => sockets.delete(socket))
@@ -130,7 +150,10 @@ export async function broker(
       packets.push(packet)
       handle(packet, peer)
     })
-    socket.on('data', (chunk) => reader.parse(chunk))
+    socket.on('data', (chunk) => {
+      bytes += chunk.length
+      reader.parse(chunk)
+    })
   }
   const server = tls ? createTlsServer(tls, acceptSocket) : createServer(acceptSocket)
   server.listen(0, '127.0.0.1')
@@ -155,7 +178,8 @@ export async function broker(
     }
     return connections
   }
-  return { args, packets, waitForDisconnects }
+  const connectedWithoutData = () => connections === 1 && sockets.size === 1 && bytes === 0
+  return { args, packets, waitForDisconnects, connectedWithoutData }
 }
 
 // Mark only a verified outcome after running the case. A different error,
