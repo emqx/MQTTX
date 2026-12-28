@@ -37,12 +37,17 @@ describe('Connection diagnostics', () => {
       $emit: () => {},
       $log: { error: (line: string) => (log = line) },
       $createElement: vm.$createElement,
+      showDiagnostics: false,
       $notify: notify,
     }
     methods.onError.call(context, failure)
     const { $el } = notifications[0]
     expect($el.textContent).to.include('/private/key.pem')
-    $el.querySelector('button')!.click()
+    const buttons = $el.querySelectorAll('button')
+    expect(buttons).to.have.length(2)
+    buttons[0].click()
+    expect(context.showDiagnostics).to.equal(true)
+    buttons[1].click()
     for (const message of [prompt, log]) {
       expect(message).to.include('ENOENT')
       expect(message).not.to.include('/private/key.pem')

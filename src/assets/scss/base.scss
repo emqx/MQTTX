@@ -181,8 +181,8 @@ body.night {
   }
 }
 
-.notify-agent-button {
-  margin: 12px 0 4px 0;
+.el-notification .notify-action {
+  margin: 8px 8px 0 0;
   height: 32px;
   line-height: 32px;
   font-size: 13px;
@@ -190,8 +190,11 @@ body.night {
   border: 1px solid var(--color-main-green);
   color: var(--color-main-green);
   border-radius: 8px;
-  padding: 0 24px;
+  padding: 0 12px;
   cursor: pointer;
+  &:hover {
+    background: var(--color-bg-primary);
+  }
 }
 
 /* Shared ⋯ trigger; a site adds only its reveal rule. */

@@ -186,6 +186,9 @@
                   <el-dropdown-item command="syncToTopicTree">
                     <i class="iconfont icon-tree-view"></i>{{ $t('connections.syncToTopicTree') }}
                   </el-dropdown-item>
+                  <el-dropdown-item command="doctor">
+                    <i class="el-icon-first-aid-kit"></i>{{ $t('connections.diagnose') }}
+                  </el-dropdown-item>
                   <el-dropdown-item command="trafficMonitor" :disabled="!clientConnected">
                     <i class="iconfont icon-bytes-statistics"></i>{{ $t('viewer.trafficMonitor') }}
                   </el-dropdown-item>
@@ -368,12 +371,14 @@
       :sync-connection-id="curConnectionId"
       @success="handleSyncTopicTreeSuccess"
     />
+    <ConnectionDiagnostics v-if="showDiagnostics" :record="record" @close="showDiagnostics = false" />
   </div>
 </template>
 
 <script lang="ts">
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import { Getter, Action } from 'vuex-class'
+import ConnectionDiagnostics from '@/components/ConnectionDiagnostics.vue'
 import { ipcRenderer } from 'electron'
 import { MqttClient, IConnackPacket, IPublishPacket, IClientPublishOptions, IDisconnectPacket, Packet } from 'mqtt'
 import _ from 'lodash'
@@ -423,7 +428,7 @@ import TimedMessage from '@/components/TimedMessage.vue'
 import UseScript from '@/components/UseScript.vue'
 import MsgTypeTabs from '@/components/MsgTypeTabs.vue'
 import MsgTip from '@/components/MsgTip.vue'
-import type AgentPanel from '@/components/agent/AgentPanel.vue'
+import { openAgentPanel } from '@/utils/ai/agent/openAgentPanel'
 import AgentIcon from '@/components/agent/AgentIcon.vue'
 
 import sandbox from '@/utils/sandbox'
@@ -465,6 +470,7 @@ type CommandType =
   | 'importData'
   | 'timedMessage'
   | 'syncToTopicTree'
+  | 'doctor'
   | 'trafficMonitor'
   | 'useScript'
   | 'newWindow'
@@ -486,6 +492,7 @@ const retryableSocketErrors = [
 
 @Component({
   components: {
+    ConnectionDiagnostics,
     AgentIcon,
     ConnectionInfo,
     ResponseInformation,
@@ -505,6 +512,7 @@ const retryableSocketErrors = [
   },
 })
 export default class ConnectionsDetail extends Vue {
+  private showDiagnostics = false
   @Prop({ required: true }) public record!: ConnectionModel
 
   @Action('CHANGE_ACTIVE_CONNECTION') private changeActiveConnection!: (payload: Client) => void
@@ -841,7 +849,7 @@ export default class ConnectionsDetail extends Vue {
     } catch (error) {
       const err = error as Error
       this.connectLoading = false
-      this.notifyMsgWithAgent(err.toString(), { prompt: connectionErrorSummary(err) })
+      this.notifyMsgWithAgent(err.toString(), { prompt: connectionErrorSummary(err), diagnose: true })
     }
   }
 
@@ -1044,6 +1052,9 @@ export default class ConnectionsDetail extends Vue {
         break
       case 'syncToTopicTree':
         this.showSyncTopicTreeDialog = true
+        break
+      case 'doctor':
+        this.showDiagnostics = true
         break
       case 'trafficMonitor':
         this.handleSubSystemTopic()
@@ -1381,7 +1392,10 @@ export default class ConnectionsDetail extends Vue {
       return
     }
     this.forceCloseTheConnection()
-    this.notifyMsgWithAgent(error?.toString() || this.$tc('connections.connectFailed'), { prompt: summary })
+    this.notifyMsgWithAgent(error?.toString() || this.$tc('connections.connectFailed'), {
+      prompt: summary,
+      diagnose: true,
+    })
     this.$log.error(
       `Connection for ${this.record.name}@${this.record.host} failed, MQTT.js onError trigger, Error: ${summary}`,
     )
@@ -2465,20 +2479,42 @@ export default class ConnectionsDetail extends Vue {
   /** Use a separate prompt when the local notification contains private diagnostic details. */
   private notifyMsgWithAgent(
     msgTitle: string,
-    options: { prompt?: string; callback?: () => void; type?: 'error' | 'warning' } = {},
+    options: { prompt?: string; callback?: () => void; type?: 'error' | 'warning'; diagnose?: boolean } = {},
   ) {
     const { prompt = msgTitle, callback, type = 'error' } = options
     const connection = this.record
-    const click = () => {
-      this.askAgent(`${this.$tc('agent.promptError')}\n\`\`\`${prompt}\`\`\``, connection)
-      notify.close()
-      callback?.()
-    }
+    const actions = []
+    const action = (label: string, click: () => void) =>
+      this.$createElement(
+        'button',
+        {
+          class: 'notify-action',
+          on: {
+            click: () => {
+              notify.close()
+              click()
+              callback?.()
+            },
+          },
+        },
+        label,
+      )
+    if (options.diagnose)
+      actions.push(
+        action(this.$tc('connections.diagnose'), () => {
+          if (this.record.id !== connection.id) return
+          this.showDiagnostics = true
+        }),
+      )
+    if (this.enableAgent)
+      actions.push(
+        action(this.$tc('connections.askAgent'), () => {
+          this.askAgent(`${this.$tc('agent.promptError')}\n\`\`\`${prompt}\`\`\``, connection)
+        }),
+      )
     const notify = this.$notify({
       title: msgTitle,
-      message: this.enableAgent
-        ? this.$createElement('button', { class: 'notify-agent-button', on: { click } }, 'Ask Agent')
-        : '',
+      message: actions.length ? this.$createElement('div', actions) : '',
       type,
       duration: 4000,
       offset: 30,
@@ -2500,22 +2536,8 @@ export default class ConnectionsDetail extends Vue {
     })
   }
 
-  private getAncestorRef(refName: string) {
-    let parent = this.$parent
-    while (parent) {
-      if (parent.$refs[refName]) {
-        return parent.$refs[refName]
-      }
-      parent = parent.$parent
-    }
-    return null
-  }
-
   private toggleAgent() {
-    const agentRef = this.getAncestorRef('agent') as AgentPanel | null
-    if (!agentRef) return null
-    agentRef.open('float')
-    return agentRef
+    return openAgentPanel(this)
   }
 
   private handleConnectionSelect(connectionId: string) {

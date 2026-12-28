@@ -19,6 +19,7 @@ import {
   parseOutputMode,
   parseAuthenticationMethod,
 } from './utils/parse'
+import type * as doctorModule from './lib/doctor'
 import type * as connModule from './lib/conn'
 import type * as pubModule from './lib/pub'
 import type * as subModule from './lib/sub'
@@ -92,6 +93,26 @@ export class Commander {
         globalThis.command = thisCommand
       })
       .action(() => (require('./lib/init') as typeof initModule).initConfig())
+
+    this.program
+      .command('doctor')
+      .description('Check one MQTT endpoint with EMQX Toolkit using a temporary client ID.')
+      .requiredOption('-h, --hostname <HOST>', 'broker hostname or IP address')
+      .option('-p, --port <PORT>', 'broker port (default: 1883 or 8883)', Number)
+      .addOption(new Option('-l, --protocol <PROTO>', 'transport').choices(['mqtt', 'mqtts']).default('mqtt'))
+      .addOption(new Option('-V, --mqtt-version <VERSION>', 'MQTT version').choices(['5.0', '3.1.1']).default('5.0'))
+      .option('-u, --username <USER>', 'broker username')
+      .option('--password-env <NAME>', 'read the broker password from an environment variable')
+      .option('--ca <PATH>', 'trusted CA file')
+      .option('--cert <PATH>', 'client certificate file')
+      .option('--key <PATH>', 'client key file')
+      .option('--json', 'print a JSON report without prompting for installation')
+      .action((options) =>
+        (require('./lib/doctor') as typeof doctorModule).doctor({
+          ...options,
+          port: options.port ?? (options.protocol === 'mqtts' ? 8883 : 1883),
+        }),
+      )
 
     this.program
       .command('conn')
