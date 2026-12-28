@@ -229,7 +229,6 @@
           :mqtt5PropsEnable="record.mqttVersion === '5.0'"
           ref="msgPublish"
           :editor-height="inputHeight - 75"
-          :subs-visible="showSubs"
           :style="{ height: `${inputHeight}px` }"
           @focus="scrollToBottom"
           @handleSend="sendMessage"
