@@ -139,7 +139,7 @@ fn failures_leave_the_original_in_place() {
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
     let work = tempfile::tempdir_in(dir.path()).unwrap();
-    assert!(fs::rename(work.path().join("missing"), &target).is_err());
+    assert!(replace(&target, &work.path().join("missing"), work).is_err());
     assert_eq!(sha256(&fs::read(&target).unwrap()), original);
     assert!(Command::new(&target)
         .arg("--list")

@@ -258,9 +258,8 @@ fn execute(
     if !same_file(&installation.before, &after) {
         return Err("Installed executable changed during download. Retry the update.".into());
     }
-    // A single, same-filesystem rename keeps the installed path usable even
-    // if interrupted. Fail closed if the filesystem cannot replace a running file.
-    fs::rename(&staged, target).map_err(|e| format!("Cannot replace {}: {e}", target.display()))?;
+    replace(target, &staged, work)
+        .map_err(|e| format!("Cannot replace {}: {e}", target.display()))?;
     Ok(format!("Updated Rust preview {current} → {next}."))
 }
 
@@ -288,6 +287,31 @@ fn same_file(before: &fs::Metadata, after: &fs::Metadata) -> bool {
     after.is_file()
         && before.len() == after.len()
         && before.modified().ok() == after.modified().ok()
+}
+
+#[cfg(not(windows))]
+fn replace(target: &Path, staged: &Path, _work: tempfile::TempDir) -> io::Result<()> {
+    fs::rename(staged, target)
+}
+
+// Windows can reject replacing a mapped image even on NTFS (error 5).
+// Keep both moves on the same volume and restore the old image on failure.
+// Keep the backup if even rollback fails so the original remains recoverable.
+#[cfg(windows)]
+fn replace(target: &Path, staged: &Path, work: tempfile::TempDir) -> io::Result<()> {
+    let backup = work.path().join("previous.exe");
+    fs::rename(target, &backup)?;
+    if let Err(e) = fs::rename(staged, target) {
+        if let Err(rollback) = fs::rename(&backup, target) {
+            let _ = work.keep();
+            return Err(io::Error::other(format!(
+                "{e}. Could not restore from {}: {rollback}",
+                backup.display()
+            )));
+        }
+        return Err(e);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
