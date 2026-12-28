@@ -1125,7 +1125,7 @@ export default class ConnectionsDetail extends Vue {
     this.topbarResizeObserver.observe(this.$refs.connectionTopbar as HTMLElement)
 
     this.setMessageListHeight()
-    window.onresize = () => this.setMessageListHeight()
+    window.addEventListener('resize', this.setMessageListHeight)
   }
 
   private setClientsMessageListener() {
@@ -1167,6 +1167,7 @@ export default class ConnectionsDetail extends Vue {
 
   private beforeDestroy() {
     this.topbarResizeObserver?.disconnect()
+    window.removeEventListener('resize', this.setMessageListHeight)
     // ipcRenderer.removeAllListeners('searchByTopic')
     this.removeClinetsMessageListener()
     this.scrollSubject.unsubscribe()
