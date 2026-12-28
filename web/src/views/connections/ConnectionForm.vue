@@ -185,13 +185,7 @@
             <el-col :span="2"></el-col>
             <el-col :span="22">
               <el-form-item label-width="93px" label="SSL/TLS" prop="ssl">
-                <el-switch
-                  v-model="record.ssl"
-                  active-color="var(--color-action-green)"
-                  inactive-color="#A2A9B0"
-                  @change="handleSSL"
-                >
-                </el-switch>
+                <el-switch v-model="record.ssl" @change="handleSSL"></el-switch>
               </el-form-item>
             </el-col>
             <el-col :span="2"></el-col>
@@ -204,12 +198,7 @@
                   label-width="93px"
                   prop="rejectUnauthorized"
                 >
-                  <el-switch
-                    v-model="record.rejectUnauthorized"
-                    active-color="var(--color-action-green)"
-                    inactive-color="#A2A9B0"
-                  >
-                  </el-switch>
+                  <el-switch v-model="record.rejectUnauthorized"></el-switch>
                   <el-tooltip
                     class="tooltip-secure"
                     placement="top"
@@ -251,6 +240,15 @@
           <el-card v-show="advancedVisible" shadow="never" class="info-body item-card">
             <el-row :gutter="10">
               <el-col :span="22">
+                <el-form-item :label="$t('connections.mqttVersion')" prop="mqttVersion">
+                  <el-select size="mini" v-model="record.mqttVersion">
+                    <el-option value="3.1.1" label="3.1.1"></el-option>
+                    <el-option value="5.0" label="5.0"></el-option>
+                  </el-select>
+                </el-form-item>
+              </el-col>
+              <el-col :span="2"></el-col>
+              <el-col :span="22">
                 <el-form-item :label="$t('connections.connectionTimeout')" prop="connectTimeout">
                   <el-input-number
                     size="mini"
@@ -281,20 +279,8 @@
                 ><div class="unit">({{ $t('common.unitS') }})</div></el-col
               >
               <el-col :span="22">
-                <el-form-item :label="$t('connections.cleanSession')" prop="clean">
-                  <el-radio-group v-model="record.clean">
-                    <el-radio :label="true"></el-radio>
-                    <el-radio :label="false"></el-radio>
-                  </el-radio-group>
-                </el-form-item>
-              </el-col>
-              <el-col :span="2"></el-col>
-              <el-col :span="22">
                 <el-form-item :label="$t('connections.autoReconnect')" prop="reconnect">
-                  <el-radio-group v-model="record.reconnect">
-                    <el-radio :label="true"></el-radio>
-                    <el-radio :label="false"></el-radio>
-                  </el-radio-group>
+                  <el-switch v-model="record.reconnect"></el-switch>
                 </el-form-item>
               </el-col>
               <el-col :span="2"></el-col>
@@ -316,11 +302,8 @@
                 </el-col>
               </template>
               <el-col :span="22">
-                <el-form-item :label="$t('connections.mqttVersion')" prop="mqttVersion">
-                  <el-select size="mini" v-model="record.mqttVersion">
-                    <el-option value="3.1.1" label="3.1.1"></el-option>
-                    <el-option value="5.0" label="5.0"></el-option>
-                  </el-select>
+                <el-form-item :label="record.mqttVersion === '5.0' ? 'Clean Start' : 'Clean Session'" prop="clean">
+                  <el-switch v-model="record.clean"></el-switch>
                 </el-form-item>
               </el-col>
               <el-col :span="2"></el-col>
@@ -364,19 +347,19 @@
                 <el-col :span="2"></el-col>
                 <el-col :span="22">
                   <el-form-item :label="$t('connections.requestResponseInformation')" prop="requestResponseInformation">
-                    <el-radio-group v-model="record.properties.requestResponseInformation">
-                      <el-radio :label="true"></el-radio>
-                      <el-radio :label="false"></el-radio>
-                    </el-radio-group>
+                    <el-switch
+                      :value="Boolean(record.properties.requestResponseInformation)"
+                      @change="$set(record.properties, 'requestResponseInformation', $event)"
+                    ></el-switch>
                   </el-form-item>
                 </el-col>
                 <el-col :span="2"></el-col>
                 <el-col :span="22">
                   <el-form-item :label="$t('connections.requestProblemInformation')" prop="requestProblemInformation">
-                    <el-radio-group v-model="record.properties.requestProblemInformation">
-                      <el-radio :label="true"></el-radio>
-                      <el-radio :label="false"></el-radio>
-                    </el-radio-group>
+                    <el-switch
+                      :value="record.properties.requestProblemInformation !== false"
+                      @change="$set(record.properties, 'requestProblemInformation', $event)"
+                    ></el-switch>
                   </el-form-item>
                 </el-col>
                 <el-col :span="2"></el-col>
@@ -455,10 +438,7 @@
                   :label="$t('connections.willRetain')"
                   prop="will.lastWillRetain"
                 >
-                  <el-radio-group v-model="record.will.lastWillRetain">
-                    <el-radio :label="true"></el-radio>
-                    <el-radio :label="false"></el-radio>
-                  </el-radio-group>
+                  <el-switch v-model="record.will.lastWillRetain"></el-switch>
                 </el-form-item>
               </el-col>
               <el-col :span="2"></el-col>
@@ -480,10 +460,10 @@
                     />
                   </div>
                   <div class="lang-type">
-                    <el-radio-group v-model="payloadType">
-                      <el-radio label="json">JSON</el-radio>
-                      <el-radio label="plaintext">Plaintext</el-radio>
-                    </el-radio-group>
+                    <el-select size="mini" v-model="payloadType" class="will-payload-type-select">
+                      <el-option value="plaintext" label="Plaintext"></el-option>
+                      <el-option value="json" label="JSON"></el-option>
+                    </el-select>
                   </div>
                 </el-form-item>
               </el-col>
@@ -497,10 +477,10 @@
                     :label="$t('connections.payloadFormatIndicator')"
                     prop="payloadFormatIndicator"
                   >
-                    <el-radio-group v-model="record.will.properties.payloadFormatIndicator">
-                      <el-radio :label="true"></el-radio>
-                      <el-radio :label="false"></el-radio>
-                    </el-radio-group>
+                    <el-switch
+                      :value="Boolean(record.will.properties.payloadFormatIndicator)"
+                      @change="$set(record.will.properties, 'payloadFormatIndicator', $event)"
+                    ></el-switch>
                   </el-form-item>
                 </el-col>
                 <el-col :span="2"></el-col>
@@ -962,6 +942,20 @@ export default class ConnectionCreate extends Vue {
       padding: 10px 1px 1px 1px;
       border-top-left-radius: 4px;
       border-top-right-radius: 4px;
+    }
+    .will-payload-type-select {
+      width: 118px;
+      .el-input__inner {
+        height: 26px;
+        line-height: 26px;
+        border: none;
+        background: transparent;
+        text-align: right;
+        padding-right: 26px;
+      }
+      .el-input__icon {
+        line-height: 26px;
+      }
     }
     .content-type-item {
       margin-top: 8px;

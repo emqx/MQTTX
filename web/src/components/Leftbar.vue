@@ -185,18 +185,9 @@ export default class Leftbar extends Vue {
   }
 
   .iconfont {
+    font-size: 18px;
     color: var(--color-text-leftbar_icon);
     transition: color 0.2s ease;
-  }
-  .leftbar-top .iconfont {
-    font-size: 22px;
-  }
-  .leftbar-bottom .iconfont {
-    font-size: 22px;
-  }
-
-  @media (min-width: 1920px) {
-    width: 116px;
   }
 }
 </style>

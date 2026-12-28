@@ -49,7 +49,7 @@
           </el-form-item>
         </el-col>
         <el-col :span="8">
-          <el-form-item label="Clean Session">
+          <el-form-item :label="connection.mqttVersion === '5.0' ? 'Clean Start' : 'Clean Session'">
             <el-checkbox v-model="connection.clean" :disabled="isClientConnected" border>{{
               connection.clean ? 'true' : 'false'
             }}</el-checkbox>
@@ -234,13 +234,11 @@ export default class ConnectionInfo extends Vue {
       margin-top: 6px;
       margin-bottom: 4px;
       float: right;
-      color: #fff;
       border: none;
       padding: 8px 16px;
       box-shadow: #00000011 0px 1px 3px, #0000002e 0px 1px 2px;
       &.connect {
         background: var(--color-bg-btn-gradient);
-        color: var(--color-action-foreground);
       }
     }
     .el-button.cancel {

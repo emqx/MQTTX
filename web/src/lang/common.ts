@@ -125,9 +125,9 @@ export default {
     ja: 'ミリ秒',
   },
   config: {
-    zh: '高级配置',
-    en: 'Advanced Config',
-    ja: '詳細設定',
+    zh: '编辑连接',
+    en: 'Edit Connection',
+    ja: '接続の編集',
   },
 
   copyTarget: {

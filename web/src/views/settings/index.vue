@@ -40,13 +40,7 @@
           </el-tooltip>
         </el-col>
         <el-col :span="4">
-          <el-switch
-            :value="autoResub"
-            active-color="var(--color-action-green)"
-            inactive-color="#A2A9B0"
-            @change="handleAutoResubSwitchChange"
-          >
-          </el-switch>
+          <el-switch :value="autoResub" @change="handleAutoResubSwitchChange"></el-switch>
         </el-col>
       </el-row>
 
@@ -67,13 +61,7 @@
           </el-tooltip>
         </el-col>
         <el-col :span="4">
-          <el-switch
-            :value="autoScroll"
-            active-color="var(--color-action-green)"
-            inactive-color="#A2A9B0"
-            @change="handleAutoScrollSwitchChange"
-          >
-          </el-switch>
+          <el-switch :value="autoScroll" @change="handleAutoScrollSwitchChange"></el-switch>
         </el-col>
       </el-row>
 
@@ -108,13 +96,7 @@
           </el-tooltip>
         </el-col>
         <el-col :span="4">
-          <el-switch
-            :value="multiTopics"
-            active-color="var(--color-action-green)"
-            inactive-color="#A2A9B0"
-            @change="handleMultiTopicsSwitchChange"
-          >
-          </el-switch>
+          <el-switch :value="multiTopics" @change="handleMultiTopicsSwitchChange"></el-switch>
         </el-col>
       </el-row>
 
@@ -149,7 +131,7 @@
             size="mini"
             @change="handleSelectChange('theme', $event)"
           >
-            <el-option v-for="(theme, index) in themeOptions" :key="index" :label="theme.label" :value="theme.value">
+            <el-option v-for="theme in themeOptions" :key="theme" :label="$t(`settings.${theme}`)" :value="theme">
             </el-option>
           </el-select>
         </el-col>
@@ -228,13 +210,7 @@
           </el-tooltip>
         </el-col>
         <el-col :span="4">
-          <el-switch
-            :value="topicWhitespaceDetection"
-            active-color="var(--color-action-green)"
-            inactive-color="#A2A9B0"
-            @change="handleTopicWhitespaceDetectionChange"
-          >
-          </el-switch>
+          <el-switch :value="topicWhitespaceDetection" @change="handleTopicWhitespaceDetectionChange"></el-switch>
         </el-col>
       </el-row>
       <el-divider></el-divider>
@@ -254,13 +230,7 @@
           </el-tooltip>
         </el-col>
         <el-col :span="4">
-          <el-switch
-            :value="decompressGzip"
-            active-color="var(--color-action-green)"
-            inactive-color="#A2A9B0"
-            @change="handleDecompressGzipChange"
-          >
-          </el-switch>
+          <el-switch :value="decompressGzip" @change="handleDecompressGzipChange"></el-switch>
         </el-col>
       </el-row>
       <el-divider></el-divider>
@@ -315,11 +285,7 @@ export default class Settings extends Vue {
     { label: 'English', value: 'en' },
     { label: '日本語', value: 'ja' },
   ]
-  private themeOptions: Options[] = [
-    { label: 'Light', value: 'light' },
-    { label: 'Dark', value: 'dark' },
-    { label: 'Night', value: 'night' },
-  ]
+  private themeOptions: Theme[] = ['light', 'dark', 'night']
 
   private showImportData = false
   private showExportData = false
@@ -388,20 +354,14 @@ export default class Settings extends Vue {
   -khtml-user-select: none;
   user-select: none;
 
-  .settings-general,
-  .settings-appearance,
-  .settings-advanced {
-    max-width: 836px;
-    margin: 0 auto;
-  }
-
   .settings-general {
     margin-top: 30px;
   }
 
   [class$='general'],
-  [class$='appearance'] {
-    margin-bottom: 80px;
+  [class$='appearance'],
+  [class$='advanced'] {
+    margin-bottom: 56px;
   }
 
   .el-divider--horizontal {
@@ -430,6 +390,13 @@ export default class Settings extends Vue {
       background: transparent;
       font-size: $font-size--body;
       color: var(--color-text-default);
+      // Without a border, the text and the arrow are what lines up with the other rows
+      text-align: right;
+      padding-right: 22px;
+    }
+
+    .el-input__suffix {
+      right: -5px;
     }
 
     &.el-select {

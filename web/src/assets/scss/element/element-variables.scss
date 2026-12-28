@@ -1,5 +1,7 @@
 /* Change element-ui theme variable */
 $--color-primary: #18866a;
+$--switch-on-color: var(--color-action-green);
+$--switch-off-color: #a2a9b0;
 
 /* Change icon font path，required */
 $--font-path: '~element-ui/lib/theme-chalk/fonts';

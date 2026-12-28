@@ -298,9 +298,9 @@ export default class SubscriptionsList extends Vue {
     disabled: false,
     createAt: time.getNowDate(),
     alias: '',
-    nl: undefined,
-    rap: undefined,
-    rh: undefined,
+    nl: false,
+    rap: false,
+    rh: 0,
     subscriptionIdentifier: undefined,
     userProperties: undefined,
   }
@@ -638,9 +638,9 @@ export default class SubscriptionsList extends Vue {
     this.subRecord.topic = 'testtopic/#'
     this.subRecord.qos = 0
     this.subRecord.alias = ''
-    this.subRecord.nl = undefined
-    this.subRecord.rap = undefined
-    this.subRecord.rh = undefined
+    this.subRecord.nl = false
+    this.subRecord.rap = false
+    this.subRecord.rh = 0
     this.subRecord.subscriptionIdentifier = undefined
     this.subRecord.userProperties = undefined
     this.subRecord.disabled = false

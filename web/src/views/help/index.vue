@@ -742,7 +742,7 @@ export default class Help extends Vue {
   .help-view-header {
     flex-direction: column;
     align-items: flex-start;
-    gap: 16px;
+    gap: 12px;
   }
 
   .section-header h2 {

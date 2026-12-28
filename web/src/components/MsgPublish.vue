@@ -20,13 +20,10 @@
                 </el-col>
                 <el-col :span="24">
                   <el-form-item :label="$t('connections.payloadFormatIndicator')" prop="payloadFormatIndicator">
-                    <el-checkbox
-                      style="width: 100%"
-                      size="mini"
-                      v-model="MQTT5PropsForm.payloadFormatIndicator"
-                      border
-                      >{{ MQTT5PropsForm.payloadFormatIndicator ? 'true' : 'false' }}</el-checkbox
-                    >
+                    <el-switch
+                      :value="Boolean(MQTT5PropsForm.payloadFormatIndicator)"
+                      @change="$set(MQTT5PropsForm, 'payloadFormatIndicator', $event)"
+                    ></el-switch>
                   </el-form-item>
                 </el-col>
                 <el-col :span="24">
@@ -69,9 +66,9 @@
               <el-button size="mini" class="meta-btn-reset" type="text" @click="showMetaCard = false">{{
                 $t('common.cancel')
               }}</el-button>
-              <el-button size="mini" class="meta-btn-submit" type="text" :loading="saveMetaLoading" @click="saveMeta">{{
-                $t('common.save')
-              }}</el-button>
+              <el-button size="mini" class="meta-btn-submit" type="text" :loading="saveMetaLoading" @click="saveMeta"
+                ><span class="label-gap">{{ $t('common.save') }}</span></el-button
+              >
             </div>
           </el-card>
         </div>
@@ -90,7 +87,18 @@
             <span style="float: right; color: #8492a6; margin-left: 12px">{{ $t(`connections.qos${qos}`) }}</span>
           </el-option>
         </el-select>
-        <el-checkbox class="retain-checkbox" v-model="msgRecord.retain" label="Retain" border size="mini"></el-checkbox>
+        <el-checkbox class="retain-checkbox" v-model="msgRecord.retain" label="Retain" border size="mini">
+          <el-tooltip
+            placement="top"
+            :open-delay="500"
+            :tabindex="-1"
+            :effect="currentTheme !== 'light' ? 'light' : 'dark'"
+            content="Retain"
+          >
+            <i class="toolbar-icon el-icon-collection-tag" aria-hidden="true"></i>
+          </el-tooltip>
+          <span class="toolbar-label">Retain</span>
+        </el-checkbox>
         <el-tooltip
           placement="top"
           :disabled="mqtt5PropsEnable"
@@ -108,7 +116,17 @@
               label="Meta"
               size="mini"
             >
-              Meta
+              <el-tooltip
+                placement="top"
+                :open-delay="500"
+                :tabindex="-1"
+                :disabled="!mqtt5PropsEnable"
+                :effect="currentTheme !== 'light' ? 'light' : 'dark'"
+                content="Meta"
+              >
+                <i class="toolbar-icon el-icon-set-up" aria-hidden="true"></i>
+              </el-tooltip>
+              <span class="toolbar-label">Meta</span>
             </el-button>
           </el-badge>
         </el-tooltip>
@@ -621,6 +639,8 @@ export default class MsgPublish extends Vue {
     }
   }
   .publish-metadata {
+    container-type: inline-size;
+    container-name: publish-toolbar;
     background: var(--color-bg-normal);
     padding: 0 13px;
     margin-top: 6px;
@@ -636,13 +656,16 @@ export default class MsgPublish extends Vue {
     }
     .payload-select {
       width: 88px;
-      margin-right: 8px;
+      flex-shrink: 0;
+      margin-right: 4px;
     }
     .qos-select {
       width: 76px;
+      flex-shrink: 0;
+      margin-right: 4px;
     }
     .retain-checkbox {
-      margin-left: 8px;
+      margin-right: 4px;
       .el-checkbox__input {
         line-height: 1px;
       }
@@ -651,7 +674,7 @@ export default class MsgPublish extends Vue {
       }
     }
     .meta-block {
-      margin-left: 6px;
+      margin-right: 4px;
       border-radius: 4px;
       &.el-button.is-disabled {
         background-color: transparent;
@@ -711,8 +734,71 @@ export default class MsgPublish extends Vue {
         }
       }
     }
+    .el-badge.item {
+      .el-badge__content.is-dot {
+        top: -1px;
+        right: 2px;
+        transform: none;
+      }
+    }
     .el-checkbox__inner {
       border-radius: 100%;
+    }
+    .toolbar-icon {
+      display: none;
+    }
+    @container publish-toolbar (max-width: 527px) {
+      .el-badge.item {
+        display: inline-flex;
+        align-items: center;
+        flex-shrink: 0;
+        height: 28px;
+        line-height: 1;
+      }
+      .el-checkbox.retain-checkbox,
+      .el-badge.item .meta-block {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        box-sizing: border-box;
+        width: 28px;
+        height: 28px;
+        border-width: 1px;
+        padding: 0;
+        line-height: 1;
+      }
+      .el-checkbox .el-checkbox__input {
+        display: none;
+      }
+      .el-checkbox .el-checkbox__label,
+      .meta-block > span,
+      .toolbar-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 14px;
+        height: 14px;
+        padding: 0;
+        margin: 0;
+        line-height: 1;
+      }
+      .el-checkbox.is-checked .toolbar-icon {
+        color: var(--color-main-green);
+      }
+      .toolbar-icon {
+        font-size: 14px;
+      }
+      .toolbar-label {
+        // Keep the control's accessible name while only its icon is visible.
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: 0;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
     }
   }
   .disabled-mask {
