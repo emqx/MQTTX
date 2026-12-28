@@ -1,5 +1,10 @@
 use super::*;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
+
+// A parallel fork can inherit another test's writable staging descriptor
+// until exec. Linux then rejects that test's candidate with ETXTBSY. Only
+// serialize the fixtures that spawn processes, including the copied updater.
+static EXECUTABLE_FIXTURE: Mutex<()> = Mutex::new(());
 
 const START: &str = "0.0.0-preview-rs.0";
 const OLD: &str = "0.1.0-preview-rs.9";
@@ -110,6 +115,7 @@ fn invalid_feeds_and_ambiguous_checksums_fail_closed() {
 
 #[test]
 fn failures_leave_the_original_in_place() {
+    let _guard = EXECUTABLE_FIXTURE.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join(format!("old{}", env::consts::EXE_SUFFIX));
     fs::copy(env::current_exe().unwrap(), &target).unwrap();
@@ -151,6 +157,7 @@ fn failures_leave_the_original_in_place() {
 
 #[test]
 fn concurrent_installer_never_gets_overwritten() {
+    let _guard = EXECUTABLE_FIXTURE.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join(format!("cli{}", env::consts::EXE_SUFFIX));
     fs::copy(env::current_exe().unwrap(), &target).unwrap();
@@ -184,6 +191,7 @@ fn concurrent_installer_never_gets_overwritten() {
 
 #[test]
 fn replaces_running_copy() {
+    let _guard = EXECUTABLE_FIXTURE.lock().unwrap_or_else(|e| e.into_inner());
     let current = env::current_exe().unwrap();
     let filename = format!("updating mqttx{}", env::consts::EXE_SUFFIX);
     if let Some(target) = env::var_os("MQTTX_TEST_UPDATE_COPY") {
