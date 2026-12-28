@@ -58,10 +58,9 @@
         <el-col :span="24">
           <el-button
             v-if="!client.connected"
-            class="btn"
+            class="btn connect"
             icon="el-icon-caret-right"
-            plain
-            type="outline"
+            type="primary"
             size="mini"
             :loading="btnLoading"
             @click="connect"
@@ -72,8 +71,7 @@
             v-else
             class="btn disconnect"
             icon="el-icon-switch-button"
-            plain
-            type="outline"
+            type="danger"
             size="mini"
             :loading="btnLoading"
             @click="disconnect"
@@ -84,8 +82,7 @@
             v-if="!client.connected && btnLoading"
             class="disconnect cancel btn"
             icon="el-icon-close"
-            plain
-            type="outline"
+            type="danger"
             size="mini"
             @click="cancel"
           >
@@ -234,15 +231,20 @@ export default class ConnectionInfo extends Vue {
       }
     }
     .el-button.btn {
-      margin-top: 10px;
+      margin-top: 6px;
+      margin-bottom: 4px;
       float: right;
+      color: #fff;
+      border: none;
+      padding: 8px 16px;
+      box-shadow: #00000011 0px 1px 3px, #0000002e 0px 1px 2px;
+      &.connect {
+        background: var(--color-bg-btn-gradient);
+        color: var(--color-action-foreground);
+      }
     }
     .el-button.cancel {
       margin-right: 10px;
-    }
-    .el-button.disconnect {
-      color: var(--color-minor-red);
-      border-color: var(--color-minor-red);
     }
     .el-form-item.is-success .el-input__inner,
     .el-form-item.is-success .el-input__inner:focus,

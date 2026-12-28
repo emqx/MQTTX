@@ -75,6 +75,46 @@
 }
 
 /* Button */
+.el-button--primary:not(.is-plain) {
+  color: var(--color-action-foreground);
+  background-color: var(--color-action-green);
+  border-color: var(--color-action-green);
+  &:hover,
+  &:focus,
+  &:active {
+    background-color: var(--color-action-green-hover);
+    border-color: var(--color-action-green-hover);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--color-main-green);
+    outline-offset: 2px;
+  }
+  &.is-disabled,
+  &.is-disabled:hover,
+  &.is-disabled:focus {
+    background-color: var(--color-action-green);
+    border-color: var(--color-action-green);
+    opacity: 0.5;
+  }
+}
+.el-switch.is-checked .el-switch__core::after {
+  box-shadow: 0 0 0 1px var(--color-main-green);
+}
+.el-button--text,
+.el-select-dropdown__item.selected,
+.el-checkbox__input.is-checked + .el-checkbox__label,
+.el-radio__input.is-checked + .el-radio__label {
+  color: var(--color-main-green);
+}
+.el-button--text:hover,
+.el-button--text:focus {
+  color: var(--color-minor-green);
+}
+.el-input__inner:focus,
+.el-textarea__inner:focus,
+.el-select .el-input.is-focus .el-input__inner {
+  border-color: var(--color-main-green);
+}
 .el-button--mini {
   border-radius: 8px;
 }
@@ -110,6 +150,8 @@
   font-size: 14px;
   .el-button--small {
     font-size: 14px;
+  }
+  .el-button--small:not(.el-button--primary) {
     border: none;
     color: var(--color-text-light);
     background: transparent;
@@ -118,16 +160,13 @@
       background: transparent;
     }
   }
-  .el-button--primary {
-    background: transparent;
-    &:hover {
-      background: transparent;
-      color: var(--color-minor-green);
-    }
+  // MessageBox focuses its confirm button on open. Keep the hover color for pointer interaction.
+  .el-button--primary:not(.is-plain):focus:not(:hover, :active) {
+    background-color: var(--color-action-green);
+    border-color: var(--color-action-green);
   }
-  button:nth-child(2) {
-    color: var(--color-main-green);
-    margin-left: 0px;
+  .el-button + .el-button {
+    margin-left: 0;
   }
 }
 .el-message {

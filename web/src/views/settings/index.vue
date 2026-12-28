@@ -42,7 +42,7 @@
         <el-col :span="4">
           <el-switch
             :value="autoResub"
-            active-color="#13ce66"
+            active-color="var(--color-action-green)"
             inactive-color="#A2A9B0"
             @change="handleAutoResubSwitchChange"
           >
@@ -69,7 +69,7 @@
         <el-col :span="4">
           <el-switch
             :value="autoScroll"
-            active-color="#13ce66"
+            active-color="var(--color-action-green)"
             inactive-color="#A2A9B0"
             @change="handleAutoScrollSwitchChange"
           >
@@ -110,7 +110,7 @@
         <el-col :span="4">
           <el-switch
             :value="multiTopics"
-            active-color="#13ce66"
+            active-color="var(--color-action-green)"
             inactive-color="#A2A9B0"
             @change="handleMultiTopicsSwitchChange"
           >
@@ -230,7 +230,7 @@
         <el-col :span="4">
           <el-switch
             :value="topicWhitespaceDetection"
-            active-color="#13ce66"
+            active-color="var(--color-action-green)"
             inactive-color="#A2A9B0"
             @change="handleTopicWhitespaceDetectionChange"
           >
@@ -256,7 +256,7 @@
         <el-col :span="4">
           <el-switch
             :value="decompressGzip"
-            active-color="#13ce66"
+            active-color="var(--color-action-green)"
             inactive-color="#A2A9B0"
             @change="handleDecompressGzipChange"
           >
