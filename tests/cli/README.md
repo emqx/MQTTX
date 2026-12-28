@@ -57,12 +57,23 @@ limit of 12 QoS 1 messages. Timing and peak throughput are machine dependent.
 
 From `tests/cli`, point the package suite at a staged binary and supply the
 expected version from Cargo. This runs the controlled scenarios plus version,
-help and four-client publish checks at QoS 0, 1 and 2. The peer counts packets
-independently of the benchmark summary.
+help for eight commands, rejected update requests
+and four-client publishes at QoS 0, 1 and 2. The peer counts packets independently
+of the benchmark summary. Leave `MQTTX_EXPECT_SELF_UPDATE` unset for a local,
+manual or PR build. Set it to `1` for a validated tag build. A local proxy
+rejects the HTTPS tunnel, so this test never installs a public release.
 
 ```sh
 MQTTX_TARGET=rust MQTTX_BIN="$PWD/../../cli-rs/target/release/mqttx" \
   MQTTX_VERSION=0.1.0-preview-rs.1 yarn test:package
+```
+
+The [native upgrade tests](../../cli-rs/src/update/tests.rs) replace a running
+test copy with a real candidate, then launch it to check its version. Run from
+`cli-rs/` after a release build.
+
+```sh
+MQTTX_TEST_CANDIDATE=target/release/mqttx cargo test --locked update::tests
 ```
 
 ### Windows package check

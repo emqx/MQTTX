@@ -42,6 +42,33 @@ the website and installers are ready. Both editions read
 `~/.mqttx-cli/config`. The preview leaves that file unchanged. Check your
 broker settings before trying the examples or starting a benchmark.
 
+## Check and update
+
+The first published preview (`0.1.0-preview-rs.1`) predates these commands.
+To move off that build, rerun the [preview installer](../INSTALL.md#rust-preview)
+once a newer version is listed, or download the new release manually.
+Check `mqttx --help` for `check` and `update`.
+
+```sh
+mqttx check
+mqttx update
+mqttx --version
+```
+
+`check` reads the [Rust preview feed](https://www.emqx.com/api/v1/all_version?product=mqttx-cli-rs).
+It reports the current version and any newer preview. Only official tag builds
+can run `update`. This includes manual GitHub downloads as well as installer
+copies. Source, PR and rehearsal builds can check for updates.
+
+`update` selects the highest newer Rust preview for this platform. It follows
+the executable's symlink, stages the download alongside that executable,
+checks the SHA256 digest against the release manifest and runs `--version`
+before replacement. Set `MQTTX_REGION=cn` for the China mirror. An up-to-date
+copy exits successfully. A failed query, check or replacement exits with
+status 1. The command leaves PATH, the profile and other installations alone.
+Use the installer to pin a version or switch editions. MQTT commands never poll
+the version service.
+
 ## Build and try it
 
 From `cli-rs/`, use a current stable Rust toolchain and a local MQTT broker.
@@ -65,6 +92,8 @@ before it connects. Use both `--cert` and `--key` for mutual TLS. Use
 
 | Command | Examples of supported behavior |
 | --- | --- |
+| `check` | Look for a newer Rust preview without installing it |
+| `update` | Verify and replace an official Rust preview in place |
 | `conn` | Credentials, will properties, keepalive and reconnection |
 | `pub` | QoS 0–2, retain, MQTT 5 properties, stdin, multiline input and payload formats |
 | `sub` | Multiple filters, subscription options, verbose output and JSON messages |
@@ -109,7 +138,7 @@ Other extensions default to UTF-8 display text. File errors exit with status 1.
   Decimal and exponent notation use floating point. JSON output keeps large integers.
 - Recognized unsupported features exit with status 2 and a Node CLI hint. These
   include WebSocket, MQTT 3.1, SCRAM, Protobuf, Avro, `--split`, `--file-save`, batch mode,
-  `simulate`, `init`, `check`, `update` and `ls`.
+  `simulate`, `init` and `ls`.
 - In default mode, wait for `Subscribed to <topic>` before publishing. With
   `sub --output-mode clean`, stdout contains only JSON messages, including
   `topic`, `payload`, `packet.qos`, `packet.retain` and MQTT 5 properties.

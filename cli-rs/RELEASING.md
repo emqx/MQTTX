@@ -1,8 +1,9 @@
 # Releasing a Rust CLI preview
 
 Each preview has its own Cargo version, Git tag and GitHub pre-release.
-The installed name stays `mqttx`. Node remains the default. Track the first
-release and its test evidence in [#2243](https://github.com/emqx/MQTTX/issues/2243).
+The installed name stays `mqttx`. Node remains the default. Track release checks in
+[#2294](https://github.com/emqx/MQTTX/issues/2294). The first release record is
+[#2243](https://github.com/emqx/MQTTX/issues/2243).
 
 ## What runs when
 
@@ -42,7 +43,7 @@ downloaded files against them before creating `SHA256SUMS`. The records stay
 in Actions and do not add files to the release.
 
 Record the run URL, commit and both macOS digests from the bundle job summary
-in [#2243](https://github.com/emqx/MQTTX/issues/2243). Match the digests to
+in [#2294](https://github.com/emqx/MQTTX/issues/2294). Match the digests to
 the two entries in that run's manifest. Repeat this check on the tag run,
 which signs a fresh build. A PR run only verifies ad hoc signatures.
 
@@ -53,6 +54,15 @@ on macOS. Restore execute permission on downloaded Unix binaries.
 
 ## Verify the candidate
 
+Only the validated tag build sets `MQTTX_CLI_RS_RELEASE_TAG` to the matching
+`cli-rs-v<version>` when compiling the binary. A signed manual rehearsal
+also needs to refuse self-update. Each native build runs a disposable upgrade
+using its staged executable. Package tests reject the version request through
+a local proxy, verify the expected build eligibility and check that the
+executable and profile survive. Run `mqttx check` against the public service
+after registration. Test a public upgrade on a disposable copy once two
+published versions support the command.
+
 - Check both version flags, command help and the [package tests](../tests/cli/README.md#test-a-release-binary)
   on each platform. Run the [Windows console checks](../tests/cli/README.md#windows-package-check)
   for interactive input and Ctrl+C.
@@ -62,7 +72,7 @@ on macOS. Restore execute permission on downloaded Unix binaries.
   (use `x64` on Intel). Restore the execute bit and run `--version` and `--help`
   from Terminal. Stop if Gatekeeper blocks launch. Test the installer separately.
 - Run the live tests on an isolated EMQX broker over TCP and TLS with MQTT 3.1.1
-  and 5.0. Check all six commands and match a published marker in a subscriber.
+  and 5.0. Check all six MQTT commands and match a published marker in a subscriber.
   Keep the test home separate from personal broker credentials.
 - On an idle test broker, record the PUBLISH counter before and after a bounded
   `bench pub` run for each QoS. For example, use 16 clients, `-im 0.5 -L 10003`
@@ -73,7 +83,7 @@ on macOS. Restore execute permission on downloaded Unix binaries.
   upgrade, switch back, PATH conflicts and an invalid download. A failure must
   leave the previous executable working.
 
-## Before the first public release
+## Distribution prerequisites
 
 - Confirm the website accepts published GitHub pre-releases for `mqttx-cli-rs`.
   It must remove the `cli-rs-v` tag prefix, store `0.1.0-preview-rs.1` unchanged

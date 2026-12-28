@@ -107,10 +107,7 @@ fn normalize(root: &clap::Command, args: impl IntoIterator<Item = String>) -> Ve
             if let Some(sub) = cmd.find_subcommand(&token) {
                 cmd = sub;
             } else if cmd.get_name() == "mqttx"
-                && matches!(
-                    token.as_str(),
-                    "simulate" | "check" | "update" | "init" | "ls"
-                )
+                && matches!(token.as_str(), "simulate" | "init" | "ls")
             {
                 unsupported(&token);
             }
@@ -125,7 +122,7 @@ fn normalize(root: &clap::Command, args: impl IntoIterator<Item = String>) -> Ve
         if node_option(flag) || (cmd.get_name() == "pub" && flag == "--subscription-identifier") {
             unsupported(raw);
         }
-        if flag == "-h" && matches!(cmd.get_name(), "mqttx" | "bench") {
+        if flag == "-h" && matches!(cmd.get_name(), "mqttx" | "bench" | "check" | "update") {
             result.push("--help".into());
             continue;
         }
@@ -153,14 +150,15 @@ fn normalize(root: &clap::Command, args: impl IntoIterator<Item = String>) -> Ve
     result
 }
 
-fn common(cmd: &Cmd) -> &Common {
+pub(crate) fn network(cmd: &mut Cmd) -> Option<(&mut Common, &mut Option<String>)> {
     match cmd {
-        Cmd::Conn(c) => &c.common,
-        Cmd::Pub(c) => &c.common,
-        Cmd::Sub(c) => &c.common,
-        Cmd::Bench(BenchCmd::Conn(c)) => &c.common,
-        Cmd::Bench(BenchCmd::Pub(c)) => &c.common,
-        Cmd::Bench(BenchCmd::Sub(c)) => &c.common,
+        Cmd::Conn(c) => Some((&mut c.common, &mut c.client_id)),
+        Cmd::Pub(c) => Some((&mut c.common, &mut c.client_id)),
+        Cmd::Sub(c) => Some((&mut c.common, &mut c.client_id)),
+        Cmd::Bench(BenchCmd::Conn(c)) => Some((&mut c.common, &mut c.bench.client_id)),
+        Cmd::Bench(BenchCmd::Pub(c)) => Some((&mut c.common, &mut c.bench.client_id)),
+        Cmd::Bench(BenchCmd::Sub(c)) => Some((&mut c.common, &mut c.bench.client_id)),
+        _ => None,
     }
 }
 
@@ -185,10 +183,11 @@ pub fn parse() -> Cli {
         let _ = err.print();
         std::process::exit(1)
     });
-    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|err| err.exit());
-    let options = common(&cli.cmd);
-    if options.mqtt_version == "3.1" {
-        unsupported("MQTT 3.1");
+    let mut cli = Cli::from_arg_matches(&matches).unwrap_or_else(|err| err.exit());
+    if let Some((common, _)) = network(&mut cli.cmd) {
+        if common.mqtt_version == "3.1" {
+            unsupported("MQTT 3.1");
+        }
     }
     cli
 }
