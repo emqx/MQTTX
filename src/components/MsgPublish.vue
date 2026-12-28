@@ -22,11 +22,12 @@
                   <el-form-item :label="$t('connections.payloadFormatIndicator')" prop="payloadFormatIndicator">
                     <el-switch
                       size="mini"
-                      v-model="MQTT5PropsForm.payloadFormatIndicator"
+                      :value="Boolean(MQTT5PropsForm.payloadFormatIndicator)"
                       :disabled="msgRecord.batch"
                       :title="msgRecord.batch ? $t('connections.batchProcessingDisabled') : ''"
                       active-color="var(--color-action-green)"
                       inactive-color="#A2A9B0"
+                      @change="$set(MQTT5PropsForm, 'payloadFormatIndicator', $event)"
                     ></el-switch>
                   </el-form-item>
                 </el-col>
