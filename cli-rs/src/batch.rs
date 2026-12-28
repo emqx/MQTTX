@@ -30,6 +30,19 @@ pub fn separator(pattern: &str) -> Result<Regex, String> {
     Ok(regex)
 }
 
+// A word boundary can match zero bytes in a nonempty input even if it
+// doesn't match the empty string. Check actual matches before connecting.
+pub fn record_count(separator: &Regex, data: &[u8]) -> Result<u64, String> {
+    let mut count = 1;
+    for delimiter in separator.find_iter(data) {
+        if delimiter.is_empty() {
+            return Err("--split must match a non-empty delimiter.".into());
+        }
+        count += 1;
+    }
+    Ok(count)
+}
+
 fn markers(properties: &[Property]) -> bool {
     properties.iter().any(
         |p| matches!(p, Property::UserProperty(k, _) if k == "batch-size" || k == "batch-format"),

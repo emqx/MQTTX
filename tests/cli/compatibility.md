@@ -54,6 +54,7 @@ See the [batch](cases/batch.ts), [cross-command](cases/cross.ts) and
 
 | Case | Observed on the tag | Rust behavior and migration |
 | --- | --- | --- |
+| Zero-width split | The JavaScript expression `\b` splits `alpha beta` into three items. | Choose a delimiter that consumes bytes. Rust rejects a zero-width match before CONNECT. |
 | Negotiated QoS 1 resume | Node checks for a fresh `batch-publish=v1` selection before resending. Without it only the first packet is observed. | FlowSDK can replay before the CLI inspects CONNACK. Rust rejects this combination before connecting. Use `-rp 0`, a clean session or omit negotiation. |
 | Batch expiry | With `-e 1` no packet leaves the client. With `-e 2` a 1.1 second PUBACK delay expires the second batch. | Rust subtracts whole elapsed seconds from the original interval for each send. A two-second interval sends 2 then 1 in that scenario. A one-second interval sends only the first packet. |
 | Reduced packet limit on resume | After an intact QoS 1 replay, Node rejects a 60-byte packet against the new 55-byte limit. | Rust rechecks and splits only the unsent items into two 53-byte packets. If any item alone exceeds the limit, the entire unsent tail is rejected. |

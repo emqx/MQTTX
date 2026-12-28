@@ -114,6 +114,28 @@ test('pub -b checks all items before publishing and respects the broker limit', 
   )
 })
 
+test('pub -b rejects a zero-width separator on real input before CONNECT', async (t) => {
+  const file = tempFile(t)
+  writeFileSync(file, 'alpha beta')
+  const { args, packets } = await broker(t, 5, (packet, peer) => {
+    if (packet.cmd === 'connect') peer.accept()
+  })
+  const cli = run(t, ['pub', ...args, '-t', 'demo', '-b', '--file-read', file, '--split', '\\b'])
+  const { code } = await cli.exit()
+  const sent = packets.filter((p) => p.cmd === 'publish')
+  if (
+    knownNode(
+      t,
+      code === 0 && sent.length === 1 && Buffer.from(sent[0].payload).equals(Buffer.from('\x05alpha\x01 \x04beta')),
+      'JavaScript splits batches on zero-width word boundaries',
+    )
+  )
+    return
+  assert.equal(code, 1, cli.output())
+  assert.match(cli.output(), /non-empty delimiter/)
+  assert.deepEqual(packets, [])
+})
+
 test('batch option conflicts fail before CONNECT', async (t) => {
   const { args, packets } = await broker(t, 5, (_, peer) => peer.socket.destroy())
   for (const flags of [

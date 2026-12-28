@@ -234,6 +234,9 @@ impl Outgoing {
         };
         let regex = separator(pattern)?;
         let input = commands::publish_body(&c.props, String::new()).await?;
+        if c.props.split.is_some() {
+            super::record_count(&regex, &input)?;
+        }
         let mut source = regex.split(&input).peekable();
         // Only pub treats a final separator as a line terminator.
         Self::encode(
