@@ -219,12 +219,10 @@ export default class Editor extends Vue {
 
   private mounted() {
     this.initEditor()
+    window.addEventListener('resize', this.editorLayout)
   }
   private created() {
     this.defineTheme()
-    window.onresize = () => {
-      this.editorLayout()
-    }
   }
 
   public destroyEditor() {
@@ -239,6 +237,7 @@ export default class Editor extends Vue {
   }
 
   private beforeDestroy() {
+    window.removeEventListener('resize', this.editorLayout)
     this.destroyEditor()
   }
 }
