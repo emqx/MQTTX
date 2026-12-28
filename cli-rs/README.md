@@ -152,6 +152,9 @@ mqttx pub -lo ./local.yaml -m goodbye
   lock file named `.<filename>.mqttx-lock`. Leave it in place while saving.
 - Existing Node options files use numeric `mqttVersion` values of `4` for
   MQTT 3.1.1 and `5` for MQTT 5. A single message remains a string.
+  Saving multiple batch items preserves their order and empty items in a
+  `message` array. Older files that stored only the last item need to be
+  saved again from the original command.
 
 ## Read and write payload files
 
@@ -229,6 +232,27 @@ In clean mode, `payload` contains the converted result and
 `packet.payload.data` keeps the wire bytes. A message that fails schema
 decoding exits with status 1 before writing the malformed payload.
 
+### Batch publishing
+
+A batch is one PUBLISH with one or more length-prefixed items. Each length is a minimal MQTT variable byte integer (VBI). MQTT 5 adds the user properties `batch-format=v1` and `batch-size=N`. MQTT 3.1.1 uses the wire topic `$batch/N/<topic>`. Subscribe to that prefix explicitly. Both protocols support QoS 0 and 1 for batches.
+
+```sh
+mqttx pub -t demo -b -m first -m '' -m last
+mqttx pub -t demo -b --file-read messages.txt --batch-max-items 20
+mqttx pub -t demo -b --file-read items.bin --split '::' --batch-max-bytes 131072
+mqttx sub -t demo -b --output-mode clean
+mqttx sub -V 3.1.1 -t '$batch/+/demo' -b
+mqttx bench pub -c 3 -t 'demo/%i' -b -bi 50 -L 6 -m sample
+mqttx bench sub -c 1 -t 'demo/#' -b -v
+```
+
+- In `pub -b`, each `-m` adds one item. File input takes precedence. LF and CRLF delimit records by default, with one final terminator ignored. Blank lines remain empty items. Apply `-f` to each item. Batch publishing rejects line mode, Protobuf and Avro. For piped input on Unix, use `--file-read /dev/stdin`.
+- `pub -b` and `sub -b` default to 100 items and 65,536 payload bytes including the prefixes. Set `--batch-max-items` from 1 to 65,535 and `--batch-max-bytes` from 1,024 to 1,048,576. Publishers split at these limits and the broker's advertised maximum packet size. A retained MQTT 5 snapshot must fit in a single packet.
+- Subscribers validate each complete batch before writing its items. `--file-save` keeps the entire raw batch, including a malformed frame. `--file-write` appends one item per delimiter and skips malformed frames. Clean JSON includes `batch.items` with a `b64` object for non-UTF-8 data. Malformed batches include `batch.error` and a bounded hex preview. Ordinary messages keep their usual output.
+- `bench pub -b` repeats one template, including the entire file or a generated payload, 100 times per packet by default. Use `-bi, --batch-items` to choose 1 to 65,535 items. `-L` counts packets across all clients. Benchmark batches use MQTT protocol limits. A smaller broker limit fails the fixed-size workload. `bench sub -b` counts valid items, invalid packets and ordinary packets separately.
+- `pub -b` splits raw bytes with Rust byte regexes. Common separators include `'::'`, `'\|'`, `'\t'` and `'\r?\n'`. Use a nonempty delimiter. JavaScript lookaround, backreferences and captured separator fields are unavailable.
+- `--batch-negotiate` on either publisher requires exactly one MQTT 5 CONNACK user property `batch-publish=v1`. FlowSDK 0.8.5 may replay a pending QoS 1 packet before the CLI can check a resumed session's reply. The CLI rejects the negotiated `-q 1 --no-clean` combination when automatic reconnect is enabled, including manual offers via `-Cup 'batch-publish: v1'`. Disable reconnect with `-rp 0`, keep the default clean session, or omit the offer.
+
 ## Migrating from Node v1.14.1
 
 See the [tested differences and migration examples](../tests/cli/compatibility.md)
@@ -254,7 +278,7 @@ for the exact packets, saved values and exit behavior of both editions.
   64-bit integer. Quote larger identifiers as strings to preserve every digit.
   Decimal and exponent notation use floating point. JSON output keeps large integers.
 - Recognized unsupported features exit with status 2 and a Node CLI hint. These
-  include batch mode, `--split`, WebSocket, MQTT 3.1, SCRAM, `simulate` and `ls`. The preview has no
+  include WebSocket, MQTT 3.1, SCRAM, `simulate` and `ls`. The preview has no
   JavaScript runtime. Invalid client PUBLISH flags fail with status 1.
 - In default mode, wait for `Subscribed to <topic>` before publishing. With
   `sub --output-mode clean`, stdout contains only JSON messages, including

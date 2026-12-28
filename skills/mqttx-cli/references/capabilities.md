@@ -105,7 +105,7 @@ Coverage baseline: repository `cli/src/index.ts` and handlers. All registered ex
 - `sub --subscription-identifier` uses a scalar numeric parser despite variadic help; use a scalar per invocation or a typed options-file array.
 - A publishing `--subscription-identifier` flag is registered, but client-originated MQTT 5 PUBLISH packets must not contain that property.
 - Clean output bypasses the schema-decoded payload, and suppresses readiness/some error logs. Some connection failures return exit code 0.
-- Both editions accept `pub -s -M`. Piped input skips format and schema conversions. The Rust preview waits for EOF before connecting. Older Node builds can convert binary data to text when appending to a file.
+- Both editions accept `pub -s -M`. On Node v1.14.1, piped input bypasses format and schema conversion. Rust waits for EOF before connecting. Rust builds with `--line-mode` apply conversions to each nonempty line. Older Node builds can convert binary data to text when appending to a file.
 - Benchmark subscription readiness can coexist with partial rejections.
 
 The specialized guides explain alternatives. Do not work around these limitations by changing CLI code during a usage task. If a requested behavior cannot be expressed reliably, state the limitation and the closest supported workflow.

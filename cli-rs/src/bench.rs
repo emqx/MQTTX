@@ -1,11 +1,12 @@
 // bench conn / pub / sub. Each connection is one tokio task (no thread per connection).
+use crate::batch::publish::Connection;
 use crate::cli::{BenchCmd, BenchConnCmd, BenchOpts, BenchPubCmd, BenchSubCmd, Common, Session};
 use crate::client::{self, Event, PublishFailure};
 use crate::commands::{
     exit_err, publish_body, publish_options, resolve, subscribe_properties, subscriptions,
 };
 use crate::connection_error::PollError;
-use crate::{log, payload};
+use crate::{batch, log, payload};
 use bytes::Bytes;
 use futures_util::{stream::FuturesUnordered, FutureExt, StreamExt};
 use std::io;
@@ -27,6 +28,8 @@ struct Stats {
     unavailable: AtomicU64,
     total: AtomicU64,
     failed: AtomicU64,
+    batch_packets: AtomicU64,
+    ordinary: AtomicU64,
     unknown: AtomicU64,
     settled: AtomicU64,
     finished: Notify,
@@ -154,13 +157,43 @@ impl Stats {
         }
     }
 
-    fn summary(&self) -> String {
+    fn summary(&self, batch_items: Option<u16>) -> String {
+        if let Some(items) = batch_items {
+            let total = self.total.load(Relaxed);
+            let failed = self.failed.load(Relaxed);
+            let unknown = self.unknown.load(Relaxed);
+            let mut message = format!(
+                "Published total: {} items ({total} packets), failed: {failed} packets",
+                total * u64::from(items)
+            );
+            if unknown > 0 {
+                message.push_str(&format!(", unknown: {unknown} packets"));
+            }
+            return message;
+        }
         format!(
             "Published total: {}, failed: {}, unknown: {}",
             self.total.load(Relaxed),
             self.failed.load(Relaxed),
             self.unknown.load(Relaxed)
         )
+    }
+    fn received(&self, batch: bool) -> String {
+        let total = self.total.load(Relaxed);
+        if !batch {
+            return format!("Received total: {total}");
+        }
+        let mut message = format!(
+            "Received total: {total} items ({} batch packets)",
+            self.batch_packets.load(Relaxed)
+        );
+        for (label, counter) in [("failed", &self.failed), ("ordinary", &self.ordinary)] {
+            let count = counter.load(Relaxed);
+            if count > 0 {
+                message.push_str(&format!(", {label}: {count} packets"));
+            }
+        }
+        message
     }
 }
 
@@ -183,6 +216,9 @@ pub fn use_current_thread(c: &BenchPubCmd) -> bool {
     let Ok(period) = publish_interval(c.message_interval) else {
         return false;
     };
+    if c.props.batch {
+        return false;
+    }
     const MAX_RATE: f64 = 100_000.0;
     const MAX_PAYLOAD: usize = 4096;
     if f64::from(c.bench.count) > MAX_RATE * period.as_secs_f64() {
@@ -457,16 +493,22 @@ async fn benchmark(cmd: BenchCmd, stats: &Arc<Stats>) -> i32 {
             .await
         }
         BenchCmd::Pub(c) => {
-            interruptible(publish(c, stats), || {
-                format!("{}, elapsed: {:.2}s", stats.summary(), stats.elapsed())
+            let batch_items = c.props.batch.then_some(c.batch_items.unwrap_or(100));
+            interruptible(publish(c, stats, batch_items), || {
+                format!(
+                    "{}, elapsed: {:.2}s",
+                    stats.summary(batch_items),
+                    stats.elapsed()
+                )
             })
             .await
         }
         BenchCmd::Sub(c) => {
+            let batch = c.sub.batch;
             interruptible(subscribe(c, stats), || {
                 format!(
-                    "Received total: {}, elapsed: {:.2}s",
-                    stats.total.load(Relaxed),
+                    "{}, elapsed: {:.2}s",
+                    stats.received(batch),
                     stats.elapsed()
                 )
             })
@@ -527,32 +569,65 @@ async fn conn(c: BenchConnCmd, stats: &Arc<Stats>) -> i32 {
     1
 }
 
-async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
+async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -> i32 {
+    if c.batch_items.is_some() && !c.props.batch {
+        return exit_err("-bi requires -b.");
+    }
     let period = match publish_interval(c.message_interval) {
         Ok(period) => period,
         Err(e) => return exit_err(&e),
     };
     let session = Session {
         keepalive: c.keepalive,
-        connect_user_properties: c.conn_user_properties.clone(),
+        connect_user_properties: c.conn_user_properties,
         req_response_info: c.bench.req_response_info,
         inflight: c.max_inflight.min(u16::MAX as u32) as u16,
         compact: true,
     };
-    let p = match plan(c.common, c.bench, session) {
+    let mut p = match plan(c.common, c.bench, session) {
         Ok(p) => p,
+        Err(e) => return exit_err(&e),
+    };
+    // The shared profile can disable retries, which affects negotiated QoS 1 replay.
+    let selection = match Connection::new(
+        &p.common,
+        &c.props,
+        &c.topic,
+        &mut p.session.connect_user_properties,
+        true,
+    ) {
+        Ok(s) => s,
         Err(e) => return exit_err(&e),
     };
     let opts = match publish_options(&c.props, p.conn.v5) {
         Ok(o) => Arc::new(o),
         Err(e) => return exit_err(&e),
     };
+    // Check the longest expanded topic before a worker saves its options or connects.
+    if let Some(n) = batch_items {
+        let last = p.opts.count;
+        let id = bench_client_id(&p.base_id, last, last);
+        let topic = topic_for(&c.topic, last, &id, p.common.username.as_deref());
+        if let Err(e) = batch::publish::wire(&topic, p.conn.v5, &opts, n) {
+            return exit_err(&e);
+        }
+    }
     let body = match publish_body(&c.props, c.message).await {
         Ok(bytes) => Bytes::from(bytes),
         Err(e) => return exit_err(&e),
     };
+    let body = if let Some(n) = batch_items {
+        match batch::publish::repeat(&body, n) {
+            Ok(payload) => payload,
+            Err(e) => return exit_err(&e),
+        }
+    } else {
+        body
+    };
+    let (count, max_inflight) = (p.opts.count, c.max_inflight as usize);
+    let limit = c.limit;
+    let v5 = p.conn.v5;
     let has_alias = c.props.topic_alias.is_some();
-    let (count, limit, max_inflight) = (p.opts.count, c.limit, c.max_inflight as usize);
     stats.line(format_args!(
         "❯  Starting publish benchmark, connections: {count}, req interval: {}ms, message interval: {}ms",
         p.opts.interval, c.message_interval
@@ -560,11 +635,24 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
     let common = Arc::new(p.common.clone());
     let username = p.common.username.clone();
     let start = spawn_all(&p, stats, |i, id, client, mut el| {
-        let (stats, common, mut opts, body) = (stats.clone(), common.clone(), opts.clone(), body.clone());
+        let (stats, common, opts, body) = (stats.clone(), common.clone(), opts.clone(), body.clone());
         let topic = topic_for(&c.topic, i, &id, username.as_deref());
         async move {
+            let (topic, mut opts) = if let Some(n) = batch_items {
+                match batch::publish::wire(&topic, v5, &opts, n) {
+                    Ok((topic, opts)) => (topic, Arc::new(opts)),
+                    Err(e) => {
+                        log::fail(&e);
+                        stats.stop();
+                        return;
+                    }
+                }
+            } else { (topic, opts) };
+            let mut selection = selection;
             let mut state = ConnectionState::default();
             let mut publish = client.bench_publisher(&topic, opts.qos);
+            let mut window = max_inflight;
+            let mut warned = false;
             let mut tick = interval(period);
             tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
             let mut pending = FuturesUnordered::new();
@@ -575,18 +663,31 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
                 tokio::select! {
                     biased;
                     Some(result) = pending.next(), if inflight > 0 => {
-                        if state.online && inflight == max_inflight {
+                        if state.online && inflight == window {
                             resume_publishing(&mut tick);
                         }
                         stats.settle(result, limit);
                     }
                     event = el.poll() => match event {
-                        Ok(Event::ConnAck { properties, .. }) => {
+                        Ok(Event::ConnAck { session_present, properties, .. }) => {
                             if has_alias {
                                 if state.seen_connack {
                                     Arc::make_mut(&mut opts).clear_alias();
                                 } else if let Err(e) = opts.check_alias(&properties) {
                                     log::fail(&format!("Client ID: {id}, {e}"));
+                                    stats.stop();
+                                    return;
+                                }
+                            }
+                            if batch_items.is_some() {
+                                let check = selection.check(session_present, &properties, &opts).and_then(|broker| {
+                                    if opts.qos == 1 {
+                                        window = max_inflight.min(broker.receive_maximum.unwrap_or(max_inflight));
+                                    }
+                                    batch::publish::check_size(&topic, &opts, body.len(), v5, broker.maximum)
+                                });
+                                if let Err(e) = check {
+                                    log::fail(&e);
                                     stats.stop();
                                     return;
                                 }
@@ -619,12 +720,16 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
                         started = true;
                         tick.reset_after(first_delay(period, connected_at.elapsed()));
                     }
-                    _ = tick.tick(), if started && state.online && inflight < max_inflight
+                    _ = tick.tick(), if started && state.online && inflight < window
                         && (limit == 0 || stats.reserved.load(Relaxed) < limit) => {
                         if stats.reserve(limit) {
                             match publish(body.clone(), &opts) {
                                 Ok(operation) => pending.push(operation.finish()),
                                 Err(e) => stats.settle(Err(PublishFailure::Failed(e)), limit),
+                            }
+                            if !warned && window < max_inflight && pending.len() == window {
+                                log::info(&format!("Client ID: {id}, broker Receive Maximum {window} reached"));
+                                warned = true;
                             }
                         }
                     }
@@ -647,18 +752,27 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
         tokio::select! {
             biased;
             _ = stats.finished.notified() => {
-                stats.line(stats.summary());
-                if stats.total.load(Relaxed) != limit { return 1; }
-                log::success(&format!("All {limit} messages have been sent, reaching the limit of {limit}."));
+                stats.line(stats.summary(batch_items));
+                if stats.total.load(Relaxed) != limit {
+                    return 1;
+                }
+                if batch_items.is_none() {
+                    log::success(&format!("All {limit} messages have been sent, reaching the limit of {limit}."));
+                }
                 return 0;
             }
             _ = stats.stopped.notified() => {
-                stats.line(stats.summary());
+                stats.line(stats.summary(batch_items));
                 return 1;
             }
             _ = tick.tick() => {
                 let total = stats.total.load(Relaxed);
-                let line = format!("Published total: {total}, message rate: {}/s", rate.sample(Instant::now(), total));
+                let speed = rate.sample(Instant::now(), total);
+                let line = if let Some(items) = batch_items {
+                    format!("{}, rate: {} items/s ({speed} packets/s)", stats.summary(batch_items), speed * u64::from(items))
+                } else {
+                    format!("Published total: {total}, message rate: {speed}/s")
+                };
                 if c.verbose { stats.line(&line) } else { stats.progress(&line) }
             }
         }
@@ -666,6 +780,12 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
 }
 
 async fn subscribe(c: BenchSubCmd, stats: &Arc<Stats>) -> i32 {
+    let batch = c.sub.batch;
+    if batch {
+        if let Err(e) = batch::validate_subscription(&c.common, &c.sub.qos, &c.topic) {
+            return exit_err(&e);
+        }
+    }
     let session = Session {
         keepalive: 30,
         connect_user_properties: c.conn_user_properties.clone(),
@@ -699,6 +819,7 @@ async fn subscribe(c: BenchSubCmd, stats: &Arc<Stats>) -> i32 {
     let common = Arc::new(p.common.clone());
     let username = p.common.username.clone();
     let filter_count = u64::from(count) * c.topic.len() as u64;
+    let v5 = p.conn.v5;
     let start = spawn_all(&p, stats, |i, id, client, mut el| {
         let (stats, common, props) = (stats.clone(), common.clone(), props.clone());
         let topics: Vec<String> = c
@@ -744,6 +865,16 @@ async fn subscribe(c: BenchSubCmd, stats: &Arc<Stats>) -> i32 {
                         }
                         granted = Some(accepted);
                         stats.subscribed(accepted, count);
+                    }
+                    Ok(Event::Publish(m)) if batch => {
+                        match batch::decode(&m, v5, batch::PROTOCOL, false) {
+                            Some(b) if b.items.is_ok() => {
+                                stats.batch_packets.fetch_add(1, Relaxed);
+                                stats.total.fetch_add(u64::from(b.count.expect("validated batch")), Relaxed);
+                            }
+                            Some(_) => { stats.failed.fetch_add(1, Relaxed); }
+                            None => { stats.ordinary.fetch_add(1, Relaxed); }
+                        }
                     }
                     Ok(Event::Publish(_)) => {
                         stats.total.fetch_add(1, Relaxed);
@@ -800,7 +931,7 @@ async fn subscribe(c: BenchSubCmd, stats: &Arc<Stats>) -> i32 {
             _ = stats.stopped.notified() => return 1,
             _ = tick.tick() => {
                 let total = stats.total.load(Relaxed);
-                let line = format!("Received total: {total}, rate: {}/s", rate.sample(Instant::now(), total));
+                let line = format!("{}, rate: {}{}/s", stats.received(batch), rate.sample(Instant::now(), total), if batch { " items" } else { "" });
                 if c.verbose { stats.line(&line) } else { stats.progress(&line) }
             }
         }

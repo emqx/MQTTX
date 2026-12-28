@@ -218,8 +218,21 @@ pub struct ConnCmd {
 /// Publish message options shared by `pub` and `bench pub`.
 #[derive(Args, Debug, Clone)]
 pub struct PublishProps {
+    #[arg(
+        short = 'b',
+        long,
+        help = "send v1 batches with VBI lengths (MQTT 5.0 or 3.1.1, QoS 0 or 1)"
+    )]
+    pub batch: bool,
+    #[arg(
+        long,
+        help = "require batch-publish=v1 from the broker (MQTT 5.0, requires -b)"
+    )]
+    pub batch_negotiate: bool,
     #[arg(long, value_name = "NUMBER", value_parser = clap::value_parser!(u16).range(1..), help = "MQTT 5 topic alias for PUBLISH (-ta, 1-65535, requires broker support)")]
     pub topic_alias: Option<u16>,
+    #[arg(long, value_name = "REGEX", num_args = 0..=1, default_missing_value = r"\n", help = "split --file-read by a byte regex (default newline). Only available for pub -b")]
+    pub split: Option<String>,
     #[arg(short = 'q', long, value_name = "0/1/2", default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=2), help = "the QoS of the message")]
     pub qos: u8,
     #[arg(short = 'r', long, help = "send a retained message")]
@@ -306,6 +319,8 @@ pub struct SchemaOptions {
 
 #[derive(Args, Debug)]
 pub struct PubCmd {
+    #[command(flatten)]
+    pub limits: crate::batch::Limits,
     #[arg(short = 't', long, value_parser = crate::arguments::publish_topic, value_name = "TOPIC", required = true, help = "the message topic")]
     pub topic: String,
     #[arg(
@@ -313,9 +328,10 @@ pub struct PubCmd {
         long,
         value_name = "BODY",
         default_value = "Hello From MQTTX CLI",
-        help = "the message body"
+        action = ArgAction::Append,
+        help = "the message body. With -b, each occurrence adds one item"
     )]
-    pub message: String,
+    pub message: Vec<String>,
     #[arg(short = 's', long, help = "read the message body from stdin")]
     pub stdin: bool,
     #[arg(short = 'M', long, help = "read lines from stdin as multiple messages")]
@@ -357,6 +373,12 @@ pub struct PubCmd {
 /// Subscribe options shared by `sub` and `bench sub`.
 #[derive(Args, Debug, Clone)]
 pub struct SubscribeOpts {
+    #[arg(
+        short = 'b',
+        long,
+        help = "decode v1 batches with VBI lengths and report invalid batches"
+    )]
+    pub batch: bool,
     #[arg(short = 'q', long, value_name = "0/1/2", num_args = 1.., action = ArgAction::Append, value_parser = clap::value_parser!(u8).range(0..=2), help = "the QoS of the message")]
     pub qos: Vec<u8>,
     #[arg(long = "no_local", visible_alias = "no-local", value_parser = ["true", "false"], value_name = "FLAG", num_args = 0.., action = ArgAction::Append, help = "the no local MQTT 5.0 flag")]
@@ -373,6 +395,8 @@ pub struct SubscribeOpts {
 
 #[derive(Args, Debug)]
 pub struct SubCmd {
+    #[command(flatten)]
+    pub limits: crate::batch::Limits,
     #[arg(short = 't', long, value_name = "TOPIC", num_args = 1.., action = ArgAction::Append, required = true, help = "the message topic")]
     pub topic: Vec<String>,
     #[arg(short = 'f', long, value_name = "TYPE", value_parser = crate::payload::FORMATS, help = "format the message body, support base64, json, hex, binary, cbor and msgpack")]
@@ -472,6 +496,8 @@ pub struct BenchConnCmd {
 
 #[derive(Args, Debug)]
 pub struct BenchPubCmd {
+    #[arg(long, value_name = "NUMBER", value_parser = clap::value_parser!(u16).range(1..), help = "items per packet (-bi, requires -b). Send batches of 100 items by default. -L counts packets")]
+    pub batch_items: Option<u16>,
     #[command(flatten)]
     pub bench: BenchOpts,
     #[arg(

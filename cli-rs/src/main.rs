@@ -1,4 +1,5 @@
 mod arguments;
+mod batch;
 mod bench;
 mod cli;
 mod client;

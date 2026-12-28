@@ -105,33 +105,38 @@ fn rejects_broker_urls_without_disclosing_embedded_credentials() {
 #[test]
 fn empty_input_still_saves_validated_publish_options_offline() {
     let dir = tempfile::tempdir().unwrap();
-    let topic = "lines";
-    let mut args = vec![
-        "pub",
-        "-t",
-        topic,
-        "-h",
-        "127.0.0.1",
-        "-p",
-        "1",
-        "-rp",
-        "0",
-        "-so",
-        "options.json",
-    ];
-    args.push("-lm");
-    let output = run(dir.path(), &args, "");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let content = fs::read(dir.path().join("options.json")).unwrap();
-    let doc: serde_json::Value = serde_json::from_slice(&content).unwrap();
-    assert_eq!(doc["pub"]["topic"], topic);
-    args.extend(["-l", "mqtts", "--cert", "missing.pem"]);
-    assert_eq!(run(dir.path(), &args, "").status.code(), Some(1));
-    assert_eq!(fs::read(dir.path().join("options.json")).unwrap(), content);
+    fs::write(dir.path().join("empty"), "").unwrap();
+    for (topic, flags) in [
+        ("lines", &["-lm"][..]),
+        ("batch", &["-b", "--file-read", "empty"][..]),
+    ] {
+        let mut args = vec![
+            "pub",
+            "-t",
+            topic,
+            "-h",
+            "127.0.0.1",
+            "-p",
+            "1",
+            "-rp",
+            "0",
+            "-so",
+            "options.json",
+        ];
+        args.extend(flags);
+        let output = run(dir.path(), &args, "");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let content = fs::read(dir.path().join("options.json")).unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&content).unwrap();
+        assert_eq!(doc["pub"]["topic"], topic);
+        args.extend(["-l", "mqtts", "--cert", "missing.pem"]);
+        assert_eq!(run(dir.path(), &args, "").status.code(), Some(1));
+        assert_eq!(fs::read(dir.path().join("options.json")).unwrap(), content);
+    }
 }
 
 #[test]

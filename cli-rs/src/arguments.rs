@@ -38,6 +38,7 @@ fn alias(flag: &str) -> &str {
         "-Wrt" => "--will-response-topic",
         "-Wcd" => "--will-correlation-data",
         "-Wup" => "--will-user-properties",
+        "-bi" => "--batch-items",
         "-im" => "--message-interval",
         "-lm" => "--line-mode",
         "-Pp" => "--protobuf-path",
@@ -66,19 +67,7 @@ pub fn unsupported(what: &str) -> ! {
 fn node_option(flag: &str) -> bool {
     matches!(
         flag,
-        "-wh"
-            | "--ws-headers"
-            | "--path"
-            | "-am"
-            | "--authentication-method"
-            | "-b"
-            | "--batch"
-            | "-bi"
-            | "--batch-items"
-            | "--batch-negotiate"
-            | "--batch-max-items"
-            | "--batch-max-bytes"
-            | "--split"
+        "-wh" | "--ws-headers" | "--path" | "-am" | "--authentication-method"
     )
 }
 
@@ -226,7 +215,7 @@ mod tests {
         let cli = parse_args(&["pub", "-t", "test", "-P", "-wh", "-m", "-im", "-rp", "0"]);
         let Cmd::Pub(c) = cli.cmd else { panic!() };
         assert_eq!(c.common.password.as_deref(), Some("-wh"));
-        assert_eq!(c.message, "-im");
+        assert_eq!(c.message, ["-im"]);
         assert_eq!(c.common.reconnect_period, 0);
     }
 

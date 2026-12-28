@@ -1,8 +1,9 @@
-//! Route each PUBLISH to the terminal and optional file output.
+//! Route each PUBLISH to the terminal and optional file output. A batch
+//! has one raw frame for --file-save and zero or more items for --file-write.
 use crate::cli::SubCmd;
 use crate::numbered_files::NumberedFiles;
 use crate::schema::Schema;
-use crate::{log, packet, payload};
+use crate::{batch, log, packet, payload};
 use flowsdk::mqtt_client::MqttMessage;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
@@ -82,14 +83,65 @@ impl<'a> Output<'a> {
     pub fn show(&mut self, m: &MqttMessage, v5: bool) -> io::Result<()> {
         let c = self.command;
         let clean = c.output_mode == "clean";
-        let mut decoded = self.convert(&m.payload)?;
-        let bytes = decoded.as_deref().map_or(&m.payload[..], str::as_bytes);
-        self.append(bytes)?;
-        self.save(bytes)?;
-        if decoded.is_none() && self.format.is_none() {
-            decoded = Some(String::from_utf8_lossy(&m.payload).into_owned());
+        let batch = c
+            .sub
+            .batch
+            .then(|| batch::decode(m, v5, c.limits, true))
+            .flatten();
+        let Some(batch) = batch else {
+            let mut decoded = self.convert(&m.payload)?;
+            let bytes = decoded.as_deref().map_or(&m.payload[..], str::as_bytes);
+            self.append(bytes)?;
+            self.save(bytes)?;
+            if decoded.is_none() && self.format.is_none() {
+                decoded = Some(String::from_utf8_lossy(&m.payload).into_owned());
+            }
+            return print_message(m, decoded.as_deref(), clean, c.verbose, v5, None);
+        };
+
+        self.save(&m.payload)?;
+        let mut shown = Vec::new();
+        match &batch.items {
+            Err(error) => {
+                let hint = if *error == "BATCH_LIMIT_EXCEEDED" {
+                    " Check --batch-max-items and --batch-max-bytes."
+                } else {
+                    ""
+                };
+                log::fail(&format!(
+                    "Batch rejected ({error}): {}, {} B, no items delivered.{hint}",
+                    m.topic_name,
+                    m.payload.len()
+                ));
+                if !clean {
+                    return Ok(());
+                }
+            }
+            Ok(items) => {
+                // Validate all item schemas before appending the first item.
+                let decoded = items
+                    .iter()
+                    .map(|raw| self.convert(raw))
+                    .collect::<io::Result<Vec<_>>>()?;
+                for (raw, text) in items.iter().zip(decoded) {
+                    self.append(text.as_deref().map_or(*raw, str::as_bytes))?;
+                    let display = if self.format.is_some() { text } else { None };
+                    shown.push(batch::display::Item::new(raw, display));
+                }
+            }
         }
-        print_message(m, decoded.as_deref(), clean, c.verbose, v5)
+        if clean {
+            log::raw_line(packet::clean_batch(m, v5, &batch, &shown))
+        } else {
+            print_message(
+                m,
+                Some(&batch::display::lines(&shown)),
+                false,
+                c.verbose,
+                v5,
+                Some(&batch),
+            )
+        }
     }
 }
 
@@ -113,6 +165,7 @@ fn print_message(
     clean: bool,
     verbose: bool,
     v5: bool,
+    batch: Option<&batch::Decoded<'_>>,
 ) -> io::Result<()> {
     let topic = &m.topic_name;
     if clean {
@@ -141,6 +194,21 @@ fn print_message(
         label("size"),
         log::format_bytes(m.payload.len())
     ));
+    if let Some(batch) = batch {
+        let count = batch.count.expect("validated batch");
+        items.push(format!(
+            "{}: {count} {}",
+            label("batch"),
+            if count == 1 { "item" } else { "items" }
+        ));
+        if batch.carrier == "topic" {
+            items.push(format!(
+                "{}: {}",
+                label("logical_topic"),
+                batch.logical_topic
+            ));
+        }
+    }
     if m.retain {
         items.push(format!("{}: true", label("retain")));
     }

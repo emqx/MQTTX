@@ -1,11 +1,13 @@
 // conn, pub and sub.
+use crate::batch::publish::{Connection, Outgoing};
 use crate::cli::{Common, ConnCmd, PubCmd, PublishProps, Session, SubCmd, SubscribeOpts};
 use crate::client::{self, Client, Conn, Event, EventLoop, PublishOptions};
 use crate::connection_error::PollError;
 use crate::schema::Schema;
-use crate::{config, log, payload};
+use crate::{batch, config, log, payload};
 use bytes::Bytes;
 use flowsdk::mqtt_serde::mqttv5::{subscribe::TopicSubscription, Property};
+use futures_util::FutureExt;
 use std::collections::HashMap;
 use std::io::{self, IsTerminal};
 use std::time::Duration;
@@ -253,7 +255,7 @@ async fn bodies(c: &mut PubCmd, schema: &Schema) -> Result<Vec<Vec<u8>>, String>
         }
         buf
     } else {
-        publish_body(&c.props, std::mem::take(&mut c.message)).await?
+        publish_body(&c.props, c.message.pop().unwrap_or_default()).await?
     };
     Ok(vec![schema.encode(body, c.format.as_deref())?])
 }
@@ -265,25 +267,39 @@ async fn send_message(
     body: Bytes,
     opts: &mut PublishOptions,
     common: &Common,
-) -> Result<(), String> {
+) -> Result<Option<(bool, Vec<Property>)>, String> {
     let mut retry = Retry::new(common);
     // Submit once. Only the SDK can continue this particular QoS exchange.
     let publication = client.publish(topic, body, opts)?;
     let finish = publication.finish();
     tokio::pin!(finish);
-    loop {
+    let mut resumed = None;
+    let result = loop {
         tokio::select! {
+            // The resumed CONNACK and the replay's PUBACK may both be ready.
+            // Read the new limits before returning the receipt.
             biased;
-            result = &mut finish => return result.map_err(|e| e.to_string()),
-            event = el.poll() => if let Err(e) = event {
-                // FlowSDK handles replay. Drop the old alias for future sends.
-                opts.clear_alias();
-                if common.clean || opts.qos == 0 || !retry.again(&e, false) {
-                    return Err(client::PublishFailure::Unknown(e.to_string()).to_string());
+            event = el.poll() => match event {
+                Ok(Event::ConnAck { session_present, properties }) => {
+                    resumed = Some((session_present, properties));
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    // FlowSDK handles replay. Drop the old alias for future sends.
+                    opts.clear_alias();
+                    if common.clean || opts.qos == 0 || !retry.again(&e, false) {
+                        // A close immediately after a PUBACK cannot undo it.
+                        if let Some(result) = finish.as_mut().now_or_never() {
+                            break result;
+                        }
+                        return Err(client::PublishFailure::Unknown(e.to_string()).to_string());
+                    }
                 }
             },
+            result = &mut finish => break result,
         }
-    }
+    };
+    result.map(|()| resumed).map_err(|e| e.to_string())
 }
 
 /// Follows the connection while `pub` has nothing to send. Returns whether it is
@@ -337,6 +353,9 @@ pub async fn publish(mut c: PubCmd) -> i32 {
         Ok(v) => v,
         Err(e) => return exit_err(&e),
     };
+    if c.props.batch && (c.schema.protobuf_path.is_some() || c.schema.avsc_path.is_some()) {
+        return exit_err("Batch publishing (-b) cannot be combined with Protobuf or Avro.");
+    }
     let schema = match Schema::load(&c.schema) {
         Ok(schema) => schema,
         Err(e) => return exit_err(&e),
@@ -345,13 +364,34 @@ pub async fn publish(mut c: PubCmd) -> i32 {
         c.stdin = true;
         c.multiline = true;
     }
+    let mut selection = match Connection::new(
+        &c.common,
+        &c.props,
+        &c.topic,
+        &mut c.conn_user_properties,
+        false,
+    ) {
+        Ok(s) => s,
+        Err(e) => return exit_err(&e),
+    };
+    let batch = if c.props.batch {
+        match Outgoing::read(&c).await {
+            Ok(out) if out.count == 0 => {
+                return empty_publish(&c, &conn, "No batch items to publish.");
+            }
+            Ok(out) => Some(out),
+            Err(e) => return exit_err(&e),
+        }
+    } else {
+        None
+    };
     // File input takes precedence even on an interactive terminal with -s -M.
     if c.props.file_read.is_some() {
         c.stdin = false;
     }
     let multiline = c.stdin && c.multiline;
     let interactive = multiline && std::io::stdin().is_terminal();
-    let messages = if interactive {
+    let messages = if interactive || batch.is_some() {
         Vec::new()
     } else {
         match bodies(&mut c, &schema).await {
@@ -371,13 +411,27 @@ pub async fn publish(mut c: PubCmd) -> i32 {
     if !multiline || interactive {
         log::wait("Connecting...");
     }
-    loop {
+    let broker = loop {
         match el.poll().await {
-            Ok(Event::ConnAck { properties, .. }) => {
+            Ok(Event::ConnAck {
+                session_present,
+                properties,
+            }) => {
                 if let Err(e) = opts.check_alias(&properties) {
                     client.disconnect().await;
                     return exit_err(&e);
                 }
+                let broker = if batch.is_some() {
+                    match selection.check(session_present, &properties, &opts) {
+                        Ok(b) => b,
+                        Err(e) => {
+                            client.disconnect().await;
+                            return exit_err(&e);
+                        }
+                    }
+                } else {
+                    batch::publish::Broker::default()
+                };
                 log::success(if interactive {
                     "Connected, input and press Enter to publish"
                 } else {
@@ -385,7 +439,7 @@ pub async fn publish(mut c: PubCmd) -> i32 {
                 });
                 response_info(c.req_response_info, &properties);
                 retry.times = 0;
-                break;
+                break broker;
             }
             Ok(_) => {}
             Err(e) => {
@@ -394,8 +448,57 @@ pub async fn publish(mut c: PubCmd) -> i32 {
                 }
             }
         }
-    }
-    if interactive {
+    };
+    if let Some(mut batch) = batch {
+        let result = async {
+            let mut maximum = broker.maximum;
+            let mut batches = 0;
+            loop {
+                let packets = || batch.packets(&c, &opts, maximum);
+                for packet in packets() {
+                    packet?;
+                }
+                if batches == 0 {
+                    log::wait("Message publishing...");
+                }
+                let mut sent = 0;
+                let mut resumed = None;
+                for packet in packets() {
+                    let (count, body) = packet?;
+                    let (topic, mut options) =
+                        batch::publish::wire(&c.topic, conn.v5, &opts, count)?;
+                    batch.adjust_expiry(&mut options)?;
+                    sent += body.len();
+                    resumed = send_message(&client, &mut el, &topic, body, &mut options, &c.common)
+                        .await?;
+                    batches += 1;
+                    if resumed.is_some() {
+                        break;
+                    }
+                }
+                let Some((present, properties)) = resumed else {
+                    break;
+                };
+                // The SDK finished the outstanding packet intact. Validate
+                // and split only the suffix that has never been submitted.
+                batch.discard_sent(sent);
+                opts.clear_alias();
+                maximum = selection.check(present, &properties, &opts)?.maximum;
+            }
+            log::success(&format!(
+                "Published {} {} in {batches} {}",
+                batch.count,
+                if batch.count == 1 { "item" } else { "items" },
+                if batches == 1 { "batch" } else { "batches" }
+            ));
+            Ok::<_, String>(())
+        }
+        .await;
+        if let Err(e) = result {
+            client.disconnect().await;
+            return exit_err(&e);
+        }
+    } else if interactive {
         let _hint = exit_hint();
         let mut online = true;
         let mut lines = tokio::io::BufReader::new(tokio::io::stdin()).lines();
@@ -465,6 +568,11 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
     };
     if let Some(topic) = c.topic.iter().find(|t| !valid_filter(t, conn.v5)) {
         return exit_err(&format!("Error: Invalid topic {topic}"));
+    }
+    if c.sub.batch {
+        if let Err(e) = batch::validate_subscription(&c.common, &c.sub.qos, &c.topic) {
+            return exit_err(&e);
+        }
     }
     let clean = c.output_mode == "clean";
     let mut pending_qos2 = HashMap::new();

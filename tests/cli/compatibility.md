@@ -47,12 +47,18 @@ for EOF and also tests input without a final newline.
 | Malformed payload | A Protobuf string declaring six bytes with only `hi` available is saved as `hi`. Both decoders reject trailing Avro data. | Rust refuses both without writing a decoded file. Fix the producer's field length or frame boundary. |
 | Required proto2 fields | A missing required field inside a repeated message fails after publisher CONNECT. Both receivers reject the invalid message. | Rust validates every element before connecting. Populate the required field in each nested record. |
 
-## Topic aliases
+## Batch and aliases
 
-See the [alias cases](cases/alias.ts).
+See the [batch](cases/batch.ts), [cross-command](cases/cross.ts) and
+[alias](cases/alias.ts) cases. The first row is a Rust limitation.
 
 | Case | Observed on the tag | Rust behavior and migration |
 | --- | --- | --- |
+| Negotiated QoS 1 resume | Node checks for a fresh `batch-publish=v1` selection before resending. Without it only the first packet is observed. | FlowSDK can replay before the CLI inspects CONNACK. Rust rejects this combination before connecting. Use `-rp 0`, a clean session or omit negotiation. |
+| Batch expiry | With `-e 1` no packet leaves the client. With `-e 2` a 1.1 second PUBACK delay expires the second batch. | Rust subtracts whole elapsed seconds from the original interval for each send. A two-second interval sends 2 then 1 in that scenario. A one-second interval sends only the first packet. |
+| Reduced packet limit on resume | After an intact QoS 1 replay, Node rejects a 60-byte packet against the new 55-byte limit. | Rust rechecks and splits only the unsent items into two 53-byte packets. If any item alone exceeds the limit, the entire unsent tail is rejected. |
+| Saving a multi-item batch | The original PUBLISH contains `A`, an empty item and `B`. Only `B` is saved and replayed. | Rust saves an ordered array. Recreate older lossy options from the original repeated `-m` arguments. |
+| Expanded topic | With `%u/topic` and username `$batch/1`, Node saves the options and sends a reserved MQTT 5 batch topic. | Rust checks the expanded name before saving or connecting. Choose a logical topic outside `$batch/`. |
 | `pub` without an outgoing alias allowance | With no advertised maximum, QoS 1 sends no PUBLISH and remains pending until the peer disconnects. | Rust reports the zero limit. Omit `-ta` unless the broker grants an outgoing alias. |
 | Interactive `pub` after reconnect | If the new connection allows no aliases, the next line fails with `Sending Topic Alias out of range`. | Rust sends the full topic on subsequent lines and keeps other publish properties. |
 | `bench pub` without an outgoing alias allowance | The same missing allowance leaves the benchmark at zero until the connection closes. | Rust fails explicitly. `--topic-alias-maximum` advertises the incoming limit and cannot increase the broker's allowance. |
@@ -68,3 +74,11 @@ See the [alias cases](cases/alias.ts).
 - Dropping the first connection confirms that both Node builds retry despite
   an INI limit of zero. Rust stops after the first connection. For portable
   scripts, use `-rp 0` to disable reconnect.
+- The [PUBACK cases](cases/batch.ts) echo identical Batch properties and vary
+  only the reason code. `0x00` and `0x10` succeed. `0x83` is a rejection.
+  `0x01` is absent from [MQTT 5 Table 3-4](https://docs.oasis-open.org/mqtt/mqtt/v5.0/os/mqtt-v5.0-os.html).
+  Rust reports an unknown outcome for that malformed response. Check the
+  receiver before retrying. In the local MQTT 5 QoS 1 reproduction, EMQX
+  6.3.3 returned `0x00` and both publishers succeeded. Mochi MQTT 2.7.9
+  returned `0x01` when echoing the properties. Both subscribers received
+  all three items even though the publishers exited unsuccessfully.
