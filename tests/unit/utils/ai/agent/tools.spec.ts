@@ -448,6 +448,13 @@ describe('MQTT tools', () => {
         expect(updateCalls).to.have.length(2)
       })
 
+      it('lets the user confirm a proxy that would receive saved user properties', async () => {
+        useConnection({ ...anonymous, properties: { userProperties: { token: 'private-value' } } })
+        await update({ proxy })
+        expect(requests).to.have.length(1)
+        expect(requests[0]).to.deep.include({ fields: ['proxyUsername'], newProxy: 'added' })
+      })
+
       it('rejects an invalid address and a private setting that the connection cannot use', async () => {
         for (const change of [{ host: 'user:pass@proxy.example' }, { port: 0 }, { username: 'private' }]) {
           const error = await create({ proxy: { ...proxy, ...change } }).catch((reason: Error) => reason)
@@ -541,6 +548,12 @@ describe('MQTT tools', () => {
         await update({ will: null })
         expect(updateCalls[1].will).to.include({ id: 'will-1', lastWillTopic: '', lastWillPayload: '' })
         expect(updateCalls[1].will?.properties).to.include({ contentType: null })
+      })
+
+      it('does not repeat the saved will payload when it does not match the new format', async () => {
+        const { message } = await errorOf(update({ will: { payloadType: 'JSON' } }))
+        expect(message).to.include('does not match its payloadType').and.not.include('secret')
+        expect(updateCalls).to.be.empty
       })
 
       it('rejects a will without a topic, with wildcards or with a payload of another type', async () => {
@@ -685,6 +698,16 @@ describe('MQTT tools', () => {
       expect(await errorOf({ messages: ['one', '{\n"seq":2}'] })).to.contain('single line')
       expect(await errorOf({ messages: ['one', ''] })).to.contain('not empty')
       expect(publishCalls).to.deep.equal([])
+    })
+
+    it('passes the stop signal of the reply to a timed publish', async () => {
+      const { signal } = new AbortController()
+      const signals: unknown[] = []
+      view.startTimedPublish = async (...args: unknown[]) => void signals.push(args[3])
+      const input = { connectionId: 'c1', topic: 'a/b', payload: 'x', messages, intervalSeconds: 5 } as any
+      await createMessagingTools(deps).publish.execute!(input, { abortSignal: signal } as any)
+      await createBatchTools(deps).publish_batch.execute!(input, { abortSignal: signal } as any)
+      expect(signals).to.deep.equal([signal, signal])
     })
 
     it('reports why the first message of a timed publish was rejected', async () => {

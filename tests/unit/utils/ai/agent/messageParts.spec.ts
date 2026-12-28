@@ -4,6 +4,7 @@ import {
   approveToolPart,
   findLastCompaction,
   getPartsText,
+  publicToolData,
   setToolState,
   stopParts,
   toHistoryMessages,
@@ -138,6 +139,15 @@ describe('messageParts', () => {
         dynamic: true,
       })
       expect((parts[0] as any).input).to.deep.equal({ connectionId: 'c', changes: { askUser: ['password'] } })
+    })
+
+    it('shows every changed user property but no value of one with a private name', () => {
+      const userProperties = { key: null, username: null, password: 'private', path: '/a?b', source: 'app' }
+      const input = { connectionId: 'c', changes: { userProperties, password: 'private' } }
+      expect(publicToolData('update_connection', input)).to.deep.equal({
+        connectionId: 'c',
+        changes: { userProperties: { ...userProperties, password: '***' } },
+      })
     })
 
     it('should keep the full input of other tools', () => {

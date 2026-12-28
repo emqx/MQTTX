@@ -105,8 +105,10 @@ const writeWill = (value: z.infer<typeof willInput> | null, record: ConnectionMo
   }
   if (!will.lastWillTopic) throw new Error('A will message needs a topic.')
   if (properties) assertMqtt5(record, 'will.properties')
-  const problem = validatePayloadByType(will.lastWillPayload, will.lastWillPayloadType)
-  if (problem) throw new Error(`The will payload does not match its payloadType: ${problem}`)
+  // The problem quotes the payload, which can be a saved one that the model must not see
+  if (validatePayloadByType(will.lastWillPayload, will.lastWillPayloadType)) {
+    throw new Error('The will payload does not match its payloadType.')
+  }
   return { will }
 }
 
