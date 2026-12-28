@@ -29,6 +29,7 @@ pub enum Event {
     ConnAck {
         session_present: bool,
         response_information: Option<String>,
+        properties: Vec<Property>,
     },
     Publish(MqttMessage),
     PubRel(u16),
@@ -46,6 +47,37 @@ pub struct PublishOptions {
     pub properties: Vec<Property>,
 }
 
+impl PublishOptions {
+    // Fail the workload before queueing any sends if the broker declines the
+    // requested alias. Otherwise an unlimited benchmark could fail every tick.
+    pub fn check_alias(&self, properties: &[Property]) -> Result<(), String> {
+        if let Some(alias) = self.properties.iter().find_map(|p| match p {
+            Property::TopicAlias(n) => Some(*n),
+            _ => None,
+        }) {
+            let max = properties
+                .iter()
+                .find_map(|p| match p {
+                    Property::TopicAliasMaximum(n) => Some(*n),
+                    _ => None,
+                })
+                .unwrap_or(0);
+            if alias > max {
+                return Err(format!(
+                    "Invalid Topic Alias {alias}. Broker Topic Alias Maximum is {max}."
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn clear_alias(&mut self) {
+        self.properties
+            .retain(|p| !matches!(p, Property::TopicAlias(_)));
+    }
+}
+
+/// Parses "key: value" user properties like the Node edition.
 pub fn key_value(s: &str) -> Result<(&str, &str), String> {
     match s.split_once(": ") {
         Some((key, value)) if !key.is_empty() && !value.is_empty() => Ok((key, value)),
@@ -137,15 +169,17 @@ impl<T: From<Notification> + Send> TokioMqttEventHandler for Events<T> {
                     failure = Some(PollError::flow_refused(c.reason_code, self.v5));
                     continue;
                 }
-                E::Connected(c) => Event::ConnAck {
-                    session_present: c.session_present,
-                    response_information: c.properties.into_iter().flatten().find_map(
-                        |p| match p {
-                            Property::ResponseInformation(value) => Some(value),
+                E::Connected(c) => {
+                    let properties = c.properties.unwrap_or_default();
+                    Event::ConnAck {
+                        session_present: c.session_present,
+                        response_information: properties.iter().find_map(|p| match p {
+                            Property::ResponseInformation(value) => Some(value.clone()),
                             _ => None,
-                        },
-                    ),
-                },
+                        }),
+                        properties,
+                    }
+                }
                 E::Disconnected(_) => {
                     failure.get_or_insert_with(|| PollError::Closed("Connection closed".into()));
                     continue;
@@ -296,11 +330,10 @@ impl Client {
     pub fn bench_publisher<'a>(
         &'a self,
         topic: &'a str,
-        payload: Bytes,
-        options: &'a PublishOptions,
-    ) -> impl FnMut() -> Result<Publication, String> + 'a {
-        let mut qos0 = (options.qos == 0).then(|| self.sdk.qos0_publisher());
-        move || self.enqueue(topic, payload.clone(), options, qos0.as_mut())
+        qos: u8,
+    ) -> impl FnMut(Bytes, &PublishOptions) -> Result<Publication, String> + 'a {
+        let mut qos0 = (qos == 0).then(|| self.sdk.qos0_publisher());
+        move |payload, options| self.enqueue(topic, payload, options, qos0.as_mut())
     }
 
     pub fn publish(

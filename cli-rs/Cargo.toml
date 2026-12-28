@@ -27,6 +27,9 @@ ureq = { version = "3.6", default-features = false, features = ["rustls-no-provi
 tempfile = "3"
 yaml_serde = "0.10"
 rpassword = "7"
+protox = "0.9"
+apache-avro = "0.23"
+prost-reflect = { version = "0.16", features = ["serde"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }

@@ -218,6 +218,8 @@ pub struct ConnCmd {
 /// Publish message options shared by `pub` and `bench pub`.
 #[derive(Args, Debug, Clone)]
 pub struct PublishProps {
+    #[arg(long, value_name = "NUMBER", value_parser = clap::value_parser!(u16).range(1..), help = "MQTT 5 topic alias for PUBLISH (-ta, 1-65535, requires broker support)")]
+    pub topic_alias: Option<u16>,
     #[arg(short = 'q', long, value_name = "0/1/2", default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=2), help = "the QoS of the message")]
     pub qos: u8,
     #[arg(short = 'r', long, help = "send a retained message")]
@@ -277,6 +279,31 @@ impl PublishProps {
     }
 }
 
+#[derive(Args, Debug, Default)]
+pub struct SchemaOptions {
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "protobuf_message_name",
+        conflicts_with = "avsc_path",
+        help = "Protobuf .proto schema (-Pp)"
+    )]
+    pub protobuf_path: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "NAME",
+        requires = "protobuf_path",
+        help = "Protobuf message type (-Pmn), optionally package-qualified"
+    )]
+    pub protobuf_message_name: Option<String>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Avro .avsc schema for a single binary datum (-Ap)"
+    )]
+    pub avsc_path: Option<PathBuf>,
+}
+
 #[derive(Args, Debug)]
 pub struct PubCmd {
     #[arg(short = 't', long, value_parser = crate::arguments::publish_topic, value_name = "TOPIC", required = true, help = "the message topic")]
@@ -293,8 +320,12 @@ pub struct PubCmd {
     pub stdin: bool,
     #[arg(short = 'M', long, help = "read lines from stdin as multiple messages")]
     pub multiline: bool,
+    #[arg(long, help = "publish stdin line by line (-lm, equivalent to -s -M)")]
+    pub line_mode: bool,
     #[arg(short = 'f', long, value_name = "TYPE", value_parser = crate::payload::FORMATS, help = "the format type of the input message, support base64, json, hex, binary, cbor and msgpack")]
     pub format: Option<String>,
+    #[command(flatten)]
+    pub schema: SchemaOptions,
     #[arg(
         short = 'i',
         long = "client-id",
@@ -346,8 +377,17 @@ pub struct SubCmd {
     pub topic: Vec<String>,
     #[arg(short = 'f', long, value_name = "TYPE", value_parser = crate::payload::FORMATS, help = "format the message body, support base64, json, hex, binary, cbor and msgpack")]
     pub format: Option<String>,
+    #[command(flatten)]
+    pub schema: SchemaOptions,
     #[arg(long, value_name = "PATH", help = "append received payloads to a file")]
     pub file_write: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        conflicts_with = "file_write",
+        help = "save each message to a new numbered file"
+    )]
+    pub file_save: Option<PathBuf>,
     #[arg(
         long,
         requires = "file_write",

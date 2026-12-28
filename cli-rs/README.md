@@ -162,7 +162,7 @@ mqttx pub -h 127.0.0.1 -t demo -q 1 --file-read payload.bin
 mqttx bench pub -h 127.0.0.1 -t demo -c 2 -L 10 --file-read payload.bin
 ```
 
-`--file-read` reads the entire file before connecting, including any trailing
+By default `--file-read` reads the entire file before connecting, including any trailing
 newlines. It takes precedence over `-m`, stdin and `-S`. The file must be smaller
 than 256 MiB. An empty file sends an empty payload. Use `pub -f` to apply a
 format. All benchmark clients reuse the same bytes for each publish.
@@ -177,6 +177,55 @@ select `-f binary` unless you specify a format. In this mode, clean JSON
 includes the original bytes in both `payload.data` and `packet.payload.data`.
 Other extensions default to UTF-8 display text. File errors exit with status 1.
 
+### Line input and separate files
+
+`pub -lm` and `pub --line-mode` are aliases for `pub -s -M`. A terminal
+publishes as you type. A pipe is read through EOF, then each nonempty line is
+validated and encoded before connecting. LF and CRLF are accepted. Piped
+input preserves spaces and raw bytes. Empty input exits successfully without
+connecting. This fixes two Node v1.14.1 behaviors where a pipe could skip
+format conversion or leave a connection waiting. `--file-read` still takes
+precedence and sends the entire file as one payload.
+
+```sh
+printf '00ff\n80aa\n' | mqttx pub -t demo -lm -f hex
+mqttx sub -t demo --file-save capture.bin --output-mode clean
+```
+
+`sub --file-save capture.bin` creates `capture.bin`, `capture(1).bin` and so on.
+With an existing series it continues after the highest number. Each file
+contains one payload with no delimiter. Existing files are never replaced.
+Use either `--file-save` or `--file-write`. Only `--file-write` accepts
+`--delimiter`. Both modes preserve the original bytes unless a format or
+schema converts them. A binary extension selects binary display by default
+when no schema or format was requested.
+
+### Protobuf and Avro
+
+`pub` and `sub` load local schema files before connecting. The executable
+includes the schema parsers and codecs. Each MQTT message carries one raw
+Protobuf message or binary Avro datum.
+
+```sh
+mqttx sub -t readings -Pp sensor.proto -Pmn SensorData --output-mode clean
+mqttx pub -t readings -Pp sensor.proto -Pmn SensorData -m '{"deviceId":"hi"}'
+mqttx sub -t readings -Ap sensor.avsc -f json --file-save reading.json
+mqttx pub -t readings -Ap sensor.avsc --file-read reading.json
+```
+
+Use `--protobuf-path` (`-Pp`) with `--protobuf-message-name` (`-Pmn`), or
+`--avsc-path` (`-Ap`) alone. Protobuf imports resolve relative to the schema
+directory and working directory. Use a qualified name such as
+`sensors.SensorData` to disambiguate messages. Protobuf uses its standard
+JSON mapping, including strings for 64-bit integer fields. Avro long values
+remain JSON integers.
+
+For publishing, `-f` runs first. The result must be valid JSON for the schema.
+On receipt, the schema decodes the message to JSON before `-f` is applied.
+In clean mode, `payload` contains the converted result and
+`packet.payload.data` keeps the wire bytes. A message that fails schema
+decoding exits with status 1 before writing the malformed payload.
+
 ## Migrating from Node v1.14.1
 
 See the [tested differences and migration examples](../tests/cli/compatibility.md)
@@ -186,6 +235,10 @@ for the exact packets, saved values and exit behavior of both editions.
 | --- | --- |
 | MQTT 5 `--no-clean` | The protocol default expires the session at disconnect. Node v1.14.1 requests indefinite retention. Use `-i demo --no-clean -se 60` to retain the session for one minute, or `-se 4294967295` to request indefinite retention. |
 | Initial PUBLISH | Remove `--dup`. The SDK sets DUP for retransmission. Put `-si` on `sub` or `bench sub`. Only the server adds subscription identifiers to PUBLISH. |
+| Outgoing Topic Alias | Use `-ta 1` on `pub` or `bench pub` with MQTT 5 and a sufficient broker Topic Alias Maximum. The SDK sends a full topic name. A reconnect clears the alias. Use `--topic-alias-maximum` separately for incoming messages. |
+| Piped hex lines | `-lm -f hex` sends `41` as one byte (`0x41`). Omit `-f hex` to send the literal characters. Empty input exits successfully. |
+| Payload capture | Rust preserves bytes by default, including invalid UTF-8. Use `-f binary` to capture the same bytes with either edition. A numbered file must match the entire base name and use a decimal suffix such as `(6)`. |
+| Schema decoding | Rust uses the decoded JSON for clean `payload`. Read `packet.payload.data` for raw bytes. For Protobuf IDs, pass exact integer text directly or use a quoted decimal integer. Avoid rounding the value in a JavaScript number first. |
 | User properties | A value such as `-up 'label: source: a'` retains the full `source: a`. |
 | Credentials | A password alone works with MQTT 5. Credentials are saved in plaintext by `-so`. Pass any replacement password explicitly when changing account or broker. |
 | Retries | An INI retry count of zero disables retries. If an MQTT 5 session is lost, an unconfirmed publication can have an unknown outcome. Check the receiver before retrying. |
@@ -198,8 +251,8 @@ for the exact packets, saved values and exit behavior of both editions.
   64-bit integer. Quote larger identifiers as strings to preserve every digit.
   Decimal and exponent notation use floating point. JSON output keeps large integers.
 - Recognized unsupported features exit with status 2 and a Node CLI hint. These
-  include WebSocket, MQTT 3.1, SCRAM, Protobuf, Avro, `--split`, `--file-save`, batch mode,
-  `simulate` and `ls`.
+  include batch mode, `--split`, WebSocket, MQTT 3.1, SCRAM, `simulate` and `ls`. The preview has no
+  JavaScript runtime. Invalid client PUBLISH flags fail with status 1.
 - In default mode, wait for `Subscribed to <topic>` before publishing. With
   `sub --output-mode clean`, stdout contains only JSON messages, including
   `topic`, `payload`, `packet.qos`, `packet.retain` and MQTT 5 properties.

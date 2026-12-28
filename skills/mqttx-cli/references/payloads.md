@@ -15,7 +15,7 @@ Use `pub`/`sub` for transformations. Benchmarks and simulation have different in
 
 Choose one input source. In 1.13.0, file input takes precedence over stdin; random generation is selected only when no file/stdin is used and the message equals the built-in default. Thus explicitly passing that same default text is a corner case; avoid mixing `--payload-size` and `--message`.
 
-Terminal input with `-s -M` trims each line. Piped multiline input skips empty lines and bypasses format and schema conversions. The Rust preview reads the entire pipe through EOF before connecting. A producer that keeps the pipe open will delay all publishes indefinitely. The Node CLI starts sending buffered lines when it connects. For blank payloads or per-line encoding, run a separate `pub` for each message and check each result.
+Terminal input with `-s -M` trims each line. Piped multiline input skips empty lines. Node v1.14.1 and the first Rust preview bypass format conversion on pipes. Rust builds with `--line-mode` apply the requested format and schema to each nonempty line. Rust waits for EOF before connecting, so a producer that holds the pipe open delays every publish. For an empty message use an explicit `pub -m ''`.
 
 ## Formats
 

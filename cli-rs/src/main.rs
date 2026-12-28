@@ -6,9 +6,12 @@ mod commands;
 mod config;
 mod connection_error;
 mod log;
+mod numbered_files;
 mod options;
 mod packet;
 mod payload;
+mod schema;
+mod subscription;
 mod update;
 
 use cli::{BenchCmd, Cmd};
