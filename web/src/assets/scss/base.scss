@@ -40,6 +40,19 @@ body.select-none {
   :focus {
     outline: none;
   }
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-bg-scrollbar) transparent;
+
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  &::-webkit-scrollbar-thumb {
+    border-radius: 8px;
+    background: var(--color-bg-scrollbar);
+  }
+  &::-webkit-scrollbar-corner {
+    background: transparent;
+  }
 }
 
 h1 {
