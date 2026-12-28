@@ -658,7 +658,8 @@ export default class ConnectionsDetail extends Vue {
   }
 
   get batchNegotiationRejected(): boolean {
-    return this.batchNegotiation === 'batchNotSelected'
+    const connection = this.activeConnection[this.curConnectionId]
+    return Boolean(connection?.batchRequested && !connection.batchSelected)
   }
 
   get bodyTopValue(): string {
@@ -2096,7 +2097,8 @@ export default class ConnectionsDetail extends Vue {
       const prepared = prepareBatchPublish(
         message,
         type,
-        mqttVersionDict[record.mqttVersion] ?? 4,
+        // The Agent can save another version while this one stays connected
+        client.options?.protocolVersion ?? 4,
         props,
         limits,
         this.brokerMaximumPacketSize,
@@ -2216,7 +2218,8 @@ export default class ConnectionsDetail extends Vue {
     }
     const { id, topic, qos, retain } = message
 
-    const properties = record.mqttVersion === '5.0' ? setPublishMQTT5Properties(message.properties!) : undefined
+    const properties =
+      client.options?.protocolVersion === 5 ? setPublishMQTT5Properties(message.properties!) : undefined
     const publishMessage: MessageModel = {
       id,
       out: true,

@@ -4,7 +4,6 @@ import type { IPublishPacket } from 'mqtt'
 import { pick } from 'lodash'
 import { BatchMetadata, decodeBatch } from '@/utils/batchPublishing'
 import { batchHexPreview, splitBatchLines, StoredBatchItem, storeBatchItems } from '@/utils/batchPayload'
-import { mqttVersionDict } from '@/utils/constant'
 import { AgentToolDeps } from './types'
 import { PAYLOAD_LIMIT, truncatePayload } from './helpers'
 import { publishInput, publishMessage } from './publish'
@@ -96,14 +95,14 @@ export const storedBatch = (
 /** The messages of a received batch, or a hex preview when it cannot be decoded; undefined for any other message */
 export const receivedBatch = (
   { store }: AgentToolDeps,
-  mqttVersion: string,
+  protocolVersion: number,
   topic: string,
   payload: Buffer,
   packet?: Partial<IPublishPacket>,
 ): BatchContent | undefined => {
   const batch = decodeBatch(
     { topic, payload, qos: packet?.qos, retain: packet?.retain, properties: packet?.properties },
-    mqttVersionDict[mqttVersion] ?? 4,
+    protocolVersion,
     { maxItems: store.getters.batchMaxItems, maxBytes: store.getters.batchMaxBytes },
   )
   if (!batch) return undefined

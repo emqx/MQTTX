@@ -179,7 +179,7 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
       }
       // The view shows another connection as soon as the user opens one, while this keeps waiting
       const client = view.getClient()
-      const { mqttVersion } = view.record
+      const protocolVersion = client.options?.protocolVersion ?? 4
       if (!client.connected || !client.on || !client.removeListener) {
         throw new Error(`Connection "${view.record.name}" is not connected. Call connect first.`)
       }
@@ -199,7 +199,7 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
           if (input.topic && !matchTopicMethod(input.topic, topic)) return
           messages.push({
             topic,
-            ...(receivedBatch(deps, mqttVersion, topic, payload, packet) ?? decodePayload(payload)),
+            ...(receivedBatch(deps, protocolVersion, topic, payload, packet) ?? decodePayload(payload)),
             qos: (packet?.qos ?? 0) as QoS,
             retain: packet?.retain ?? false,
             direction: 'received',

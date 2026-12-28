@@ -862,31 +862,29 @@ describe('MQTT tools', () => {
       expect([plain.script, plain.schema]).to.deep.equal([undefined, undefined])
     })
 
-    it('keeps the MQTT version of the connection it waits on when another one is opened', async () => {
-      const current = { ...view, record: { ...connection, mqttVersion: '5.0' } }
-      deps.bridge.current = () => current as ConnectionView
+    it('uses the MQTT version of the client it waits on, not one that was saved in the meantime', async () => {
+      Object.assign(client, { options: { protocolVersion: 5 } })
+      deps.bridge.current = () => ({ ...view, record: { ...connection, mqttVersion: '3.1.1' } } as ConnectionView)
       const pending = createMessagingTools(deps).wait_for_messages.execute!({ connectionId: 'c1' } as any, {} as any)
-      current.record = { ...connection, id: 'c2', mqttVersion: '3.1.1' }
       client.emit('message', 'a/b', payload, { qos: 1, properties })
       expect(((await pending) as any).messages[0].batch).to.include({ count: 2, logicalTopic: 'a/b' })
     })
 
     it('decodes waited batches on MQTT 5.0 and 3.1.1', async () => {
-      const wait = async (topic: string, payload: Buffer, packet: object, mqttVersion: string) => {
-        const current = { ...view, record: { ...connection, mqttVersion } } as ConnectionView
-        deps.bridge.current = () => current
+      const wait = async (topic: string, payload: Buffer, packet: object, protocolVersion: number) => {
+        Object.assign(client, { options: { protocolVersion } })
         const pending = createMessagingTools(deps).wait_for_messages.execute!({ connectionId: 'c1' } as any, {} as any)
         client.emit('message', topic, payload, packet)
         return ((await pending) as any).messages[0]
       }
       const batch = { count: 2, logicalTopic: 'a/b', messages: { '1/2': 'one', '2/2': '{"seq":2}' } }
-      const property = await wait('a/b', payload, { qos: 1, properties }, '5.0')
+      const property = await wait('a/b', payload, { qos: 1, properties }, 5)
       expect(property.batch).to.deep.equal(batch)
 
-      const topic = await wait('$batch/2/a/b', payload, { qos: 1 }, '3.1.1')
+      const topic = await wait('$batch/2/a/b', payload, { qos: 1 }, 4)
       expect(topic.batch).to.deep.equal(batch)
 
-      const broken = await wait('$batch/3/a/b', payload, { qos: 1 }, '3.1.1')
+      const broken = await wait('$batch/3/a/b', payload, { qos: 1 }, 4)
       expect(broken).to.include({ payload: payload.toString('hex'), encoding: 'hex' })
       expect(broken.batch).to.include({ count: 3, error: 'BATCH_COUNT_MISMATCH' })
     })

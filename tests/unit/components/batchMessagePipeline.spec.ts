@@ -258,7 +258,7 @@ describe('Desktop batch message pipeline', () => {
     const errors: string[] = []
     const context = publishContext({
       handleErrorOnPublish: (error: Error) => errors.push(error.message),
-      client: { publish: (_: string, payload: Buffer) => sent.push(payload) },
+      client: { options: { protocolVersion: 5 }, publish: (_: string, payload: Buffer) => sent.push(payload) },
     })
     const publish = () =>
       methods.publishMessage.call(
@@ -407,6 +407,7 @@ describe('Desktop batch message pipeline', () => {
     let view: any
 
     const client = (name: string) => ({
+      options: { protocolVersion: 5 },
       publish: (_topic: string, payload: string, _options: unknown, done: Done) =>
         sent.push({ client: name, payload: String(payload), done }),
     })
@@ -477,6 +478,20 @@ describe('Desktop batch message pipeline', () => {
       expect(sent.map((item) => item.client)).to.deep.equal(['reconnected'])
       sent[0].done()
       await pending
+    })
+
+    it('encodes a batch for the version of the open connection, not for a saved one that needs a reconnect', async () => {
+      const topics: string[] = []
+      context.client = {
+        options: { protocolVersion: 4 },
+        publish: (topic: string, _payload: Buffer, _options: unknown, done: Done) => (topics.push(topic), done()),
+      }
+      const stored: MessageModel[] = []
+      context.saveMessage = async (_id: string, messages: MessageModel[]) => void stored.push(...messages)
+      expect(context.record.mqttVersion).to.equal('5.0')
+      await view.publish(draft({ batch: true, payload: 'one\ntwo' }), 'Plaintext')
+      expect(topics).to.deep.equal(['$batch/2/demo'])
+      expect(stored[0].properties).to.equal(undefined)
     })
 
     it('asks the Agent about the connection on which a publish failed', async () => {
@@ -801,6 +816,10 @@ describe('Desktop batch message pipeline', () => {
         maximumPacketSize: 123,
       })
       expect(getBatchNegotiationStatus('5.0', saved.batchRequested, saved.batchSelected)).to.equal(state)
+      // Also while the record already has another version that needs a reconnect
+      const page = { activeConnection: { c1: saved }, curConnectionId: 'c1', record: { mqttVersion: '3.1.1' } }
+      const rejected = (ConnectionsDetail as any).options.computed.batchNegotiationRejected.get.call(page)
+      expect(rejected).to.equal(state === 'batchNotSelected')
     }
     methods.onConnect.call(context, {}, { id: 'c1', mqttVersion: '3.1.1', client: { options: {} } })
     expect(saved).to.include({ batchRequested: false, batchSelected: false, maximumPacketSize: undefined })
