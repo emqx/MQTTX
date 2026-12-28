@@ -53,10 +53,10 @@ Starting from v1.14.2, the current model suggests your next message after each r
 
 ## Give the Agent useful context
 
-- Starting from v1.14.2, the connection you are viewing appears above the input and is sent with your message. Click `×` to remove it.
+- Starting from v1.14.2, the connection you are viewing appears above the input and is sent with your message. Click `×` to send the message without it. The model still receives the name, ID, address, MQTT version, and status of the connection that is open.
 - Type `@` to select other connections with `↑`, `↓`, and `Enter`. They replace the current connection. A green dot means connected. MQTTX sends the connection name and ID to the model and asks it to read the connection before using it.
 - Type `/` to choose a Skill for tasks such as connection diagnostics or code generation. The MQTTX CLI Skill suggests commands for you to run in a terminal.
-- Paste a screenshot, drag a file into the chat, or click 📎. Your provider receives up to 64 KB per text file. To send images, choose a model that supports image input.
+- Paste a screenshot, drag a file into the chat, or click `+`. Your provider receives up to 64 KB per text file. To send images, choose a model that supports image input.
 
 > **Security note:** Keep credentials out of chat. Remove usernames, passwords, API keys, tokens, certificates, private keys, and local paths from messages, attachments, screenshots, and logs.
 
@@ -107,7 +107,7 @@ Confirm the connection status, subscription list, and received messages on the c
 
 Starting from v1.14.2, the Agent can also set the connect timeout, automatic reconnection, MQTT 5.0 connection properties, and the Last Will message.
 
-Starting from v1.14.2, the Agent can also send several messages at once as a [batch](./pub-sub.md#batch-messages). Batch publishing is off by default, and the Agent asks for approval before turning it on.
+Starting from v1.14.2, the Agent can also send several messages at once as a [batch](./pub-sub.md#batch-messages). Batch publishing is off by default, and the Agent can turn it on. It asks for approval first, except in Auto mode or after you choose Allow for this chat for changing settings.
 
 ### Control a device
 
