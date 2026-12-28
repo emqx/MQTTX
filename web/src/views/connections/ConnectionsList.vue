@@ -12,7 +12,7 @@
         <div class="client-info">
           <el-tooltip
             :effect="theme !== 'light' ? 'light' : 'dark'"
-            :disabled="`${item.name}@${item.host}:${item.port}`.length < 26"
+            :disabled="truncatedId !== item.id"
             :content="`${item.name}@${item.host}:${item.port}`"
             :open-delay="500"
             placement="top"
@@ -24,6 +24,8 @@
                   online: activeConnection[item.id] ? activeConnection[item.id].client.connected : false,
                 },
               ]"
+              @mouseenter="checkTruncated(item, $event)"
+              @focus="checkTruncated(item, $event)"
             >
               {{ item.name }}@{{ item.host }}:{{ item.port }}
             </div>
@@ -71,6 +73,7 @@ export default class ConnectionsList extends Vue {
   @Getter('unreadMessageCount') private unreadMessageCount: UnreadMessage | undefined
   @Getter('currentTheme') private theme!: Theme
 
+  private truncatedId = ''
   private showContextmenu = false
   private selectedConnection: ConnectionModel | null = null
   private contextmenuConfig: ContextmenuModel = {
@@ -83,6 +86,10 @@ export default class ConnectionsList extends Vue {
     if (!val) {
       this.selectedConnection = null
     }
+  }
+
+  private checkTruncated(row: ConnectionModel, { target }: { target: HTMLElement }) {
+    this.truncatedId = target.scrollWidth > target.clientWidth ? (row.id as string) : ''
   }
 
   private handleSelectConnection(row: ConnectionModel) {
