@@ -113,6 +113,7 @@ fn tokens(arg: &Arg, value: &Value, args: &mut Vec<String>) -> Result<(), String
         let s = match (long, item) {
             ("mqtt-version", _) if item == 4 || item == "4" => "3.1.1".to_owned(),
             ("mqtt-version", _) if item == 3 || item == "3" => "3.1".to_owned(),
+            ("split", Value::Bool(true)) => "\n".to_owned(),
             ("delimiter" | "no_local" | "retain-as-published", Value::Bool(b)) => b.to_string(),
             (_, Value::String(v)) => v.clone(),
             (_, Value::Number(v)) if long == "mqtt-version" || numeric(arg) => v.to_string(),
@@ -224,7 +225,7 @@ fn numeric(arg: &Arg) -> bool {
         || t == TypeId::of::<f64>()
 }
 
-fn encode(arg: &Arg, raw: Vec<String>) -> Result<Value, String> {
+fn encode(arg: &Arg, mut raw: Vec<String>, batch: bool) -> Result<Value, String> {
     let long = arg.get_long().unwrap();
     if long.ends_with("user-properties") {
         let mut fields = Fields::new();
@@ -242,6 +243,12 @@ fn encode(arg: &Arg, raw: Vec<String>) -> Result<Value, String> {
     }
     if long == "mqtt-version" {
         return Ok(json!(if raw[0] == "3.1.1" { 4 } else { 5 }));
+    }
+    if long == "message" && (!batch || raw.len() == 1) {
+        return Ok(raw.pop().unwrap_or_default().into());
+    }
+    if long == "split" && raw.first().is_some_and(|s| s == "\n") {
+        return Ok(true.into());
     }
     if raw.is_empty() {
         return Ok(true.into()); // bare -nl or -rap
@@ -284,6 +291,7 @@ pub struct Snapshot {
 
 pub fn snapshot(cmd: &Command, parsed: &ArgMatches, id: &str) -> Result<Snapshot, String> {
     let (key, leaf, matches) = section(cmd, parsed).expect("network command");
+    let batch = matches.try_get_one::<bool>("batch").ok().flatten() == Some(&true);
     let mut fields = Fields::new();
     for arg in leaf.get_arguments() {
         if matches!(
@@ -294,7 +302,7 @@ pub fn snapshot(cmd: &Command, parsed: &ArgMatches, id: &str) -> Result<Snapshot
         }
         if let Some(raw) = matches.get_raw(arg.get_id().as_str()) {
             let strings = raw.map(|v| v.to_string_lossy().into_owned()).collect();
-            fields.insert(field_name(arg), encode(arg, strings)?);
+            fields.insert(field_name(arg), encode(arg, strings, batch)?);
         }
     }
     fields.insert("clientId".into(), id.into());
@@ -615,5 +623,20 @@ mod tests {
         assert_eq!(doc["pub"]["clientId"], "pub");
         assert_eq!(doc["sub"]["clientId"], "sub");
         assert_eq!(doc["other"]["kept"], true);
+    }
+
+    #[test]
+    fn repeated_batch_messages_preserve_every_item_including_empty_ones() {
+        let message = Arg::new("message")
+            .long("message")
+            .action(ArgAction::Append);
+        let raw = vec![" A ".to_string(), "".to_string(), "B".to_string()];
+        let data = encode(&message, raw.clone(), true).unwrap();
+        assert_eq!(data, json!(raw));
+        let mut args = Vec::new();
+        tokens(&message, &data, &mut args).unwrap();
+        assert_eq!(args, ["--message= A ", "--message=", "--message=B"]);
+        assert_eq!(encode(&message, raw, false).unwrap(), "B");
+        assert_eq!(encode(&message, vec!["A".to_string()], true).unwrap(), "A");
     }
 }

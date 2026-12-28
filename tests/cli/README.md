@@ -81,12 +81,14 @@ checks `conn`, `pub` and `sub` with a QoS 2 delivery. It then checks
 `bench conn`, `bench pub` and `bench sub` with two clients and a global
 limit of 12 QoS 1 messages. These two checks always use the target edition.
 
-Three more cases per combination use `MQTTX_PEER_BIN` for the subscriber
-when set. They check line input with numbered files, Protobuf and Avro.
+Five more cases per combination use `MQTTX_PEER_BIN` for the subscriber
+when set. They check a QoS 1 batch containing an empty item, line input with
+numbered files, Protobuf, Avro and six benchmark packets carrying eighteen
+items. They compare publisher results with the subscriber's files or counters.
 The file cases also wait for MQTT.js to write PUBACK before stopping a Node
 subscriber. A file can already exist while its message handler is running.
 For an isolated run, compare `emqx ctl broker metrics` before and after.
-Expect 68 PUBLISH packets received, delivered and acknowledged, 64 at QoS 1
+Expect 96 PUBLISH packets received, delivered and acknowledged, 92 at QoS 1
 and four at QoS 2. Timing and peak throughput are machine dependent.
 
 ### Test a release binary

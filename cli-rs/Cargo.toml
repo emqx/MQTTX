@@ -30,6 +30,7 @@ rpassword = "7"
 protox = "0.9"
 apache-avro = "0.23"
 prost-reflect = { version = "0.16", features = ["serde"] }
+regex = { version = "1", default-features = false, features = ["std", "perf"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }

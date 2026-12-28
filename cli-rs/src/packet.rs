@@ -60,7 +60,7 @@ fn properties(props: &[Property]) -> Value {
     Value::Object(fields)
 }
 
-fn varint_len(n: usize) -> usize {
+pub(crate) fn varint_len(n: usize) -> usize {
     match n {
         0..=127 => 1,
         128..=16_383 => 2,
@@ -69,7 +69,7 @@ fn varint_len(n: usize) -> usize {
     }
 }
 
-fn publish_remaining_length(
+pub(crate) fn publish_remaining_length(
     topic: &str,
     payload_len: usize,
     qos: u8,
@@ -161,6 +161,44 @@ pub fn clean(m: &MqttMessage, v5: bool, decoded: Option<&str>) -> String {
             None => Payload::Binary(buffer(&m.payload)),
         },
         packet: publish(m, v5, true),
+    })
+    .unwrap()
+}
+
+pub fn clean_batch(
+    m: &MqttMessage,
+    v5: bool,
+    decoded: &crate::batch::Decoded<'_>,
+    items: &[crate::batch::display::Item<'_>],
+) -> String {
+    #[derive(Serialize)]
+    struct Message<'a> {
+        topic: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        payload: Option<String>,
+        packet: Packet<'a>,
+        batch: Value,
+    }
+    let mut batch = json!({"carrier":decoded.carrier, "logicalTopic":decoded.logical_topic});
+    if let Some(count) = decoded.count {
+        batch["count"] = json!(count);
+    }
+    let payload = if let Err(error) = &decoded.items {
+        let preview = &m.payload[..m.payload.len().min(1024)];
+        batch["error"] = json!(error);
+        batch["rawPreviewEncoding"] = json!("hex");
+        batch["rawPreviewBytes"] = json!(preview.len());
+        batch["rawPreviewTruncated"] = json!(preview.len() < m.payload.len());
+        Some(preview.iter().map(|b| format!("{b:02x}")).collect())
+    } else {
+        batch["items"] = json!(items);
+        None
+    };
+    serde_json::to_string_pretty(&Message {
+        topic: &m.topic_name,
+        payload,
+        packet: publish(m, v5, true),
+        batch,
     })
     .unwrap()
 }

@@ -47,6 +47,20 @@ for (const version of ['3.1.1', '5.0']) {
       await sub.waitFor(() => sub.stdout.includes('live-message'))
     })
 
+    test(version + ' ' + transport + ' QoS 1 batch is acknowledged and delivered with its empty item', async (t) => {
+      const file = join(directory(t), 'items.bin')
+      const dest = topic + '/batch'
+      const filter = version === '5.0' ? dest : '$batch/+/' + dest
+      const delivered = await capture(t, filter, [...args, '-b', '--file-write', file, '--delimiter', '|'])
+      const pub = run(t, ['pub', ...args, '-b', '-q', '1', '-t', dest, '-m', 'A', '-m', '', '-m', 'B'])
+      const { code } = await pub.exit()
+      // A broker can deliver a packet even if the publisher rejects its PUBACK.
+      await delivered()
+      assert.deepEqual(readFileSync(file), Buffer.from('A||B|'))
+      assert.equal(code, 0, pub.output())
+      assert.match(pub.output(), /Published 3 items in 1 batch\b/)
+    })
+
     test(version + ' ' + transport + ' line mode delivers separate files', async (t) => {
       const dir = directory(t)
       const first = join(dir, 'line.bin')
@@ -82,6 +96,21 @@ for (const version of ['3.1.1', '5.0']) {
         assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), message)
       })
     }
+
+    test(version + ' ' + transport + ' bench batch counts both packets and items', async (t) => {
+      const dest = topic + '/bench-batch/%i'
+      const filter = version === '5.0' ? dest : '$batch/+/' + dest
+      const flags = [...args, '-c', '2', '-i', '0', '-q', '1', '-b']
+      const sub = runPeer(t, ['bench', 'sub', ...flags, '-t', filter, '-v'])
+      await sub.waitFor((out) => out.includes('All connections subscribed'))
+      const pub = run(t, ['bench', 'pub', ...flags, '-t', dest, '-bi', '3', '-im', '2', '-L', '6'])
+      assert.equal((await pub.exit()).code, 0, pub.output())
+      assert.match(pub.output(), /Published total: 18 items \(6 packets\), failed: 0 packets/)
+      await sub.waitFor((out) => out.includes('Received total: 18 items (6 batch packets)'))
+      sub.signal()
+      assert.equal((await sub.exit()).code, 130, sub.output())
+      assert.doesNotMatch(sub.output(), /(?:failed|ordinary): [1-9]/)
+    })
 
     test(version + ' ' + transport + ' bench connects, publishes and counts deliveries', async (t) => {
       const bench = [...args, '-c', '2', '-i', '0']
