@@ -381,6 +381,28 @@ for (const limit of [0, 5, 100]) {
   })
 }
 
+test('bench pub --split can still reach a global limit after losing a client', async (t) => {
+  const file = tempFile(t)
+  writeFileSync(file, 'A\nB\nC\nD')
+  const { args, packets } = await broker(t, 5, (p, peer) => {
+    if (p.cmd === 'connect') peer.accept()
+    if (p.cmd === 'publish') {
+      peer.send({ cmd: 'puback', messageId: p.messageId })
+      // Let the client process its ACK, then disconnect before the next tick.
+      if (p.topic === 'demo/2') setTimeout(() => peer.socket.end(), 50)
+    }
+  })
+  const flags = ['-c', '2', '-i', '0', '-im', '250', '-t', 'demo/%i', '-q', '1', '-L', '5']
+  const retry = ['-rp', '20', '--maximum-reconnect-times', '0']
+  const cli = run(t, ['bench', 'pub', ...args, ...flags, ...retry, '--file-read', file, '--split'])
+  assert.equal((await cli.exit()).code, 0, cli.output())
+  const sent = packets.filter((p) => p.cmd === 'publish')
+  assert.equal(sent.length, 5)
+  const records = (topic: string) => sent.filter((p) => p.topic === topic).map((p) => p.payload.toString())
+  assert.deepEqual(records('demo/2'), ['A'])
+  assert.deepEqual(records('demo/1'), ['A', 'B', 'C', 'D'])
+})
+
 test('bench pub --split rejects a zero-width match before starting clients', async (t) => {
   const file = tempFile(t)
   writeFileSync(file, 'alpha beta')
