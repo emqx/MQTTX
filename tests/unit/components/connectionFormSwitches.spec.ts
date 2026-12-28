@@ -47,11 +47,7 @@ describe('Optional MQTT 5.0 switches in the Desktop connection form', () => {
           willMessageVisible: () => true,
         },
       }),
-      mocks: {
-        $t: (key: string) => key,
-        $tc: (key: string) => key,
-        $log: { info: () => {} },
-      },
+      mocks: { $t: (key: string) => key },
       // Legacy test-utils supports false stubs, but its typings omit that value.
       stubs: { transition: false, 'transition-group': false, Editor: true, KeyValueEditor: true } as any,
     })
