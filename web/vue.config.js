@@ -5,6 +5,7 @@ process.env.VUE_APP_VERSION = require('./package.json').version
 module.exports = {
   publicPath: process.env.BASE_URL,
   outputDir: process.env.VUE_APP_OUTPUT_DIR,
+  transpileDependencies: ['pako'],
   configureWebpack: {
     plugins: [
       new MonacoWebpackPlugin({
