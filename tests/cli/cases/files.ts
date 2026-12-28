@@ -81,8 +81,8 @@ test('--file-read rejects missing and oversized files before connecting', async 
 })
 
 test(
-  'Rust bench pub handles SIGINT while waiting for file input',
-  { skip: target !== 'rust' || process.platform === 'win32' },
+  'bench pub handles SIGINT while waiting for file input',
+  { skip: process.platform === 'win32' && 'Named pipes and SIGINT require Unix' },
   async (t) => {
     const fifo = tempFile(t)
     execFileSync('mkfifo', [fifo])
@@ -100,7 +100,11 @@ test(
       }
     })
     cli.signal()
-    assert.equal((await cli.exit()).code, 130, cli.output())
+    // Node can receive SIGINT during its synchronous read before it installs
+    // the benchmark signal handler. Both outcomes give a shell status of 130.
+    const [code, signal] = await cli.closed
+    if (target === 'node' && signal === 'SIGINT') assert.equal(code, null)
+    else assert.deepEqual([code, signal], [130, null], cli.output())
     assert.equal(packets.length, 0)
   },
 )

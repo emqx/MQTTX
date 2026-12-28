@@ -344,6 +344,70 @@ test('bench pub -b counts -L in packets and counts only acknowledged items', asy
   assert.match(cli.output(), /Published total: 202 items \(2 packets\), failed: 1 packets/)
 })
 
+for (const limit of [0, 5, 100]) {
+  test('bench pub --split replays each client in order and respects global -L ' + limit, async (t) => {
+    const file = tempFile(t)
+    const delimiter = limit === 0 ? '\n' : '::'
+    const fields = ['one', '', 'three', '']
+    writeFileSync(file, fields.join(delimiter))
+    const { args, packets } = await broker(t, 5, (p, peer) => {
+      if (p.cmd === 'connect') peer.accept()
+      if (p.cmd === 'publish') peer.send({ cmd: 'puback', messageId: p.messageId })
+    })
+    const split = delimiter === '\n' ? ['--split'] : ['--split', delimiter]
+    const flags = [
+      '-t',
+      'demo/%i',
+      '-c',
+      '3',
+      '-im',
+      '2',
+      '-q',
+      '1',
+      '--file-read',
+      file,
+      ...split,
+      '-L',
+      String(limit),
+    ]
+    const cli = run(t, ['bench', 'pub', ...args, ...flags])
+    assert.equal((await cli.exit()).code, 0, cli.output())
+    const sent = packets.filter((p) => p.cmd === 'publish')
+    assert.equal(sent.length, limit === 5 ? 5 : 12)
+    for (const i of [1, 2, 3]) {
+      const messages = sent.filter((p) => p.topic === 'demo/' + i).map((p) => p.payload.toString())
+      assert.deepEqual(messages, limit === 5 ? fields.slice(0, messages.length) : fields)
+    }
+  })
+}
+
+test('bench pub --split preserves invalid UTF-8 bytes and the final empty item', async (t) => {
+  const file = tempFile(t)
+  writeFileSync(file, Buffer.from([0, 255, 10, 128, 10]))
+  const { args, packets, waitForDisconnects } = await broker(t, 5, (p, peer) => {
+    if (p.cmd === 'connect') peer.accept()
+  })
+  const cli = run(t, ['bench', 'pub', ...args, '-c', '1', '-im', '1', '-t', 'demo', '--file-read', file, '--split'])
+  assert.equal((await cli.exit()).code, 0, cli.output())
+  assert.equal(await waitForDisconnects(), 1)
+  const sent = packets.filter((p) => p.cmd === 'publish')
+  assert.deepEqual(
+    sent.map((p) => p.topic),
+    ['demo', 'demo', 'demo'],
+  )
+  assert.deepEqual(sent[2].payload, Buffer.alloc(0))
+  const payloads = sent.slice(0, 2).map((p) => p.payload.toString('hex'))
+  if (
+    knownNode(
+      t,
+      payloads[0] === '00efbfbd' && payloads[1] === 'efbfbd',
+      'bench pub --split replaces invalid UTF-8 with U+FFFD',
+    )
+  )
+    return
+  assert.deepEqual(payloads, ['00ff', '80'])
+})
+
 for (const expiry of [1, 2]) {
   test('pub -b -e ' + expiry + ' counts whole seconds while waiting for PUBACK', async (t) => {
     const { args, packets, waitForDisconnects } = await broker(t, 5, (p, peer) => {

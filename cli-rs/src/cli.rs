@@ -231,7 +231,7 @@ pub struct PublishProps {
     pub batch_negotiate: bool,
     #[arg(long, value_name = "NUMBER", value_parser = clap::value_parser!(u16).range(1..), help = "MQTT 5 topic alias for PUBLISH (-ta, 1-65535, requires broker support)")]
     pub topic_alias: Option<u16>,
-    #[arg(long, value_name = "REGEX", num_args = 0..=1, default_missing_value = r"\n", help = "split --file-read by a byte regex (default newline). Only available for pub -b")]
+    #[arg(long, value_name = "REGEX", num_args = 0..=1, default_missing_value = r"\n", help = "split --file-read by a byte regex (default newline). Requires -b for pub, conflicts with -b for bench pub")]
     pub split: Option<String>,
     #[arg(short = 'q', long, value_name = "0/1/2", default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=2), help = "the QoS of the message")]
     pub qos: u8,

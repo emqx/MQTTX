@@ -3,7 +3,8 @@
 The reference is [Node v1.14.1](https://github.com/emqx/MQTTX/tree/2dd631d4b642740dc2aeee70cc40d7e9314f8144/cli).
 See [how to run both editions](README.md#compare-with-node-v1141). The
 controlled peer records MQTT packets independently of the CLI. Tests also
-check process results and exact output bytes. A difference in validation timing alone does not
+check process results and exact output bytes. These notes cover the original
+22 failing scenarios and additional regression cases. A difference in validation timing alone does not
 imply a protocol error.
 
 ## Options and logging
@@ -47,7 +48,7 @@ for EOF and also tests input without a final newline.
 | Malformed payload | A Protobuf string declaring six bytes with only `hi` available is saved as `hi`. Both decoders reject trailing Avro data. | Rust refuses both without writing a decoded file. Fix the producer's field length or frame boundary. |
 | Required proto2 fields | A missing required field inside a repeated message fails after publisher CONNECT. Both receivers reject the invalid message. | Rust validates every element before connecting. Populate the required field in each nested record. |
 
-## Batch and aliases
+## Batch, replay and aliases
 
 See the [batch](cases/batch.ts), [cross-command](cases/cross.ts) and
 [alias](cases/alias.ts) cases. The first row is a Rust limitation.
@@ -58,6 +59,8 @@ See the [batch](cases/batch.ts), [cross-command](cases/cross.ts) and
 | Negotiated QoS 1 resume | Node checks for a fresh `batch-publish=v1` selection before resending. Without it only the first packet is observed. | FlowSDK can replay before the CLI inspects CONNACK. Rust rejects this combination before connecting. Use `-rp 0`, a clean session or omit negotiation. |
 | Batch expiry | With `-e 1` no packet leaves the client. With `-e 2` a 1.1 second PUBACK delay expires the second batch. | Rust subtracts whole elapsed seconds from the original interval for each send. A two-second interval sends 2 then 1 in that scenario. A one-second interval sends only the first packet. |
 | Reduced packet limit on resume | After an intact QoS 1 replay, Node rejects a 60-byte packet against the new 55-byte limit. | Rust rechecks and splits only the unsent items into two 53-byte packets. If any item alone exceeds the limit, the entire unsent tail is rejected. |
+| Binary file split | `bench pub --split` converts records to UTF-8 text. Bytes `ff` and `80` each become `ef bf bd`. | Rust splits bytes and preserves the final empty record. Use UTF-8 input for identical replay on both editions. |
+| Loaded benchmark replay | Both clients replay their own four records in order, but each client's first `ff` byte is replaced. | The same byte-preserving split applies to `benchPub` files. No shared cursor is needed. |
 | Saving a multi-item batch | The original PUBLISH contains `A`, an empty item and `B`. Only `B` is saved and replayed. | Rust saves an ordered array. Recreate older lossy options from the original repeated `-m` arguments. |
 | Expanded topic | With `%u/topic` and username `$batch/1`, Node saves the options and sends a reserved MQTT 5 batch topic. | Rust checks the expanded name before saving or connecting. Choose a logical topic outside `$batch/`. |
 | `pub` without an outgoing alias allowance | With no advertised maximum, QoS 1 sends no PUBLISH and remains pending until the peer disconnects. | Rust reports the zero limit. Omit `-ta` unless the broker grants an outgoing alias. |

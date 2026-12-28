@@ -466,7 +466,7 @@ pub async fn run(cmd: BenchCmd) -> i32 {
     let stats = Arc::new(Stats::default());
     // A finite publish run still owes the caller an outcome. Do not leave an
     // unlimited workload running after its progress reader has exited.
-    let bounded = matches!(&cmd, BenchCmd::Pub(c) if c.limit > 0);
+    let bounded = matches!(&cmd, BenchCmd::Pub(c) if c.limit > 0 || c.props.split.is_some());
     let code = tokio::select! {
         biased;
         code = benchmark(cmd, &stats) => code,
@@ -573,6 +573,10 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
     if c.batch_items.is_some() && !c.props.batch {
         return exit_err("-bi requires -b.");
     }
+    let separator = match c.props.split.as_deref().map(batch::separator).transpose() {
+        Ok(s) => s,
+        Err(e) => return exit_err(&e),
+    };
     let period = match publish_interval(c.message_interval) {
         Ok(period) => period,
         Err(e) => return exit_err(&e),
@@ -625,7 +629,14 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
         body
     };
     let (count, max_inflight) = (p.opts.count, c.max_inflight as usize);
-    let limit = c.limit;
+    // Each client has its own cursor into one shared byte buffer. Keep trailing
+    // empty records, and count the total once to bound the global reservation.
+    let records = separator.as_ref().map(|re| re.split(&body).count() as u64);
+    let limit = match records.map(|n| n * u64::from(count)) {
+        Some(n) if c.limit == 0 => n,
+        Some(n) => c.limit.min(n),
+        None => c.limit,
+    };
     let v5 = p.conn.v5;
     let has_alias = c.props.topic_alias.is_some();
     stats.line(format_args!(
@@ -637,6 +648,7 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
     let start = spawn_all(&p, stats, |i, id, client, mut el| {
         let (stats, common, opts, body) = (stats.clone(), common.clone(), opts.clone(), body.clone());
         let topic = topic_for(&c.topic, i, &id, username.as_deref());
+        let separator = separator.clone();
         async move {
             let (topic, mut opts) = if let Some(n) = batch_items {
                 match batch::publish::wire(&topic, v5, &opts, n) {
@@ -649,6 +661,8 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
                 }
             } else { (topic, opts) };
             let mut selection = selection;
+            let mut remaining = records;
+            let mut replay = separator.as_ref().map(|re| re.split(&body));
             let mut state = ConnectionState::default();
             let mut publish = client.bench_publisher(&topic, opts.qos);
             let mut window = max_inflight;
@@ -660,6 +674,7 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
             let mut connected_at = Instant::now();
             loop {
                 let inflight = pending.len();
+                if remaining == Some(0) && inflight == 0 { return; }
                 tokio::select! {
                     biased;
                     Some(result) = pending.next(), if inflight > 0 => {
@@ -711,7 +726,12 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
                                 for _ in 0..inflight {
                                     stats.settle(Err(PublishFailure::Unknown("connection lost".into())), limit);
                                 }
-                                stats.exhausted(count);
+                                if remaining.is_some_and(|left| left > 0) && stats.reserved.load(Relaxed) < limit {
+                                    // No other worker can finish this client's file.
+                                    stats.stop();
+                                } else {
+                                    stats.exhausted(count);
+                                }
                                 return;
                             }
                         }
@@ -720,10 +740,17 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
                         started = true;
                         tick.reset_after(first_delay(period, connected_at.elapsed()));
                     }
-                    _ = tick.tick(), if started && state.online && inflight < window
+                    _ = tick.tick(), if started && state.online && inflight < window && remaining != Some(0)
                         && (limit == 0 || stats.reserved.load(Relaxed) < limit) => {
                         if stats.reserve(limit) {
-                            match publish(body.clone(), &opts) {
+                            let payload = match (&mut replay, &mut remaining) {
+                                (Some(items), Some(left)) => {
+                                    *left -= 1;
+                                    body.slice_ref(items.next().expect("counted file record"))
+                                }
+                                _ => body.clone(),
+                            };
+                            match publish(payload, &opts) {
                                 Ok(operation) => pending.push(operation.finish()),
                                 Err(e) => stats.settle(Err(PublishFailure::Failed(e)), limit),
                             }
@@ -754,9 +781,15 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
             _ = stats.finished.notified() => {
                 stats.line(stats.summary(batch_items));
                 if stats.total.load(Relaxed) != limit {
+                    if records.is_some() {
+                        log::fail(&format!("{} of {limit} messages failed to publish.", stats.failed.load(Relaxed)));
+                    }
                     return 1;
                 }
-                if batch_items.is_none() {
+                if records.is_some() && c.limit != limit {
+                    let file = c.props.file_read.as_ref().expect("split file").display();
+                    log::success(&format!("All {limit} messages from the {file} have been successfully sent."));
+                } else if batch_items.is_none() {
                     log::success(&format!("All {limit} messages have been sent, reaching the limit of {limit}."));
                 }
                 return 0;
