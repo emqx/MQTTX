@@ -179,6 +179,9 @@ impl Installation {
             .try_lock()
             .map_err(|e| format!("Cannot lock {} for update: {e}", target.display()))?;
         let before = original.metadata().map_err(|e| e.to_string())?;
+        #[cfg(windows)]
+        cleanup_retired(&target)
+            .map_err(|e| format!("Cannot clean up the previous update: {e}"))?;
         Ok(Self {
             target,
             original,
@@ -258,8 +261,7 @@ fn execute(
     if !same_file(&installation.before, &after) {
         return Err("Installed executable changed during download. Retry the update.".into());
     }
-    replace(target, &staged, work)
-        .map_err(|e| format!("Cannot replace {}: {e}", target.display()))?;
+    replace(target, &staged).map_err(|e| format!("Cannot replace {}: {e}", target.display()))?;
     Ok(format!("Updated Rust preview {current} → {next}."))
 }
 
@@ -290,26 +292,75 @@ fn same_file(before: &fs::Metadata, after: &fs::Metadata) -> bool {
 }
 
 #[cfg(not(windows))]
-fn replace(target: &Path, staged: &Path, _work: tempfile::TempDir) -> io::Result<()> {
+fn replace(target: &Path, staged: &Path) -> io::Result<()> {
     fs::rename(staged, target)
 }
 
-// Windows can reject replacing a mapped image even on NTFS (error 5).
-// Keep both moves on the same volume and restore the old image on failure.
-// Keep the backup if even rollback fails so the original remains recoverable.
+// Windows keeps a mapped executable in use until all its processes exit.
+// Reserve one directory per install. Never sweep other installations or
+// remove previous.exe, which could be the only copy after an interruption.
 #[cfg(windows)]
-fn replace(target: &Path, staged: &Path, work: tempfile::TempDir) -> io::Result<()> {
-    let backup = work.path().join("previous.exe");
-    fs::rename(target, &backup)?;
+fn backup_dir(target: &Path) -> PathBuf {
+    let mut path = target.as_os_str().to_owned();
+    path.push(".mqttx-backup");
+    PathBuf::from(path)
+}
+
+#[cfg(windows)]
+fn cleanup_retired(target: &Path) -> io::Result<()> {
+    let dir = backup_dir(target);
+    match dir.symlink_metadata() {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+        Ok(meta) if !meta.is_dir() => {
+            return Err(io::Error::other(format!(
+                "Unexpected backup path {}",
+                dir.display()
+            )))
+        }
+        Ok(_) => {}
+    }
+    let retired = dir.join("retired.exe");
+    if retired.try_exists()? {
+        fs::remove_file(&retired).map_err(|e| {
+            io::Error::other(format!(
+                "Close previous MQTTX processes and retry. Cannot remove {}: {e}",
+                retired.display()
+            ))
+        })?;
+    }
+    // An unmarked recovery copy or an unrelated file prevents removal.
+    fs::remove_dir(&dir).map_err(|e| {
+        io::Error::other(format!(
+            "Check the contents of {} before retrying: {e}",
+            dir.display()
+        ))
+    })
+}
+
+#[cfg(windows)]
+fn replace(target: &Path, staged: &Path) -> io::Result<()> {
+    let dir = backup_dir(target);
+    fs::create_dir(&dir)?;
+    let backup = dir.join("previous.exe");
+    if let Err(e) = fs::rename(target, &backup) {
+        let _ = fs::remove_dir(&dir);
+        return Err(e);
+    }
     if let Err(e) = fs::rename(staged, target) {
         if let Err(rollback) = fs::rename(&backup, target) {
-            let _ = work.keep();
             return Err(io::Error::other(format!(
                 "{e}. Could not restore from {}: {rollback}",
                 backup.display()
             )));
         }
+        let _ = fs::remove_dir(&dir);
         return Err(e);
+    }
+    // Mark the backup as disposable only after installing the replacement.
+    // The next explicit update removes it while holding the installation lock.
+    if let Err(e) = fs::rename(&backup, dir.join("retired.exe")) {
+        log::warn(&format!("Could not retire {}: {e}", backup.display()));
     }
     Ok(())
 }

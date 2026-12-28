@@ -139,7 +139,7 @@ fn failures_leave_the_original_in_place() {
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
     let work = tempfile::tempdir_in(dir.path()).unwrap();
-    assert!(replace(&target, &work.path().join("missing"), work).is_err());
+    assert!(replace(&target, &work.path().join("missing")).is_err());
     assert_eq!(sha256(&fs::read(&target).unwrap()), original);
     assert!(Command::new(&target)
         .arg("--list")
@@ -232,6 +232,19 @@ fn replaces_running_copy() {
     );
     #[cfg(unix)]
     assert!(launch.is_symlink());
+    #[cfg(windows)]
+    {
+        let backup = backup_dir(&installed);
+        assert!(backup.join("retired.exe").is_file());
+        assert!(!backup.join("previous.exe").exists());
+        // A second update after exit cleans up even when no upgrade is due.
+        execute(NEW, Some(&installed), true, "", |url, _| {
+            assert_eq!(url, FEED);
+            Ok(FEED_BYTES.to_vec())
+        })
+        .unwrap();
+        assert!(!backup.exists());
+    }
     for entry in fs::read_dir(dir.path()).unwrap() {
         let path = entry.unwrap().path();
         assert!(
@@ -244,4 +257,17 @@ fn replaces_running_copy() {
     assert!(version.status.success());
     assert_eq!(String::from_utf8(version.stdout).unwrap().trim(), CURRENT);
     assert_eq!(fs::read_to_string(&options).unwrap(), config);
+}
+
+#[cfg(windows)]
+#[test]
+fn cleanup_never_deletes_a_recovery_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("mqttx.exe");
+    let backup = backup_dir(&target);
+    fs::create_dir(&backup).unwrap();
+    let previous = backup.join("previous.exe");
+    fs::write(&previous, b"recover me").unwrap();
+    assert!(cleanup_retired(&target).is_err());
+    assert_eq!(fs::read(&previous).unwrap(), b"recover me");
 }

@@ -69,10 +69,11 @@ status 1. The command leaves PATH, the profile and other installations alone.
 Use the installer to pin a version or switch editions. MQTT commands never poll
 the version service.
 
-On Windows, the running executable moves aside before the verified copy
-takes its place. If that move fails, the updater restores the old executable.
-If interrupted between moves, look for `previous.exe` in the adjacent
-`.mqttx-update-*` directory and move it back to the original path.
+On Windows the running executable moves to `<exe>.mqttx-backup/previous.exe`.
+If installing the new copy fails, the updater restores the old one. If
+interrupted between moves, restore `previous.exe` manually. After success
+the old executable becomes `retired.exe`. Close processes using that version
+before the next `mqttx update`, which cleans it up even if no update is due.
 
 ## Build and try it
 
