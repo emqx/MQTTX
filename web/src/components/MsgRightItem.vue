@@ -32,7 +32,7 @@
       </div>
       <pre>{{ payload }}</pre>
     </div>
-    <p class="right-time time">{{ createAt }}</p>
+    <p class="time">{{ createAt }}</p>
   </div>
 </template>
 
@@ -70,11 +70,6 @@ export default class MsgrightItem extends Vue {
     border-radius: 10px 0 10px 10px;
     text-align: left;
     box-shadow: 0 1px 3px var(--color-shadow-sendbtn);
-  }
-  .right-payload,
-  .right-time {
-    position: relative;
-    left: 0px;
   }
 }
 </style>
