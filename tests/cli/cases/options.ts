@@ -249,3 +249,53 @@ test('changing username never reuses a file password and colon-separated values 
     return
   assert.equal(passwords[0], undefined)
 })
+
+test('a partial options file cannot forward credentials to a profile-selected endpoint', async (t) => {
+  const { args, packets } = await broker(t, 5, (packet, peer) => {
+    if (packet.cmd === 'connect') peer.accept()
+  })
+  const file = optionsPath(t, 'partial.json')
+  const pub = {
+    topic: 'partial',
+    message: 'replay',
+    hostname: '127.0.0.1',
+    port: Number(args[3]),
+    mqttVersion: 5,
+    username: 'stored',
+    password: 'partial-sentinel',
+  }
+  writeFileSync(file, JSON.stringify({ pub }))
+  const child = run(t, ['pub', '-lo', file], '[mqtt]\nprotocol = mqtt\n')
+  assert.equal((await child.exit()).code, 0, child.output())
+  assert.doesNotMatch(child.output(), /sentinel/)
+  const connections = packets.filter((p) => p.cmd === 'connect')
+  assert.equal(connections.length, 1)
+  assert.deepEqual(
+    packets.filter((p) => p.cmd === 'publish').map((p) => p.topic),
+    ['partial'],
+  )
+  const { username, password } = connections[0]
+  if (
+    knownNode(
+      t,
+      username === pub.username && password?.toString() === pub.password,
+      'a partial endpoint reuses the saved credentials',
+    )
+  )
+    return
+  assert.equal(username, undefined)
+  assert.equal(password, undefined)
+})
+
+test('explicit connection options take precedence over invalid numeric INI defaults', async (t) => {
+  const { args, packets } = await broker(t, 5, (p, peer) => {
+    if (p.cmd === 'connect') peer.accept()
+  })
+  const profile = '[mqtt]\nport = bad\nmax_reconnect_times = bad\n'
+  const cli = run(t, ['pub', ...args, '-t', 'override', '--maximum-reconnect-times', '1'], profile)
+  assert.equal((await cli.exit()).code, 0, cli.output())
+  assert.deepEqual(
+    packets.filter((p) => p.cmd === 'publish').map((p) => p.topic),
+    ['override'],
+  )
+})

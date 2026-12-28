@@ -5,9 +5,9 @@ use std::io::{self, IsTerminal, Write};
 struct Defaults {
     log: bool,
     host: String,
-    port: u16,
+    port: Result<u16, String>,
     protocol: String,
-    max_reconnect_times: u32,
+    max_reconnect_times: Result<u32, String>,
     username: Option<String>,
     password: Option<String>,
 }
@@ -60,9 +60,9 @@ fn parse(text: &str) -> Result<Defaults, String> {
     let mut d = Defaults {
         log: false,
         host: "localhost".into(),
-        port: 1883,
+        port: Ok(1883),
         protocol: "mqtt".into(),
-        max_reconnect_times: 10,
+        max_reconnect_times: Ok(10),
         username: None,
         password: None,
     };
@@ -110,11 +110,11 @@ fn parse(text: &str) -> Result<Defaults, String> {
             "port" => {
                 d.port = v
                     .parse::<std::num::NonZeroU16>()
-                    .map_err(|_| invalid())?
-                    .get()
+                    .map(std::num::NonZeroU16::get)
+                    .map_err(|_| invalid())
             }
             "protocol" => d.protocol = v,
-            "max_reconnect_times" => d.max_reconnect_times = v.parse().map_err(|_| invalid())?,
+            "max_reconnect_times" => d.max_reconnect_times = v.parse().map_err(|_| invalid()),
             "username" => d.username = Some(v),
             "password" => d.password = Some(v),
             _ => {}
@@ -140,7 +140,7 @@ pub fn apply(common: &mut Common) -> Result<(), String> {
             .protocol
             .as_ref()
             .is_none_or(|protocol| *protocol == d.protocol)
-        && common.port.is_none_or(|port| port == d.port)
+        && common.port.is_none_or(|port| d.port.as_ref() == Ok(&port))
         && common
             .username
             .as_ref()
@@ -150,11 +150,15 @@ pub fn apply(common: &mut Common) -> Result<(), String> {
             "Expected a broker hostname or IP address. Pass credentials with -u and -P.".into(),
         );
     }
-    common.port.get_or_insert(d.port);
+    // An invalid unused default must not override an explicit flag. It also
+    // cannot establish a match for inheriting the profile's credentials.
+    if common.port.is_none() {
+        common.port = Some(d.port?);
+    }
     common.protocol.get_or_insert(d.protocol);
-    common
-        .maximum_reconnect_times
-        .get_or_insert(f64::from(d.max_reconnect_times));
+    if common.maximum_reconnect_times.is_none() {
+        common.maximum_reconnect_times = Some(f64::from(d.max_reconnect_times?));
+    }
     if inherit {
         common.username = common.username.take().or(d.username);
         common.password = common.password.take().or(d.password);

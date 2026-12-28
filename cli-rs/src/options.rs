@@ -137,6 +137,9 @@ fn defaults(
         .filter(|o| !o.is_empty())
         .ok_or_else(|| format!("No configuration for {name} found in {}", path.display()))?;
     // Never forward a stored password to a different broker or account.
+    let endpoint_missing = ["hostname", "port", "protocol"]
+        .iter()
+        .any(|key| data.get(*key).is_none_or(Value::is_null));
     let changed = ["hostname", "port", "protocol", "username"]
         .iter()
         .any(|key| {
@@ -153,7 +156,9 @@ fn defaults(
         });
     let mut args = Vec::new();
     for (key, value) in data {
-        if value.is_null() || (changed && matches!(key.as_str(), "username" | "password")) {
+        if value.is_null()
+            || ((endpoint_missing || changed) && matches!(key.as_str(), "username" | "password"))
+        {
             continue;
         }
         let field = cmd
