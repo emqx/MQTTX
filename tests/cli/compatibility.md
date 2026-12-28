@@ -51,7 +51,7 @@ for EOF and also tests input without a final newline.
 ## Batch, replay and aliases
 
 See the [batch](cases/batch.ts), [cross-command](cases/cross.ts) and
-[alias](cases/alias.ts) cases. The first row is a Rust limitation.
+[alias](cases/alias.ts) cases. Negotiated QoS 1 resume is a Rust limitation.
 
 | Case | Observed on the tag | Rust behavior and migration |
 | --- | --- | --- |

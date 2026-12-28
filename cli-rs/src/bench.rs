@@ -35,6 +35,8 @@ struct Stats {
     finished: Notify,
     /// Messages handed to a client so far; reserving here keeps -L exact across tasks.
     reserved: AtomicU64,
+    /// Reserved records plus all records still reachable by live file cursors.
+    replay_capacity: AtomicU64,
     /// Set once every connection is up; publishing starts then, like the Node edition.
     started: OnceLock<Instant>,
     ready: Notify,
@@ -103,6 +105,19 @@ impl Stats {
         } else {
             self.stop();
         }
+    }
+
+    fn retire_publisher(&self, count: u32, remaining: Option<u64>, limit: u64) {
+        // Only this cursor's unread records are lost. Other publishers may
+        // still reach a global cap without replaying another client's file.
+        if let Some(left) = remaining {
+            let capacity = self.replay_capacity.fetch_sub(left, Relaxed) - left;
+            if capacity < limit {
+                self.stop();
+                return;
+            }
+        }
+        self.exhausted(count);
     }
 
     fn subscribed(&self, accepted: u64, count: u32) {
@@ -639,11 +654,14 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
         Ok(n) => n,
         Err(e) => return exit_err(&e),
     };
-    let limit = match records.map(|n| n * u64::from(count)) {
-        Some(n) if c.limit == 0 => n,
-        Some(n) => c.limit.min(n),
-        None => c.limit,
-    };
+    let mut limit = c.limit;
+    if let Some(n) = records {
+        let capacity = n * u64::from(count);
+        stats.replay_capacity.store(capacity, Relaxed);
+        if limit == 0 || limit > capacity {
+            limit = capacity;
+        }
+    }
     let v5 = p.conn.v5;
     let has_alias = c.props.topic_alias.is_some();
     stats.line(format_args!(
@@ -733,12 +751,7 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
                                 for _ in 0..inflight {
                                     stats.settle(Err(PublishFailure::Unknown("connection lost".into())), limit);
                                 }
-                                if remaining.is_some_and(|left| left > 0) && stats.reserved.load(Relaxed) < limit {
-                                    // No other worker can finish this client's file.
-                                    stats.stop();
-                                } else {
-                                    stats.exhausted(count);
-                                }
+                                stats.retire_publisher(count, remaining, limit);
                                 return;
                             }
                         }
@@ -981,6 +994,23 @@ async fn subscribe(c: BenchSubCmd, stats: &Arc<Stats>) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retired_cursors_stop_replay_only_when_the_limit_is_unreachable() {
+        let stats = Stats::default();
+        stats.replay_capacity.store(12, Relaxed);
+        stats.start();
+        stats.retire_publisher(3, Some(3), 9);
+        assert!(!stats.aborted.load(Relaxed));
+        stats.retire_publisher(3, Some(1), 9);
+        assert!(stats.aborted.load(Relaxed));
+
+        let full = Stats::default();
+        full.replay_capacity.store(8, Relaxed);
+        full.start();
+        full.retire_publisher(2, Some(1), 8);
+        assert!(full.aborted.load(Relaxed));
+    }
 
     #[tokio::test]
     async fn only_readiness_releases_waiting_and_late_publishers() {
