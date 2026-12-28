@@ -209,7 +209,6 @@ describe('Agent credential approval flow', () => {
     const downgrade = update('downgrade', { protocol: 'mqtt', port: connection.port })
     await tick()
     expect(wrapper.text()).to.contain('agent.credentials.changedBroker')
-    expect(wrapper.text()).to.contain('agent.credentials.noTls')
     expect(saved).to.be.empty
     wrapper.find('form').trigger('submit')
     await downgrade

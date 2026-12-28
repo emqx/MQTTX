@@ -121,7 +121,6 @@ describe('Agent inline credential form', () => {
     render(record)
     expect(wrapper.find('[role="dialog"]').exists()).to.equal(false)
     expect(wrapper.text()).to.contain('mqtt://broker.example:1883')
-    expect(wrapper.text()).to.contain('agent.credentials.noTls')
     expect(wrapper.text()).to.contain('agent.credentialCard.private')
     expect(wrapper.find('button[aria-pressed]').exists()).to.equal(false)
     expect(document.activeElement).to.equal(wrapper.find('#agent-username').element)

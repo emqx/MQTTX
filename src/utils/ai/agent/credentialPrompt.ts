@@ -135,7 +135,6 @@ export const createCredentialPrompt = (
     warnings: [
       changedBroker && 'agent.credentials.changedBroker',
       newProxy === 'replaced' && 'agent.credentials.changedProxy',
-      !draft.ssl && 'agent.credentials.noTls',
     ].filter((key): key is string => !!key),
     hasChanges: !!(changedBroker || newProxy || previousName || changes),
     hasSavedCredentials: editing && !changedBroker && sendsSecrets(draft),

@@ -345,14 +345,6 @@ export default {
       hu: 'A kiszolgáló tanúsítványának ellenőrzése',
       ko: '서버 인증서 확인',
     },
-    noTls: {
-      zh: '此连接未启用 TLS，凭据将以明文传输。',
-      en: 'This connection does not use TLS. Credentials will travel in plain text.',
-      tr: 'Bu bağlantı TLS kullanmıyor. Kimlik bilgileri açık metin olarak iletilecek.',
-      ja: 'この接続では TLS が無効なため、認証情報が平文で送信されます。',
-      hu: 'Ez a kapcsolat nem használ TLS-t. A hitelesítő adatok titkosítás nélkül kerülnek továbbításra.',
-      ko: '이 연결은 TLS를 사용하지 않아 인증 정보가 평문으로 전송됩니다.',
-    },
     unverified: {
       zh: '已关闭证书验证，无法确认服务器身份。',
       en: 'Certificate verification is off. MQTTX cannot verify the broker’s identity.',
