@@ -39,9 +39,6 @@ impl Connection {
                     "bench pub -b uses the whole file per item. --split is not supported.".into(),
                 );
             }
-            if bench {
-                return Err("bench pub --split is not supported.".into());
-            }
             if props.file_read.is_none() {
                 return Err("--split requires --file-read.".into());
             }

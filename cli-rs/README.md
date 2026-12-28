@@ -168,7 +168,7 @@ mqttx bench pub -h 127.0.0.1 -t demo -c 2 -L 10 --file-read payload.bin
 By default `--file-read` reads the entire file before connecting, including any trailing
 newlines. It takes precedence over `-m`, stdin and `-S`. The file must be smaller
 than 256 MiB. An empty file sends an empty payload. Use `pub -f` to apply a
-format. All benchmark clients reuse the same bytes for each publish.
+format. Without `--split` all benchmark clients reuse the same bytes for each publish.
 
 `--file-write` opens or creates the file in append mode. By default it writes
 the original bytes followed by a newline for each message. Use `--delimiter`
@@ -232,7 +232,7 @@ In clean mode, `payload` contains the converted result and
 `packet.payload.data` keeps the wire bytes. A message that fails schema
 decoding exits with status 1 before writing the malformed payload.
 
-### Batch publishing
+### Batch publishing and file replay
 
 A batch is one PUBLISH with one or more length-prefixed items. Each length is a minimal MQTT variable byte integer (VBI). MQTT 5 adds the user properties `batch-format=v1` and `batch-size=N`. MQTT 3.1.1 uses the wire topic `$batch/N/<topic>`. Subscribe to that prefix explicitly. Both protocols support QoS 0 and 1 for batches.
 
@@ -244,13 +244,15 @@ mqttx sub -t demo -b --output-mode clean
 mqttx sub -V 3.1.1 -t '$batch/+/demo' -b
 mqttx bench pub -c 3 -t 'demo/%i' -b -bi 50 -L 6 -m sample
 mqttx bench sub -c 1 -t 'demo/#' -b -v
+mqttx bench pub -c 3 -t 'demo/%i' --file-read messages.txt --split -im 10
 ```
 
 - In `pub -b`, each `-m` adds one item. File input takes precedence. LF and CRLF delimit records by default, with one final terminator ignored. Blank lines remain empty items. Apply `-f` to each item. Batch publishing rejects line mode, Protobuf and Avro. For piped input on Unix, use `--file-read /dev/stdin`.
 - `pub -b` and `sub -b` default to 100 items and 65,536 payload bytes including the prefixes. Set `--batch-max-items` from 1 to 65,535 and `--batch-max-bytes` from 1,024 to 1,048,576. Publishers split at these limits and the broker's advertised maximum packet size. A retained MQTT 5 snapshot must fit in a single packet.
 - Subscribers validate each complete batch before writing its items. `--file-save` keeps the entire raw batch, including a malformed frame. `--file-write` appends one item per delimiter and skips malformed frames. Clean JSON includes `batch.items` with a `b64` object for non-UTF-8 data. Malformed batches include `batch.error` and a bounded hex preview. Ordinary messages keep their usual output.
 - `bench pub -b` repeats one template, including the entire file or a generated payload, 100 times per packet by default. Use `-bi, --batch-items` to choose 1 to 65,535 items. `-L` counts packets across all clients. Benchmark batches use MQTT protocol limits. A smaller broker limit fails the fixed-size workload. `bench sub -b` counts valid items, invalid packets and ordinary packets separately.
-- `pub -b` splits raw bytes with Rust byte regexes. Common separators include `'::'`, `'\|'`, `'\t'` and `'\r?\n'`. Use a nonempty delimiter. JavaScript lookaround, backreferences and captured separator fields are unavailable.
+- `bench pub --file-read PATH --split [REGEX]` replays every record once in order on each client, including a final empty record. The default separator is LF. A positive `-L` caps the total across clients. Omit `-b` for this mode.
+- Both file modes split raw bytes with Rust byte regexes. Common separators include `'::'`, `'\|'`, `'\t'` and `'\r?\n'`. Use a nonempty delimiter. JavaScript lookaround, backreferences and captured separator fields are unavailable.
 - `--batch-negotiate` on either publisher requires exactly one MQTT 5 CONNACK user property `batch-publish=v1`. FlowSDK 0.8.5 may replay a pending QoS 1 packet before the CLI can check a resumed session's reply. The CLI rejects the negotiated `-q 1 --no-clean` combination when automatic reconnect is enabled, including manual offers via `-Cup 'batch-publish: v1'`. Disable reconnect with `-rp 0`, keep the default clean session, or omit the offer.
 
 ## Migrating from Node v1.14.1

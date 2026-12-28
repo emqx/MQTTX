@@ -11,6 +11,64 @@ function directory(t: TestContext) {
   return dir
 }
 
+test('bench pub loads a full benchPub replay and gives each connection its own cursor', async (t) => {
+  const dir = directory(t)
+  const source = join(dir, 'records.bin')
+  const options = join(dir, 'options.json')
+  writeFileSync(source, Buffer.from([0xff, 10, 10, 0, 10]))
+  const clients = new Map<number, string>()
+  const records = new Map<string, string[]>()
+  const { args } = await broker(t, 5, (packet, peer) => {
+    if (packet.cmd === 'connect') {
+      clients.set(peer.connection, packet.clientId)
+      peer.accept()
+    }
+    if (packet.cmd === 'publish') {
+      const id = clients.get(peer.connection)!
+      const rows = records.get(id) ?? []
+      rows.push(packet.topic + '=' + Buffer.from(packet.payload).toString('hex'))
+      records.set(id, rows)
+      if (packet.qos === 1) peer.send({ cmd: 'puback', messageId: packet.messageId })
+    }
+  })
+  writeFileSync(
+    options,
+    JSON.stringify({
+      benchPub: {
+        hostname: '127.0.0.1',
+        port: Number(args[3]),
+        mqttVersion: 5,
+        protocol: 'mqtt',
+        topic: 'replay/%c',
+        clientId: 'source-%i',
+        count: 2,
+        interval: 0,
+        messageInterval: 2,
+        maxInflight: 1,
+        qos: 1,
+        // Node reads message for its startup log even when replaying a file.
+        message: 'unused',
+        fileRead: source,
+        split: true,
+        limit: 12,
+      },
+    }),
+  )
+  const replay = run(t, ['bench', 'pub', '-lo', options])
+  assert.equal((await replay.exit()).code, 0, replay.output())
+  const ids = [...clients.values()].sort()
+  assert.deepEqual(ids, ['source-1', 'source-2'])
+  for (const id of ids) {
+    assert.deepEqual(
+      records.get(id)?.slice(1),
+      ['', '00', ''].map((hex) => 'replay/' + id + '=' + hex),
+    )
+  }
+  const replaced = ids.every((id) => records.get(id)?.[0] === 'replay/' + id + '=efbfbd')
+  if (knownNode(t, replaced, 'bench --split decodes 0xff as the UTF-8 replacement character for each client')) return
+  for (const id of ids) assert.equal(records.get(id)?.[0], 'replay/' + id + '=ff')
+})
+
 test('pub -b saves and reloads repeated -m values including the empty item', async (t) => {
   const file = join(directory(t), 'batch.json')
   const { args, packets } = await broker(t, 5, (packet, peer) => {
