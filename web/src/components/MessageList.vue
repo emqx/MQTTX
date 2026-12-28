@@ -1,7 +1,7 @@
 <template>
   <div
     ref="messageListBox"
-    :class="['message-list', 'messages-display', isScrolling ? 'scrolling' : 'still']"
+    class="message-list messages-display"
     :style="{ height: `${height}px`, marginTop: `${marginTop}px` }"
   >
     <span v-show="showLoadingIcon" class="loading-icon"><i class="el-icon-loading"></i></span>
@@ -51,8 +51,6 @@ export default class MessageList extends Vue {
   private scrollTop = -1
   private showLoadingIcon = false
   private onceAddMessagesMaxNum = 20
-  private isScrolling = false
-  private timeout: undefined | number = undefined
 
   @Watch('messages')
   private handleMessagesChanged(val: MessageModel[]) {
@@ -131,20 +129,7 @@ export default class MessageList extends Vue {
   }
 
   private getScrollOffsetToTop() {
-    this.isScrolling = true
-    window.clearTimeout(this.timeout)
-    this.timeout = undefined
-    const { scrollTop } = this.getScrollBox()
-    this.scrollTop = scrollTop
-    if (this.timeout === undefined) {
-      this.timeout = window.setTimeout(() => {
-        if (this.getScrollBox().scrollTop === this.scrollTop) {
-          this.isScrolling = false
-          window.clearTimeout(this.timeout)
-          this.timeout = undefined
-        }
-      }, 3000)
-    }
+    this.scrollTop = this.getScrollBox().scrollTop
   }
 
   private mounted() {
@@ -156,7 +141,6 @@ export default class MessageList extends Vue {
 
   private beforeDestroy() {
     this.getScrollBox().removeEventListener('scroll', this.getScrollOffsetToTop)
-    window.clearTimeout(this.timeout)
   }
 }
 </script>
@@ -165,29 +149,11 @@ export default class MessageList extends Vue {
 .message-list {
   padding: 0 16px;
   overflow-x: hidden;
-  overflow-y: overlay;
+  overflow-y: scroll;
   .vue-recycle-scroller.scroller.ready.direction-vertical {
     overflow-y: visible;
     .vue-recycle-scroller__item-wrapper {
       overflow: visible;
-    }
-  }
-  &.scrolling {
-    &::-webkit-scrollbar {
-      width: 8px;
-    }
-    &::-webkit-scrollbar-track {
-      width: 8px;
-    }
-    &::-webkit-scrollbar-thumb {
-      border-radius: 8px;
-      background: var(--color-bg-scrollbar);
-      width: 8px;
-    }
-  }
-  &.still {
-    &::-webkit-scrollbar {
-      display: none;
     }
   }
 
