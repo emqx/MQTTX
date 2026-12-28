@@ -70,11 +70,6 @@ export default {
     en: 'Show Connections',
     ja: '接続リストを表示',
   },
-  search: {
-    zh: '搜索',
-    en: 'Search',
-    ja: '検索',
-  },
   searchByTopic: {
     zh: '按主题搜索',
     en: 'Search by Topic',
@@ -130,21 +125,6 @@ export default {
     en: 'Published',
     ja: '送信済み',
   },
-  writeMsg: {
-    zh: '请输入消息',
-    en: 'Write a message',
-    ja: 'メッセージを入力してください',
-  },
-  subscriptions: {
-    zh: '订阅列表',
-    en: 'Subscriptions',
-    ja: 'サブスクリプションリスト',
-  },
-  subscription: {
-    zh: '订阅',
-    en: 'subscription',
-    ja: 'サブスクリプション',
-  },
   newSubscription: {
     zh: '添加订阅',
     en: 'New Subscription',
@@ -190,11 +170,6 @@ export default {
     en: 'Disconnect',
     ja: '接続を切る',
   },
-  connectionExists: {
-    zh: '连接数据已存在',
-    en: 'Connection already exists',
-    ja: '接続がすでに存在しました',
-  },
   brokerIP: {
     zh: '服务器地址',
     en: 'Host',
@@ -204,11 +179,6 @@ export default {
     zh: '端口',
     en: 'Port',
     ja: 'ポート',
-  },
-  certType: {
-    zh: '证书类型',
-    en: 'Certificate',
-    ja: '証明書タイプ',
   },
   name: {
     zh: '名称',
@@ -224,21 +194,6 @@ export default {
     zh: '密码',
     en: 'Password',
     ja: 'パスワード',
-  },
-  ca: {
-    zh: 'CA 文件',
-    en: 'CA File',
-    ja: 'CA ファイル',
-  },
-  cert: {
-    zh: '客户端证书',
-    en: 'Client Certificate File',
-    ja: 'クライアント証明書',
-  },
-  key: {
-    zh: '客户端 key 文件',
-    en: 'Client key file',
-    ja: 'クライアント キー ファイル',
   },
   connectionTimeout: {
     zh: '连接超时时长',
@@ -319,11 +274,6 @@ export default {
     zh: '可订阅一个或多个主题。订阅多个主题时，请用逗号（,）分隔每个主题。例如：test1,test2',
     en: 'Subscribe to one or more topics. Use a comma (,) to separate each topic when subscribing to multiple topics. e.g. test1,test2',
     ja: '1つまたは複数のトピックを購読できます。複数のトピックを購読する場合は、各トピックをカンマ（,）で区切ってください。例えば：test1,test2',
-  },
-  payloadReuired: {
-    zh: '请输入 Payload',
-    en: 'Payload is required',
-    ja: 'Payloadを入力してください',
   },
   color: {
     zh: '标记',
@@ -467,16 +417,6 @@ export default {
     zh: '文件读取失败：',
     en: 'An error ocurred reading the file:',
     ja: '読み込み中にエラーが発生したファイル:',
-  },
-  fileContentRequired: {
-    zh: '文件内容中必填项为空',
-    en: 'Required fields in the file content are empty',
-    ja: '必須フィールドに値を入力してください',
-  },
-  flieName: {
-    zh: '文件名',
-    en: 'File Name',
-    ja: 'ファイル名',
   },
   uploadFileTip: {
     zh: '文件内容格式错误或为空',

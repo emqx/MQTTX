@@ -34,11 +34,6 @@ export default {
     en: 'Save Only',
     ja: '保存のみ',
   },
-  reset: {
-    zh: '重置',
-    en: 'Reset',
-    ja: 'リセット',
-  },
   disable: {
     zh: '禁用',
     en: 'Disable',
@@ -54,20 +49,10 @@ export default {
     en: 'No Data',
     ja: 'データなし',
   },
-  createSuccess: {
-    zh: '创建成功',
-    en: 'Create Success',
-    ja: '新規に成功しました',
-  },
   createfailed: {
     zh: '创建失败',
     en: 'Create Failed',
     ja: '新規に失敗しました',
-  },
-  editSuccess: {
-    zh: '编辑成功',
-    en: 'Edit Success',
-    ja: '更新に成功しました',
   },
   editfailed: {
     zh: '编辑失败',
@@ -144,16 +129,6 @@ export default {
     zh: '{target} 复制失败',
     en: '{target} copy failed',
     ja: '{target} のコピーに失敗しました',
-  },
-  copySuccess: {
-    zh: '复制成功',
-    en: 'Copy Success',
-    ja: 'コピーが成功しました',
-  },
-  copyFailed: {
-    zh: '复制失败',
-    en: 'Copy Failed',
-    ja: 'コピーが失敗しました',
   },
   importSuccess: {
     zh: '导入成功',

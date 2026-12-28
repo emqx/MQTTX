@@ -14,11 +14,6 @@ export default {
     en: 'Language',
     ja: '言語',
   },
-  automatically: {
-    zh: '自动检查更新',
-    en: 'Auto check update',
-    ja: '自動更新チェック',
-  },
   maxReconnectTimes: {
     zh: '最大重连次数',
     en: 'Max reconnection times',
