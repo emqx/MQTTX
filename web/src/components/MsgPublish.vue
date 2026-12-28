@@ -768,8 +768,8 @@ export default class MsgPublish extends Vue {
         padding: 0;
         line-height: 1;
       }
-      .el-checkbox .el-checkbox__input {
-        display: none;
+      .el-checkbox.retain-checkbox:has(:focus-visible) {
+        border-color: var(--color-main-green);
       }
       .el-checkbox .el-checkbox__label,
       .meta-block > span,
@@ -789,8 +789,9 @@ export default class MsgPublish extends Vue {
       .toolbar-icon {
         font-size: 14px;
       }
+      .el-checkbox .el-checkbox__input,
       .toolbar-label {
-        // Keep the control's accessible name while only its icon is visible.
+        // Keep the control and its accessible name while only its icon is visible.
         position: absolute;
         width: 1px;
         height: 1px;
