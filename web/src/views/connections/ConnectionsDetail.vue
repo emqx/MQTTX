@@ -1176,7 +1176,6 @@ export default class ConnectionsDetail extends Vue {
 </script>
 
 <style lang="scss" scope>
-@import '~@/assets/scss/variable.scss';
 @import '~@/assets/scss/mixins.scss';
 
 .connections-detail {
@@ -1228,10 +1227,8 @@ export default class ConnectionsDetail extends Vue {
             color: var(--color-minor-red);
           }
         }
-        .connect-loading,
         .edit-btn,
         .connect-btn,
-        .new-window-btn,
         .clear-history-btn {
           margin-right: 12px;
         }
@@ -1302,22 +1299,6 @@ export default class ConnectionsDetail extends Vue {
         right: 0;
         z-index: 1;
         transition: all 0.4s;
-        .subs-title {
-          line-height: 32px;
-          color: var(--color-text-title);
-          position: absolute;
-        }
-        .subs-btn {
-          position: relative;
-          top: 2px;
-          left: 3px;
-          display: inline-block;
-          transform: rotate(180deg);
-          .icon-zhedie {
-            display: inline-block;
-            transform: rotate(180deg);
-          }
-        }
         .topic-filter {
           display: flex;
           flex: 1;
