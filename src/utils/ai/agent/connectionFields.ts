@@ -1,6 +1,6 @@
 import _ from 'lodash'
 import { z } from 'zod/v4'
-import { setWillMQTT5Properties } from '@/utils/mqtt5Properties'
+import { setMQTT5Properties, setWillMQTT5Properties } from '@/utils/mqtt5Properties'
 import { payloadTypeOptions, validatePayloadByType } from '@/utils/payloadEncoder'
 import { SCRAM_ALGORITHMS } from '@/utils/scramAuth'
 import { isValidProxyAddress } from '../../../../cli/src/shared/proxyConfig'
@@ -42,17 +42,22 @@ const assertMqtt5 = (record: ConnectionModel, name: string): void => {
   if (!usesMqtt5(record)) throw new Error(`${name} needs mqttVersion 5.0.`)
 }
 
-/** A row for one of the MQTT 5.0 connection properties. Null removes the saved value */
-const mqtt5Field = <T extends z.ZodType>(name: keyof ClientPropertiesModel, input: T, description: string) => {
+/** A row for one of the MQTT 5.0 connection properties. The model reads what the client sends, and null removes it */
+const mqtt5Field = <T extends z.ZodType>(
+  name: keyof ClientPropertiesModel,
+  input: T,
+  description: string,
+  removed: 0 | null = null,
+) => {
   const nullable = input.nullable().optional()
   return agentField<typeof nullable>({
     input: nullable,
     description: `${description}. MQTT 5.0 only`,
     write: (value, record) => {
       if (value !== null) assertMqtt5(record, name)
-      return { properties: { ...record.properties, [name]: value } }
+      return { properties: { ...record.properties, [name]: value ?? removed } }
     },
-    read: (record) => (usesMqtt5(record) ? record.properties?.[name] ?? undefined : undefined),
+    read: (record) => (usesMqtt5(record) ? setMQTT5Properties(record)?.[name] : undefined),
   })
 }
 
@@ -219,6 +224,8 @@ const AGENT_FIELDS = {
     'sessionExpiryInterval',
     UINT32,
     'Seconds that the broker keeps the session after a disconnect; 0 ends it at once, 4294967295 never',
+    // MQTTX sends an empty value as "never" when Clean Start is off. Without the property, MQTT 5.0 uses 0.
+    0,
   ),
   receiveMaximum: mqtt5Field(
     'receiveMaximum',

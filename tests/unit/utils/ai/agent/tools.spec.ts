@@ -7,6 +7,7 @@ import { AgentToolDeps, CredentialRequest } from '@/utils/ai/agent/tools/types'
 import { ConnectionView } from '@/utils/ai/agent/connectionBridge'
 import { withTimeout } from '@/utils/ai/agent/tools/helpers'
 import { encodeBatchPayload } from '@/utils/batchPublishing'
+import { setMQTT5Properties } from '@/utils/mqtt5Properties'
 
 type FakeClient = EventEmitter & { connected: boolean }
 
@@ -521,6 +522,19 @@ describe('MQTT tools', () => {
 
         await update({ userProperties: { site: null, area: 'two' } })
         expect(updateCalls[1].properties?.userProperties).to.deep.equal({ token: 'private-value', area: 'two' })
+      })
+
+      it('ends the session at the disconnect when its expiry is removed, and reports what is sent', async () => {
+        const saved = { ...connection, clean: false, properties: { sessionExpiryInterval: 3600 as number | null } }
+        deps.services.connectionService.get = async () => updateCalls[updateCalls.length - 1] ?? saved
+        await update({ sessionExpiryInterval: null })
+        expect(setMQTT5Properties(updateCalls[0])).to.deep.equal({ sessionExpiryInterval: 0 })
+        expect((await read()).sessionExpiryInterval).to.equal(0)
+
+        // An empty field in the connection editor means that the session never expires.
+        updateCalls.length = 0
+        saved.properties.sessionExpiryInterval = null
+        expect((await read()).sessionExpiryInterval).to.equal(0xffffffff)
       })
 
       it('refuses MQTT 5.0 settings for MQTT 3.1.1 and does not report them', async () => {
