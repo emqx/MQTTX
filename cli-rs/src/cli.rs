@@ -23,6 +23,10 @@ pub struct Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum Cmd {
+    /// Check for a newer Rust preview without installing it.
+    Check,
+    /// Upgrade this official Rust preview binary in place.
+    Update,
     /// Create a connection and connect to MQTT Broker.
     Conn(ConnCmd),
     /// Publish a message to a topic.

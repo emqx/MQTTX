@@ -23,6 +23,7 @@ permissions:
 
 env:
   SIGN_IDENTITY: "${{ github.event_name == 'pull_request' && '-' || 'Developer ID Application: EMQ Sweden AB (26N6HYJLZA)' }}"
+  MQTTX_EXPECT_SELF_UPDATE: ${{ github.event_name == 'push' && '1' || '0' }}
 
 jobs:
   version:
@@ -108,10 +109,16 @@ jobs:
           targets: ${{ matrix.target }}
       - name: Stage the native binary
         working-directory: cli-rs
+        env:
+          # Only a validated tag build may replace its own executable.
+          MQTTX_CLI_RS_RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
         run: |
           cargo build --release --locked --target "$TARGET"
           mkdir -p ../dist
           cp "target/$TARGET/release/mqttx$EXT" "../dist/$ASSET"
+      - name: Exercise in-place updates on a disposable native executable
+        working-directory: cli-rs
+        run: MQTTX_TEST_CANDIDATE="../dist/$ASSET" cargo test --locked --target "$TARGET" update::tests
       - uses: actions/setup-node@v6
         if: runner.os != 'macOS'
         with:

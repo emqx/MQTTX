@@ -28,7 +28,7 @@ An install-script installation has `~/.local/bin/mqttx` as a symlink into `~/.lo
 ## 2. Choose a channel and version
 
 - Node is the default. Use the [Rust preview](#rust-preview) only when explicitly requested or when updating an existing preview.
-- For an existing installation, keep its original channel and location. From v1.13.3, `mqttx update` follows the existing binary, npm or Homebrew channel; it does not cover Docker or unmanaged copies. If the owner is unclear, resolve it before overwriting the executable.
+- For an existing installation, keep its original channel and location. In the Node edition from v1.13.3, `mqttx update` follows the existing binary, npm or Homebrew channel; it does not cover Docker or unmanaged copies. If the owner is unclear, resolve it before overwriting the executable.
 - For a new installation on macOS, Linux (glibc or Alpine) or Windows, the install script is the simplest channel; it needs no package manager or Node.js and installs per user without `sudo`.
 - For a new macOS installation with Homebrew, use the CLI formula below.
 - With a compatible Node.js installation, npm is an option on Windows, macOS and Linux.
@@ -107,7 +107,9 @@ curl -fsSL https://emqx.sh/mqttx | sh -s -- --preview-rs
 
 Clear an existing `MQTTX_VERSION` override for the latest preview, or set it to the exact preview version, for example `0.1.0-preview-rs.1`. Preview installs use the EMQX download service for `mqttx-cli-rs`. Set `MQTTX_REGION=cn` for the China mirror. The installer verifies the binary against `SHA256SUMS` from the same version directory and checks `--version` before replacing the current binary. If the preview is unavailable, installation stops and the current edition stays in place.
 
-To switch back, clear `MQTTX_VERSION` and `MQTTX_CHANNEL` and rerun the [default installer](#install-script) with the same install directories. After each switch, [verify the active path and edition](#3-verify-and-report). The Rust version contains `-preview-rs.` and its help identifies the Rust preview. Built-in `check` and `update` are unavailable in this preview.
+To switch back, clear `MQTTX_VERSION` and `MQTTX_CHANNEL` and rerun the [default installer](#install-script) with the same install directories. After each switch, [verify the active path and edition](#3-verify-and-report). The Rust version contains `-preview-rs.` and its help identifies the Rust preview.
+
+The first release, `0.1.0-preview-rs.1`, needs one manual upgrade using the preview installer or GitHub download. In builds listing `check` and `update` in `mqttx --help`, `mqttx check` queries only the Rust preview feed. Run `mqttx update` to upgrade an official release in place. The command resolves symlinks, verifies the download and its version, and keeps other installations intact. Source, pull request and manual CI builds require a rebuild or a fresh official download. See [check and update](cli-rs/README.md#check-and-update).
 
 ### npm
 
