@@ -424,7 +424,7 @@ fn print_message(
 ) -> io::Result<()> {
     let topic = &m.topic_name;
     if clean {
-        return log::line(packet::clean(m, v5, decoded));
+        return log::raw_line(packet::clean(m, v5, decoded));
     }
     let label = |l: &str| {
         if log::tty() {

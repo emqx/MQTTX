@@ -87,3 +87,23 @@ jobs:
       - name: End-to-end checks with EMQX
         working-directory: tests/cli
         run: yarn test:live
+      - name: Check out the Node v1.14.1 compatibility baseline
+        if: matrix.edition == 'rust'
+        uses: actions/checkout@v4
+        with:
+          ref: 2dd631d4b642740dc2aeee70cc40d7e9314f8144
+          path: node-baseline
+          sparse-checkout: cli
+          persist-credentials: false
+      - name: Build Node v1.14.1
+        if: matrix.edition == 'rust'
+        working-directory: node-baseline/cli
+        run: |
+          yarn install --frozen-lockfile
+          yarn build
+      - name: Verify shared behavior against Node v1.14.1
+        if: matrix.edition == 'rust'
+        working-directory: tests/cli
+        run: |
+          baseline="$GITHUB_WORKSPACE/node-baseline/cli/bin/index.js"
+          MQTTX_TARGET=node MQTTX_NODE_BASELINE_BIN="$baseline" node --test dist/behavior.test.js

@@ -39,7 +39,7 @@ For the regular `mqttx` command, see [installation and switching](../INSTALL.md#
 The installer queries the EMQX website for `mqttx-cli-rs` versions and replaces
 its own edition in place. A manual GitHub download can be available before
 the website and installers are ready. Both editions read
-`~/.mqttx-cli/config`. The preview leaves that file unchanged. Check your
+`~/.mqttx-cli/config`. Only `mqttx init` writes that profile. Check your
 broker settings before trying the examples or starting a benchmark.
 
 ## Check and update
@@ -102,6 +102,7 @@ before it connects. Use both `--cert` and `--key` for mutual TLS. Use
 | --- | --- |
 | `check` | Look for a newer Rust preview without installing it |
 | `update` | Verify and replace an official Rust preview in place |
+| `init` | Write the shared INI profile |
 | `conn` | Credentials, will properties, keepalive and reconnection |
 | `pub` | QoS 0–2, retain, MQTT 5 properties, stdin, multiline input and payload formats |
 | `sub` | Multiple filters, subscription options, verbose output and JSON messages |
@@ -112,6 +113,39 @@ before it connects. Use both `--cert` and `--key` for mutual TLS. Use
 Common aliases include `-rp` for reconnect period, `-se` for session expiry,
 `-im` for message interval, `-up` and `-Cup` for user properties, `-si` for a
 subscription identifier and `-Wt` and `-Wm` for the will topic and message.
+
+## Connection defaults and saved commands
+
+Run `mqttx init` to create or replace `~/.mqttx-cli/config`. Both editions use
+this INI file. Choose `mqtt` or `mqtts`, enter the broker settings and press
+Enter to accept the displayed defaults. Setting `max_reconnect_times = 0`
+disables retries. In `[default]`, `output = log` adds UTC timestamps.
+`--debug` prints MQTT event names, reason codes and message sizes to stderr.
+The version line and `sub --output-mode clean` JSON stay machine-readable.
+
+All six connection and benchmark commands can save and load a separate
+JSON or YAML file. **The saved options and INI file can contain plaintext
+MQTT passwords.** Keep these files private and out of version control.
+A save runs the requested command, so both lines below publish a message.
+
+```sh
+mqttx pub -h 127.0.0.1 -t demo -m hello -so ./local.yaml
+mqttx pub -lo ./local.yaml -m goodbye
+```
+
+- `-lo` (`--load-options`) and `-so` (`--save-options`) default to
+  `./mqttx-cli-options.json`. Use `.yaml` or `.yml` for YAML.
+- Explicit flags override the current command's section. Remaining broker
+  defaults come from the INI file. Loading a section skips the INI username
+  and password. When changing host, port or transport, supply the credentials
+  for the new broker explicitly. Changing the username also clears the inherited password.
+- Saving replaces just the current section (`conn`, `pub`, `sub`, `benchConn`,
+  `benchPub` or `benchSub`) and preserves unrelated sections. Validation
+  happens before the save. A later broker refusal still leaves the saved
+  options available for the next run. Concurrent saves use an empty sibling
+  lock file named `.<filename>.mqttx-lock`. Leave it in place while saving.
+- Existing Node options files use numeric `mqttVersion` values of `4` for
+  MQTT 3.1.1 and `5` for MQTT 5. A single message remains a string.
 
 ## Read and write payload files
 
@@ -137,6 +171,19 @@ select `-f binary` unless you specify a format. In this mode, clean JSON
 includes the original bytes in both `payload.data` and `packet.payload.data`.
 Other extensions default to UTF-8 display text. File errors exit with status 1.
 
+## Migrating from Node v1.14.1
+
+See the [tested differences and migration examples](../tests/cli/compatibility.md)
+for the exact packets, saved values and exit behavior of both editions.
+
+| Scenario | Rust behavior and migration |
+| --- | --- |
+| MQTT 5 `--no-clean` | The protocol default expires the session at disconnect. Node v1.14.1 requests indefinite retention. Use `-i demo --no-clean -se 60` to retain the session for one minute, or `-se 4294967295` to request indefinite retention. |
+| Initial PUBLISH | Remove `--dup`. The SDK sets DUP for retransmission. Put `-si` on `sub` or `bench sub`. Only the server adds subscription identifiers to PUBLISH. |
+| User properties | A value such as `-up 'label: source: a'` retains the full `source: a`. |
+| Credentials | A password alone works with MQTT 5. Credentials are saved in plaintext by `-so`. Pass any replacement password explicitly when changing account or broker. |
+| Retries | An INI retry count of zero disables retries. If an MQTT 5 session is lost, an unconfirmed publication can have an unknown outcome. Check the receiver before retrying. |
+
 ## Scripts and failure handling
 
 - A successful one-shot publish exits with status 0. Invalid input, a rejected
@@ -146,7 +193,7 @@ Other extensions default to UTF-8 display text. File errors exit with status 1.
   Decimal and exponent notation use floating point. JSON output keeps large integers.
 - Recognized unsupported features exit with status 2 and a Node CLI hint. These
   include WebSocket, MQTT 3.1, SCRAM, Protobuf, Avro, `--split`, `--file-save`, batch mode,
-  `simulate`, `init` and `ls`.
+  `simulate` and `ls`.
 - In default mode, wait for `Subscribed to <topic>` before publishing. With
   `sub --output-mode clean`, stdout contains only JSON messages, including
   `topic`, `payload`, `packet.qos`, `packet.retain` and MQTT 5 properties.
@@ -206,6 +253,7 @@ against the same broker scenarios. The following points are useful for SDK revie
 | TCP and TLS failures | FlowSDK may report both as connection loss. Preserve the reported cause. Distinct error categories would let the CLI stop on permanent TLS errors without parsing text. |
 | Benchmark memory | `bench conn` and `bench pub` keep compact event queues and start with a 256-byte parser buffer per connection. It grows on demand. MQTT packet limits are unchanged. |
 | QoS 0 throughput | `bench pub` shares payload bytes and reuses one SDK publisher per client. Each publish still waits for its own local write before counting success. |
+| SCRAM | The Tokio client reuses CONNECT properties on automatic reconnect. A fresh authentication exchange and verification before session replay need SDK hooks. |
 | WebSocket | Follow [FlowSDK transport support](https://github.com/emqx/flowsdk/issues/63). Keep the Node hint until both transport and CLI tests pass. |
 
 The optional macOS script `scripts/bench-pub-compare.sh` requires the Node CLI

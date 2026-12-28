@@ -27,6 +27,8 @@ pub enum Cmd {
     Check,
     /// Upgrade this official Rust preview binary in place.
     Update,
+    /// Create or replace ~/.mqttx-cli/config interactively.
+    Init,
     /// Create a connection and connect to MQTT Broker.
     Conn(ConnCmd),
     /// Publish a message to a topic.
@@ -54,6 +56,17 @@ pub enum BenchCmd {
 /// Connection options shared by every command.
 #[derive(Args, Debug, Clone)]
 pub struct Common {
+    #[arg(long, value_name = "PATH", num_args = 0..=1, default_missing_value = "mqttx-cli-options.json", help = "load this command's JSON or YAML options (-lo), default ./mqttx-cli-options.json")]
+    pub load_options: Option<PathBuf>,
+    #[arg(long, value_name = "PATH", num_args = 0..=1, default_missing_value = "mqttx-cli-options.json", help = "save effective options including the plaintext password, then run (-so), default ./mqttx-cli-options.json")]
+    pub save_options: Option<PathBuf>,
+    #[arg(
+        long,
+        help = "print MQTT diagnostics to stderr without credentials or payloads"
+    )]
+    pub debug: bool,
+    #[arg(skip)]
+    pub snapshot: Option<std::sync::Arc<crate::options::Snapshot>>,
     #[arg(short = 'V', long, value_name = "5.0/3.1.1/3.1", default_value = "5", value_parser = ["5", "5.0", "3.1.1", "3.1"], help = "the MQTT version")]
     pub mqtt_version: String,
     /// Default comes from ~/.mqttx-cli/config, like the Node edition.

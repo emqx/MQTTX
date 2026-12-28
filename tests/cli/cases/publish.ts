@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { broker, knownNode, run } from '../harness'
+import { broker, knownNode, nodeV1141, run } from '../harness'
 
 for (const version of [4, 5] as const) {
   test('QoS 1 publishes stdin and waits for PUBACK, protocol ' + version, async (t) => {
@@ -62,6 +62,12 @@ for (const scenario of ['confirmed', 'resume', 'lost', 'disabled', 'v311'] as co
       assert.equal(sent[1].topic, sent[0].topic)
       assert.equal(sent[1].payload.toString(), sent[0].payload.toString())
     }
+    if (
+      nodeV1141 &&
+      scenario === 'lost' &&
+      knownNode(t, sent.length === 2 && !sent[1].dup && code === 0, 'v1.14.1 resends after MQTT 5 session loss')
+    )
+      return
     assert.equal(sent.length, resume ? 2 : 1)
     if (resume && knownNode(t, !sent[1].dup && code === 0, 'resumed PUBLISH lacks DUP')) return
     if (resume) assert.equal(sent[1].dup, true)

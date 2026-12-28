@@ -6,6 +6,7 @@ mod commands;
 mod config;
 mod connection_error;
 mod log;
+mod options;
 mod packet;
 mod payload;
 mod update;
@@ -18,6 +19,7 @@ fn main() {
     let code = match arguments::parse().cmd {
         Cmd::Check => update::run(false),
         Cmd::Update => update::run(true),
+        Cmd::Init => config::init(),
         Cmd::Conn(c) => {
             runtime = mqtt_runtime(false);
             runtime.block_on(commands::conn(c))

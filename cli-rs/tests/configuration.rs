@@ -1,0 +1,150 @@
+//! Exercise the real CLI with isolated profile and working directories.
+use std::fs;
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+
+fn run(home: &Path, args: &[&str], stdin: &str) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mqttx"))
+        .args(args)
+        .current_dir(home)
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stdin.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn no_secret(out: &Output) {
+    for pipe in [&out.stdout, &out.stderr] {
+        assert!(!String::from_utf8_lossy(pipe).contains("sentinel"));
+    }
+}
+
+#[test]
+fn init_validates_before_replacing_the_shared_profile() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join(".mqttx-cli/config");
+    let out = run(
+        dir.path(),
+        &["init"],
+        "log\nmqtts\nbroker\n\n0\nuser\nsentinel#;\\test\n",
+    );
+    assert!(out.status.success());
+    no_secret(&out);
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(text.contains("output = log"));
+    assert!(text.contains("protocol = mqtts"));
+    assert!(text.contains("port = 8883"));
+    assert!(text.contains("max_reconnect_times = 0"));
+    assert!(text.contains(r#"password = "sentinel#;\\test""#));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o077, 0);
+    }
+    for answers in [
+        "",
+        "\n\nhost\n0\n",
+        "\n\nhost\n65536\n",
+        "\n\nhost\n1883\ninvalid\n",
+    ] {
+        let out = run(dir.path(), &["init"], answers);
+        assert_eq!(out.status.code(), Some(1));
+        assert_eq!(fs::read_to_string(&file).unwrap(), text);
+        no_secret(&out);
+    }
+    for args in [
+        &["--version"][..],
+        &["pub", "--help", "-lo"],
+        &["init", "--help"],
+    ] {
+        let out = run(dir.path(), args, "");
+        assert!(out.status.success());
+        assert!(out.stderr.is_empty());
+        no_secret(&out);
+        if args[0] == "--version" {
+            assert_eq!(
+                String::from_utf8(out.stdout).unwrap().trim(),
+                env!("CARGO_PKG_VERSION")
+            );
+        }
+    }
+}
+
+#[test]
+fn rejects_broker_urls_without_disclosing_embedded_credentials() {
+    let home = tempfile::tempdir().unwrap();
+    let host = "mqtt://user:sentinel@localhost";
+    let options = home.path().join("options.json");
+    fs::write(
+        &options,
+        format!(r#"{{"pub":{{"hostname":"{host}","topic":"demo"}}}}"#),
+    )
+    .unwrap();
+    for flags in [
+        &["pub", "-h", host, "-t", "demo"][..],
+        &["pub", "-lo", "options.json"],
+    ] {
+        let out = run(home.path(), flags, "");
+        assert_eq!(out.status.code(), Some(1));
+        no_secret(&out);
+        assert!(String::from_utf8_lossy(&out.stderr).contains("hostname"));
+    }
+}
+
+#[test]
+fn init_write_failure_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(".mqttx-cli");
+    fs::write(&path, "unchanged").unwrap();
+    let out = run(dir.path(), &["init"], "\n\n\n\n\n\nsentinel\n");
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(fs::read_to_string(path).unwrap(), "unchanged");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Unable to initialize"));
+    no_secret(&out);
+}
+
+#[test]
+fn malformed_or_invalid_options_are_never_echoed_or_rewritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("mqttx-cli-options.json");
+    for invalid in [
+        r#"{"pub":{"password":"sentinel",}}"#,
+        r#"{"pub":{"topic":"test","qos":"sentinel"}}"#,
+        r#"{"pub":{"password":"sentinel"}}"#,
+        r#"{"pub":{"password":"sentinel","topic":"bad/#"}}"#,
+        r#"{"pub":{"password":"sentinel","topic":"test","otherFlag":true}}"#,
+        r#"{"sub":{"password":"sentinel"}}"#,
+    ] {
+        fs::write(&file, invalid).unwrap();
+        let out = run(dir.path(), &["pub", "-lo", "-so"], "");
+        assert_eq!(out.status.code(), Some(1));
+        no_secret(&out);
+        assert_eq!(fs::read_to_string(&file).unwrap(), invalid);
+    }
+    let out = run(dir.path(), &["pub", "-so", "-P", "sentinel"], "");
+    assert_eq!(out.status.code(), Some(1));
+    no_secret(&out);
+    assert_eq!(
+        fs::read_to_string(file).unwrap(),
+        r#"{"sub":{"password":"sentinel"}}"#
+    );
+    fs::write(dir.path().join("bad.yaml"), "pub:\n  password: [sentinel\n").unwrap();
+    let out = run(
+        dir.path(),
+        &["pub", "--load-options=bad.yaml", "--save-options"],
+        "",
+    );
+    assert_eq!(out.status.code(), Some(1));
+    no_secret(&out);
+}

@@ -2,13 +2,22 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
-import { broker, knownNode, run, target } from '../harness'
+import { setTimeout as delay } from 'node:timers/promises'
+import { broker, knownNode, nodeV1141, run, target } from '../harness'
 
 test('MQTT 5 passes a standalone password in CONNECT', async (t) => {
-  const { args, packets, waitForDisconnects } = await broker(t, 5, (p, peer) => {
+  const { args, packets, waitForDisconnects, connectedWithoutData } = await broker(t, 5, (p, peer) => {
     if (p.cmd === 'connect') peer.accept()
   })
   const child = run(t, ['pub', ...args, '-P', 'test-secret', '-t', 'shared/auth'])
+  if (nodeV1141) {
+    // At the tag TCP opens, but mqtt-packet writes no CONNECT. Check that
+    // exact state instead of treating a process timeout as a known issue.
+    await child.waitFor((out) => connectedWithoutData() && out.includes('Connecting'))
+    await Promise.race([child.exit(), delay(1000)])
+    assert.doesNotMatch(child.output(), /test-secret|Reconnecting/)
+    if (knownNode(t, connectedWithoutData() && child.running(), 'v1.14.1 opens TCP without writing CONNECT')) return
+  }
   const { code } = await child.exit()
   if (target === 'node' && code === 1) {
     assert.equal(await waitForDisconnects(), 0)

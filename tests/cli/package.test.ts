@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,7 +13,7 @@ assert.equal(target, 'rust')
 assert.ok(process.env.MQTTX_BIN, 'Point MQTTX_BIN at the staged executable')
 assert.ok(process.env.MQTTX_VERSION, 'Set MQTTX_VERSION to the expected crate version')
 
-test('the staged executable reports the expected version and exposes all eight commands', async (t) => {
+test('the staged executable reports the expected version and exposes all nine commands', async (t) => {
   for (const flag of ['-v', '--version']) {
     const { code, stdout, stderr } = await run(t, [flag]).exit()
     assert.equal(code, 0, stderr)
@@ -21,7 +21,7 @@ test('the staged executable reports the expected version and exposes all eight c
   }
   for (const prefix of [[], ['bench']]) {
     const commands = ['conn', 'pub', 'sub']
-    if (!prefix.length) commands.push('check', 'update')
+    if (!prefix.length) commands.push('check', 'update', 'init')
     for (const command of commands) {
       const { code, stdout, stderr } = await run(t, [...prefix, command, '--help']).exit()
       assert.equal(code, 0, stderr)
@@ -30,7 +30,7 @@ test('the staged executable reports the expected version and exposes all eight c
   }
 })
 
-test('failed updates preserve a disposable installation and profile', async (t) => {
+test('init and failed updates preserve a disposable installation and profile', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'mqttx package-'))
   const copy = join(dir, process.platform === 'win32' ? 'mqttx.exe' : 'mqttx')
   t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -71,9 +71,12 @@ test('failed updates preserve a disposable installation and profile', async (t) 
     const [code] = await once(child, 'close')
     return { code, output }
   }
-  const profile = join(dir, 'options.json')
-  const config = '{"pub":{"topic":"demo"}}'
-  writeFileSync(profile, config)
+  const init = await command('init', 'log\nmqtt\n127.0.0.1\n1883\n0\ntest\nfixture-only\n')
+  assert.equal(init.code, 0, init.output)
+  assert.doesNotMatch(init.output, /fixture-only/)
+  const profile = join(dir, '.mqttx-cli', 'config')
+  const config = readFileSync(profile, 'utf8')
+  assert.match(config, /max_reconnect_times = 0/)
   assert.equal(attempts.length, 0)
   const check = await command('check')
   assert.equal(check.code, 1, check.output)
