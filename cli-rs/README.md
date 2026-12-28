@@ -218,7 +218,10 @@ Use `--protobuf-path` (`-Pp`) with `--protobuf-message-name` (`-Pmn`), or
 directory and working directory. Use a qualified name such as
 `sensors.SensorData` to disambiguate messages. Protobuf uses its standard
 JSON mapping, including strings for 64-bit integer fields. Avro long values
-remain JSON integers.
+remain JSON integers. Decoded Avro JSON does not retain the selected union
+branch, and fixed-width byte arrays may fail to re-encode. For byte-exact
+replay, capture with `sub -f binary --file-save reading.bin` and publish
+with `pub --file-read reading.bin`, omitting `-Ap` in both commands.
 
 For publishing, `-f` runs first. The result must be valid JSON for the schema.
 On receipt, the schema decodes the message to JSON before `-f` is applied.

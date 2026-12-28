@@ -227,6 +227,31 @@ fn normalize_decimals(value: &mut Value, kind: &Kind) -> Result<(), String> {
             .iter_mut()
             .try_for_each(|v| normalize_decimals(v, kind))?,
         Value::Object(fields) => {
+            // Any inlines the payload fields, including their integer types.
+            // Resolve the final URL component in the same pool as prost.
+            if let Some(any) = kind
+                .as_message()
+                .filter(|m| m.full_name() == "google.protobuf.Any")
+            {
+                let (_, name) = fields
+                    .get("@type")
+                    .and_then(Value::as_str)
+                    .and_then(|url| url.rsplit_once('/'))
+                    .ok_or("Expected a Protobuf Any @type URL")?;
+                let embedded = any
+                    .parent_pool()
+                    .get_message_by_name(name)
+                    .ok_or_else(|| format!("Unknown Protobuf Any message '{name}'"))?;
+                // Any containing another Any puts that message under "value".
+                let payload = if embedded.full_name() == "google.protobuf.Any" {
+                    fields
+                        .get_mut("value")
+                        .ok_or("Missing nested Protobuf Any value")?
+                } else {
+                    value
+                };
+                return normalize_decimals(payload, &Kind::Message(embedded));
+            }
             for (name, v) in fields {
                 let field = kind.as_message().and_then(|m| {
                     if m.is_map_entry() {
@@ -248,6 +273,55 @@ fn normalize_decimals(value: &mut Value, kind: &Kind) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn protobuf_any_uses_the_embedded_message_for_integer_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("event.proto");
+        std::fs::write(
+            &path,
+            r#"
+            syntax = "proto3";
+            package sensor;
+            import "google/protobuf/any.proto";
+            import "google/protobuf/wrappers.proto";
+            message Reading { uint64 id = 1; string value = 2; }
+            message Event { google.protobuf.Any reading = 1; }
+        "#,
+        )
+        .unwrap();
+        let schema = Schema::Protobuf(protobuf_type(&path, "sensor.Event").unwrap());
+        let encode =
+            |reading: &str| schema.encode(format!(r#"{{"reading":{reading}}}"#).into_bytes(), None);
+        let body = encode(
+            r#"{"@type":"type.googleapis.com/sensor.Reading","id":9007199254740993.0,"value":"1.23e2"}"#,
+        ).unwrap();
+        let decoded = schema.decode(&body).unwrap().unwrap();
+        let fields: Value = serde_json::from_str(&decoded).unwrap();
+        assert_eq!(fields["reading"]["id"], "9007199254740993");
+        assert_eq!(fields["reading"]["value"], "1.23e2");
+        let quoted = encode(
+            r#"{"id":"9.007199254740993e15","@type":"type.googleapis.com/sensor.Reading","value":"1.23e2"}"#,
+        ).unwrap();
+        assert_eq!(body, quoted);
+
+        let nested = encode(r#"{
+            "@type":"type.googleapis.com/google.protobuf.Any",
+            "value":{"@type":"example.org/types/google.protobuf.UInt64Value","value":9007199254740993.0}
+        }"#).unwrap();
+        let decoded = schema.decode(&nested).unwrap().unwrap();
+        let fields: Value = serde_json::from_str(&decoded).unwrap();
+        assert_eq!(fields["reading"]["value"]["value"], "9007199254740993");
+        for invalid in [
+            r#"{"@type":"type.googleapis.com/sensor.Reading","id":18446744073709551616.0}"#,
+            r#"{"@type":"type.googleapis.com/sensor.Reading","id":1.0000000000000000001}"#,
+            r#"{"@type":"type.googleapis.com/sensor.Unknown","id":9007199254740993.0}"#,
+            r#"{"@type":"type.googleapis.com/google.protobuf.Any"}"#,
+            r#"{"id":9007199254740993.0}"#,
+        ] {
+            assert!(encode(invalid).is_err(), "{invalid}");
+        }
+    }
 
     #[test]
     fn protobuf_decimals_follow_the_field_type() {
