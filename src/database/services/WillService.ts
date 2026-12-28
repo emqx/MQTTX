@@ -34,7 +34,8 @@ export default class WillService {
       messageExpiryInterval: properties.messageExpiryInterval,
       contentType: properties.contentType,
       responseTopic: properties.responseTopic,
-      correlationData: properties.correlationData?.toString(),
+      // Null removes the saved value, while undefined would keep it
+      correlationData: properties.correlationData && properties.correlationData.toString(),
     }
     if (id) {
       return { ...data, id }
