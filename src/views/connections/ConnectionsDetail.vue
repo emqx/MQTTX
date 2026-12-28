@@ -456,12 +456,12 @@ const packetForLog = (packet: Packet) =>
     ? _.pick(packet, ['cmd', 'protocolVersion', 'clean', 'keepalive', 'sessionPresent', 'returnCode', 'reasonCode'])
     : packet
 
-/** The timed publish that a message belongs to. The message stops it when it fails */
+/** The timed publish that a message belongs to */
 interface PublishTimer {
-  /** The interval, or null before it starts */
-  id: number | null
-  /** Sent by the interval, so it must not go out after the interval has stopped */
-  repeat?: boolean
+  /** The interval that this message stops when it fails, or null before it starts */
+  id?: number | null
+  /** Asked right before sending, because the timed publish can be stopped while the history is saved */
+  cancelled?: () => boolean
 }
 
 type CommandType =
@@ -2012,7 +2012,10 @@ export default class ConnectionsDetail extends Vue {
         input = inspectBatchLines(message.payload, type)
         inspectedPayload = message.payload
       }
-      this.publishMessage({ ...message }, type, undefined, undefined, input, undefined, { id: timerId, repeat: true })
+      this.publishMessage({ ...message }, type, undefined, undefined, input, undefined, {
+        id: timerId,
+        cancelled: () => timerId !== this.sendTimeId,
+      })
     }, time * 1000)
     this.sendTimeId = timerId
   }
@@ -2065,7 +2068,14 @@ export default class ConnectionsDetail extends Vue {
       { payload, payloadType: type, connectionId } as HistoryMessagePayloadModel,
       { qos, topic, retain, batch: Boolean(message.batch), connectionId } as HistoryMessageHeaderModel,
     )
-    if (timer?.repeat && timer.id !== this.sendTimeId) return false
+    if (timer?.cancelled?.()) {
+      onResult?.(
+        new Error(
+          'Nothing was published: the timed publish was stopped or replaced, or another connection was opened.',
+        ),
+      )
+      return false
+    }
     // The record and the client follow the route only after the page has loaded them
     if (this.curConnectionId !== connectionId || this.record.id !== connectionId) {
       return fail(new Error(String(this.$t('connections.publishConnectionChanged'))))
@@ -2578,10 +2588,10 @@ export default class ConnectionsDetail extends Vue {
   private createConnectionView(): ConnectionView {
     const getConnectionId = (): string => this.curConnectionId
     const getRecord = (): ConnectionModel => this.record
-    const publish = (message: PublishDraft, type: PayloadType, timedIndex?: number) =>
+    const publish = (message: PublishDraft, type: PayloadType, timedIndex?: number, timer?: PublishTimer) =>
       new Promise<void>((resolve, reject) => {
         const onResult = (error?: Error) => (error ? reject(error) : resolve())
-        this.publishMessage(message, type, undefined, onResult, undefined, timedIndex).catch(reject)
+        this.publishMessage(message, type, undefined, onResult, undefined, timedIndex, timer).catch(reject)
       })
     return {
       get connectionId() {
@@ -2613,9 +2623,10 @@ export default class ConnectionsDetail extends Vue {
       publish,
       startTimedPublish: async (message, type, seconds, abortSignal) => {
         const startId = ++this.timedStartId
-        await publish({ ...message }, type, 1)
         // Opening another connection stops timed publishing as well
-        if (abortSignal?.aborted || startId !== this.timedStartId) {
+        const cancelled = () => !!abortSignal?.aborted || startId !== this.timedStartId
+        await publish({ ...message }, type, 1, { cancelled })
+        if (cancelled()) {
           throw new Error(
             'The first message was published, but timed publishing did not start: ' +
               'it was stopped or replaced, or another connection was opened.',

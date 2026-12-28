@@ -246,7 +246,7 @@ describe('Desktop batch message pipeline', () => {
         { topic: 'demo', payload: 'one\ntwo', qos: 1, retain: false, batch: true },
         'Plaintext',
         ...[undefined, undefined, undefined, undefined],
-        { id: 1, repeat: true },
+        { id: 1 },
       ),
     ).to.equal(false)
     expect(stopped).to.equal(true)
@@ -550,6 +550,23 @@ describe('Desktop batch message pipeline', () => {
         sent[0].done()
         expect(await pending).to.include('timed publishing did not start')
         expect(context.sendTimeId).to.equal(timer)
+      })
+    }
+
+    for (const [reason, interrupt] of [
+      ['stopped', () => view.stopTimedPublish()],
+      ['stopped together with the reply', (reply) => reply.abort()],
+    ] as [string, (reply: AbortController) => unknown][]) {
+      it(`sends nothing when timed publishing is ${reason} while the first message saves its history`, async () => {
+        const reply = new AbortController()
+        context.insertHistory = async () => void interrupt(reply)
+        const result = await Promise.race([
+          outcome(view.startTimedPublish(draft(), 'Plaintext', 60, reply.signal)),
+          settle().then(() => 'pending'),
+        ])
+        expect(sent).to.deep.equal([])
+        expect(result).to.include('Nothing was published')
+        expect(view.isTimedPublishing()).to.equal(false)
       })
     }
 
