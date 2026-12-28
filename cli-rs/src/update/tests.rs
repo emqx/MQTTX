@@ -302,6 +302,23 @@ fn replaces_running_copy() {
     assert!(version.status.success());
     assert_eq!(String::from_utf8(version.stdout).unwrap().trim(), CURRENT);
     assert_eq!(fs::read_to_string(&options).unwrap(), config);
+    if env::var_os("MQTTX_TEST_CANDIDATE").is_some() {
+        // Empty line input exercises the saved profile without using a broker.
+        let replay = Command::new(&launch)
+            .args(["pub", "-lo"])
+            .arg(&options)
+            .env("HOME", dir.path())
+            .env("USERPROFILE", dir.path())
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(
+            replay.status.success(),
+            "{}",
+            String::from_utf8_lossy(&replay.stderr)
+        );
+        assert!(String::from_utf8_lossy(&replay.stderr).contains("No messages to publish"));
+    }
 }
 
 #[cfg(windows)]

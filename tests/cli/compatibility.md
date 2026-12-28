@@ -22,3 +22,47 @@ in plaintext with `-so`. Keep those files private.
 The development Node build at `2a998b76` also printed the CONNECT password
 on stderr with `--debug`. The tag and Rust did not in these cases. Avoid
 enabling that diagnostic on the affected build with live credentials.
+
+## Line input, files and schemas
+
+The [message cases](cases/messages.ts) compare bytes before decoding and
+separately check clean output, the raw packet and any saved file.
+Terminate the final piped line with a newline on Node. Otherwise CONNECT
+can complete before its last line reaches the publish queue. Rust waits
+for EOF and also tests input without a final newline.
+
+| Case | Observed on the tag | Rust behavior and migration |
+| --- | --- | --- |
+| Piped hex | All three line-mode spellings send the literal text `00 ff`. | Rust sends two bytes, `00 ff`. Omit `-f hex` for literal text. |
+| Empty pipe and invalid JSON | Empty input opens a connection and can wait indefinitely. An invalid third line with `-f json` is published verbatim after the first line. | Empty input exits successfully without CONNECT. Rust checks every piped line first and reports line 3 without publishing a prefix. |
+| Numbered captures | `other-my.trace(10).bin` advances the counter for `my.trace.bin`. | Only the matching stem, decimal counter and extension count. With `my.trace(5).bin` present, Rust creates `(6)` and `(7)`. A signed suffix such as `(+20)` is unrelated. |
+| Raw text capture | Saving `00 ff 80` to a new `.txt` replaces invalid UTF-8 bytes with two replacement characters. | Rust saves the original bytes by default. Use `-f binary` explicitly for byte-for-byte captures across editions. |
+| Protobuf line input and output | Piped Base64 text bypasses both format conversion and encoding. The saved JSON decodes correctly, but clean `payload` comes from the wire bytes. | Rust decodes Base64 then encodes the message. Read the decoded result from `payload` and the raw bytes from `packet.payload.data`. |
+| Avro line input and output | The same pipe and clean-output behavior occurs with a binary Avro datum. | The schema applies per line. Use one Base64-encoded JSON value per line with `-f base64`. The raw packet remains available. |
+| Invalid flags and paths | Partial Protobuf flags can be ignored. Both schemas select Protobuf. Unknown types, a malformed Avro schema and a missing directory fail after connecting. | Supply both Protobuf flags or only an Avro path. Create output directories first. Rust rejects all these inputs before CONNECT. Both editions reject simultaneous save and append flags. |
+| Protobuf integer IDs | Numeric `uint64` maximum and maximum plus one both encode as zero. `9007199254740993.0` loses one. | Rust preserves exact integers including integral decimal and exponent forms and rejects overflow and fractional IDs. Keep large IDs out of JavaScript floating-point conversions. |
+| Quoted Protobuf IDs | The tag rejects quoted decimal and exponent forms after CONNECT. | Rust accepts exact integral forms such as `"9.007199254740993e15"` for integer fields. Ordinary strings are unchanged. |
+| Avro integer limits | The largest signed `long` rounds on input and is rejected in both directions. | Rust round-trips `9223372036854775807`. Use an integer-preserving JSON reader. Both editions reject values beyond `int` and `long`. |
+| Malformed payload | A Protobuf string declaring six bytes with only `hi` available is saved as `hi`. Both decoders reject trailing Avro data. | Rust refuses both without writing a decoded file. Fix the producer's field length or frame boundary. |
+| Required proto2 fields | A missing required field inside a repeated message fails after publisher CONNECT. Both receivers reject the invalid message. | Rust validates every element before connecting. Populate the required field in each nested record. |
+
+## Topic aliases
+
+See the [alias cases](cases/alias.ts).
+
+| Case | Observed on the tag | Rust behavior and migration |
+| --- | --- | --- |
+| `pub` without an outgoing alias allowance | With no advertised maximum, QoS 1 sends no PUBLISH and remains pending until the peer disconnects. | Rust reports the zero limit. Omit `-ta` unless the broker grants an outgoing alias. |
+| `bench pub` without an outgoing alias allowance | The same missing allowance leaves the benchmark at zero until the connection closes. | Rust fails explicitly. `--topic-alias-maximum` advertises the incoming limit and cannot increase the broker's allowance. |
+| MQTT 3.1.1 aliases | Explicit aliases including zero and 65536 are ignored and the publication succeeds. | Rust rejects the option before CONNECT. Remove `-ta` for 3.1.1 or use MQTT 5 with an allowed alias. |
+
+## Other regression checks
+
+- The [argument cases](cases/arguments.ts) show the tag sending DUP on
+  QoS 0 and a Subscription Identifier in client PUBLISH. Remove `--dup` and
+  put `-si` on the subscriber. The tag also sends alias zero with MQTT 5.
+  The development build no longer sends those invalid packets. See
+  [MQTT 5 sections 3.3.1, 3.3.2 and 3.3.4](https://docs.oasis-open.org/mqtt/mqtt/v5.0/os/mqtt-v5.0-os.html).
+- Dropping the first connection confirms that both Node builds retry despite
+  an INI limit of zero. Rust stops after the first connection. For portable
+  scripts, use `-rp 0` to disable reconnect.

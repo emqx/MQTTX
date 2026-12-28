@@ -39,8 +39,13 @@ fn alias(flag: &str) -> &str {
         "-Wcd" => "--will-correlation-data",
         "-Wup" => "--will-user-properties",
         "-im" => "--message-interval",
+        "-lm" => "--line-mode",
+        "-Pp" => "--protobuf-path",
+        "-Pmn" => "--protobuf-message-name",
+        "-Ap" => "--avsc-path",
         "-pf" => "--payload-format-indicator",
         "-rt" => "--response-topic",
+        "-ta" => "--topic-alias",
         "-cd" => "--correlation-data",
         "-ct" => "--content-type",
         "-nl" => "--no_local",
@@ -73,18 +78,7 @@ fn node_option(flag: &str) -> bool {
             | "--batch-negotiate"
             | "--batch-max-items"
             | "--batch-max-bytes"
-            | "--file-save"
             | "--split"
-            | "-lm"
-            | "--line-mode"
-            | "-ta"
-            | "--topic-alias"
-            | "-Pp"
-            | "--protobuf-path"
-            | "-Pmn"
-            | "--protobuf-message-name"
-            | "-Ap"
-            | "--avsc-path"
     )
 }
 

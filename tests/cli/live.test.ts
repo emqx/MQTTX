@@ -1,12 +1,35 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import test from 'node:test'
-import { run } from './harness'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test, { type TestContext } from 'node:test'
+import { run, runPeer } from './harness'
 
 // These checks publish only on loopback and use a unique namespace per run.
 const prefix = 'mqttx-test/' + randomUUID()
 const tcp = process.env.MQTTX_PORT ?? '1883'
 const tls = process.env.MQTTX_TLS_PORT ?? '8883'
+
+function directory(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), 'mqttx-live-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+async function capture(t: TestContext, filter: string, args: string[]) {
+  const sub = runPeer(t, ['sub', ...args, '-t', filter, '-q', '1', '--debug'])
+  await sub.waitFor((out) => out.includes('Subscribed to ' + filter))
+  // MQTT.js writes files from the message handler, before it sends PUBACK.
+  // Wait for the write trace as well so teardown cannot interrupt that handler.
+  return (count = 1) =>
+    sub.waitFor((out) => {
+      if (sub.stdout.match(/received_at:/g)?.length !== count) return false
+      if (out.includes('[debug] SUBACK')) return true
+      const acks = out.split(/(?:sendPacket|_writePacket) :: packet: \{\s*cmd: 'puback'/).slice(1)
+      return acks.length === count && acks.every((ack) => ack.includes('writeToStream result true'))
+    })
+}
 
 for (const version of ['3.1.1', '5.0']) {
   for (const transport of ['mqtt', 'mqtts']) {
@@ -23,6 +46,42 @@ for (const version of ['3.1.1', '5.0']) {
       assert.equal((await pub.exit()).code, 0, pub.output())
       await sub.waitFor(() => sub.stdout.includes('live-message'))
     })
+
+    test(version + ' ' + transport + ' line mode delivers separate files', async (t) => {
+      const dir = directory(t)
+      const first = join(dir, 'line.bin')
+      const second = join(dir, 'line(1).bin')
+      const dest = topic + '/lines'
+      const delivered = await capture(t, dest, [...args, '--file-save', first])
+      const pub = run(t, ['pub', ...args, '-t', dest, '-q', '1', '-lm'], undefined, 'hello\nworld\n')
+      assert.equal((await pub.exit()).code, 0, pub.output())
+      await delivered(2)
+      assert.equal(readFileSync(first, 'utf8'), 'hello')
+      assert.equal(readFileSync(second, 'utf8'), 'world')
+    })
+
+    for (const codec of ['Protobuf', 'Avro']) {
+      test(version + ' ' + transport + ' ' + codec + ' round trip', async (t) => {
+        const dir = directory(t)
+        const proto = codec === 'Protobuf'
+        const schema = join(dir, proto ? 'sensor.proto' : 'sensor.avsc')
+        const file = join(dir, 'decoded.json')
+        writeFileSync(
+          schema,
+          proto
+            ? 'syntax="proto3"; message Sensor { int32 id=1; string name=2; }'
+            : '{"type":"record","name":"Sensor","fields":[{"name":"id","type":"int"},{"name":"name","type":"string"}]}',
+        )
+        const dest = topic + '/' + codec
+        const format = proto ? ['-Pp', schema, '-Pmn', 'Sensor'] : ['-Ap', schema]
+        const delivered = await capture(t, dest, [...args, ...format, '--file-write', file])
+        const message = { id: 7, name: '锅炉-A' }
+        const pub = run(t, ['pub', ...args, ...format, '-t', dest, '-q', '1', '-m', JSON.stringify(message)])
+        assert.equal((await pub.exit()).code, 0, pub.output())
+        await delivered()
+        assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), message)
+      })
+    }
 
     test(version + ' ' + transport + ' bench connects, publishes and counts deliveries', async (t) => {
       const bench = [...args, '-c', '2', '-i', '0']

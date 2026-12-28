@@ -551,6 +551,7 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
         Ok(bytes) => Bytes::from(bytes),
         Err(e) => return exit_err(&e),
     };
+    let has_alias = c.props.topic_alias.is_some();
     let (count, limit, max_inflight) = (p.opts.count, c.limit, c.max_inflight as usize);
     stats.line(format_args!(
         "❯  Starting publish benchmark, connections: {count}, req interval: {}ms, message interval: {}ms",
@@ -559,11 +560,11 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
     let common = Arc::new(p.common.clone());
     let username = p.common.username.clone();
     let start = spawn_all(&p, stats, |i, id, client, mut el| {
-        let (stats, common, opts, body) = (stats.clone(), common.clone(), opts.clone(), body.clone());
+        let (stats, common, mut opts, body) = (stats.clone(), common.clone(), opts.clone(), body.clone());
         let topic = topic_for(&c.topic, i, &id, username.as_deref());
         async move {
             let mut state = ConnectionState::default();
-            let mut publish = client.bench_publisher(&topic, body, &opts);
+            let mut publish = client.bench_publisher(&topic, opts.qos);
             let mut tick = interval(period);
             tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
             let mut pending = FuturesUnordered::new();
@@ -580,7 +581,16 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
                         stats.settle(result, limit);
                     }
                     event = el.poll() => match event {
-                        Ok(Event::ConnAck { .. }) => {
+                        Ok(Event::ConnAck { properties, .. }) => {
+                            if has_alias {
+                                if state.seen_connack {
+                                    Arc::make_mut(&mut opts).clear_alias();
+                                } else if let Err(e) = opts.check_alias(&properties) {
+                                    log::fail(&format!("Client ID: {id}, {e}"));
+                                    stats.stop();
+                                    return;
+                                }
+                            }
                             if started {
                                 resume_publishing(&mut tick);
                             } else {
@@ -612,7 +622,7 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>) -> i32 {
                     _ = tick.tick(), if started && state.online && inflight < max_inflight
                         && (limit == 0 || stats.reserved.load(Relaxed) < limit) => {
                         if stats.reserve(limit) {
-                            match publish() {
+                            match publish(body.clone(), &opts) {
                                 Ok(operation) => pending.push(operation.finish()),
                                 Err(e) => stats.settle(Err(PublishFailure::Failed(e)), limit),
                             }

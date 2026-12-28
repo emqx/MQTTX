@@ -57,8 +57,6 @@ test('Rust preview gives a Node hint for unsupported features', { skip: target !
     ['conn', '-V', '3.1'],
     ['pub', '-t', 'x', '-b'],
     ['bench', 'pub', '-t', 'x', '--file-read', 'messages.txt', '--split'],
-    ['sub', '-t', 'x', '--file-save', 'data.bin'],
-    ['sub', '-t', 'x', '--protobuf-path', 'data.proto'],
     ['conn', '-am', 'SCRAM-SHA-256'],
   ]) {
     const cli = run(t, args)

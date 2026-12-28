@@ -53,7 +53,7 @@ MQTTX_TARGET=node MQTTX_NODE_BASELINE_BIN="$node_tag" yarn test
 `MQTTX_NODE_BASELINE_BIN` selects the tagged CLI and its historical expectations.
 Use `MQTTX_BIN` for the development CLI. Only the tagged run accepts the
 password-only TCP stall, replay after MQTT 5 session loss and the older
-handling of subscription identifiers. A TODO means the test
+handling of subscription identifiers and aliases. A TODO means the test
 executed and matched a specific known Node outcome. A skip means it did
 not execute. On Unix the only Rust-specific behavior case is the hint for
 unsupported features. Binary installation and upgrade checks live separately.
@@ -70,13 +70,24 @@ docker run --rm -d --name mqttx-cli-tests -p 127.0.0.1:1883:1883 -p 127.0.0.1:88
 docker exec mqttx-cli-tests emqx ctl status
 MQTTX_TARGET=rust yarn test:live
 MQTTX_TARGET=node yarn test:live
+# With the builds from the previous section, also test both directions
+MQTTX_TARGET=rust MQTTX_PEER_BIN="$node_tag" yarn test:live
+MQTTX_TARGET=node MQTTX_NODE_BASELINE_BIN="$node_tag" MQTTX_PEER_BIN="$rust" yarn test:live
 docker stop mqttx-cli-tests
 ```
 
 For each combination of MQTT 3.1.1 or 5.0 and TCP or TLS, the live suite
 checks `conn`, `pub` and `sub` with a QoS 2 delivery. It then checks
 `bench conn`, `bench pub` and `bench sub` with two clients and a global
-limit of 12 QoS 1 messages. Timing and peak throughput are machine dependent.
+limit of 12 QoS 1 messages. These two checks always use the target edition.
+
+Three more cases per combination use `MQTTX_PEER_BIN` for the subscriber
+when set. They check line input with numbered files, Protobuf and Avro.
+The file cases also wait for MQTT.js to write PUBACK before stopping a Node
+subscriber. A file can already exist while its message handler is running.
+For an isolated run, compare `emqx ctl broker metrics` before and after.
+Expect 68 PUBLISH packets received, delivered and acknowledged, 64 at QoS 1
+and four at QoS 2. Timing and peak throughput are machine dependent.
 
 ### Test a release binary
 
@@ -94,7 +105,7 @@ MQTTX_TARGET=rust MQTTX_BIN="$PWD/../../cli-rs/target/release/mqttx" \
 ```
 
 The [native upgrade tests](../../cli-rs/src/update/tests.rs) replace a running
-test copy with a real candidate, then launch it to check its version. Run from
+test copy with a real candidate, then launch it using saved options. Run from
 `cli-rs/` after a release build.
 
 ```sh

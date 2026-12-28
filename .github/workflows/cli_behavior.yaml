@@ -101,9 +101,12 @@ jobs:
         run: |
           yarn install --frozen-lockfile
           yarn build
-      - name: Verify shared behavior against Node v1.14.1
+      - name: Verify the baseline and both directions of Rust and Node interoperability
         if: matrix.edition == 'rust'
         working-directory: tests/cli
         run: |
           baseline="$GITHUB_WORKSPACE/node-baseline/cli/bin/index.js"
+          rust="$GITHUB_WORKSPACE/cli-rs/target/debug/mqttx"
           MQTTX_TARGET=node MQTTX_NODE_BASELINE_BIN="$baseline" node --test dist/behavior.test.js
+          MQTTX_TARGET=node MQTTX_NODE_BASELINE_BIN="$baseline" MQTTX_PEER_BIN="$rust" node --test dist/live.test.js
+          MQTTX_TARGET=rust MQTTX_PEER_BIN="$baseline" node --test dist/live.test.js

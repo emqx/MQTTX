@@ -2,15 +2,12 @@
 use crate::cli::{Common, ConnCmd, PubCmd, PublishProps, Session, SubCmd, SubscribeOpts};
 use crate::client::{self, Client, Conn, Event, EventLoop, PublishOptions};
 use crate::connection_error::PollError;
-use crate::{config, log, packet, payload};
+use crate::schema::Schema;
+use crate::{config, log, payload};
 use bytes::Bytes;
-use flowsdk::{
-    mqtt_client::MqttMessage,
-    mqtt_serde::mqttv5::{subscribe::TopicSubscription, Property},
-};
+use flowsdk::mqtt_serde::mqttv5::{subscribe::TopicSubscription, Property};
 use std::collections::HashMap;
-use std::fs::OpenOptions;
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, IsTerminal};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt};
 
@@ -95,6 +92,9 @@ fn exit_hint() -> tokio::task::JoinHandle<()> {
 }
 
 pub fn publish_options(props: &PublishProps, v5: bool) -> Result<PublishOptions, String> {
+    if !v5 && props.topic_alias.is_some() {
+        return Err("--topic-alias requires MQTT 5.0.".into());
+    }
     let users = client::user_properties(&props.user_properties)?;
     let mut properties = Vec::new();
     if v5 {
@@ -108,6 +108,7 @@ pub fn publish_options(props: &PublishProps, v5: bool) -> Result<PublishOptions,
                 .message_expiry_interval
                 .map(Property::MessageExpiryInterval),
         );
+        properties.extend(props.topic_alias.map(Property::TopicAlias));
         properties.extend(props.response_topic.clone().map(Property::ResponseTopic));
         properties.extend(
             props
@@ -220,7 +221,7 @@ pub async fn publish_body(props: &PublishProps, message: String) -> Result<Vec<u
 }
 
 /// Validate one-shot payloads before opening a connection with a potential Will.
-async fn bodies(c: &mut PubCmd) -> Result<Vec<Vec<u8>>, String> {
+async fn bodies(c: &mut PubCmd, schema: &Schema) -> Result<Vec<Vec<u8>>, String> {
     let body = if c.stdin {
         let mut buf = vec![];
         tokio::io::stdin()
@@ -228,35 +229,59 @@ async fn bodies(c: &mut PubCmd) -> Result<Vec<Vec<u8>>, String> {
             .await
             .map_err(|e| e.to_string())?;
         if c.multiline {
-            // Piped multiline input sends UTF-8 lines directly, ignoring -f.
-            let text = String::from_utf8_lossy(&buf);
-            return Ok(text
-                .lines()
-                .filter(|line| !line.is_empty())
-                .map(|line| line.as_bytes().to_vec())
-                .collect());
+            // Validate every non-empty line before connecting. Split on bytes
+            // so raw input survives even if it is not UTF-8.
+            return buf
+                .split_inclusive(|byte| *byte == b'\n')
+                .enumerate()
+                .filter_map(|(index, line)| {
+                    let line = match line.strip_suffix(b"\n") {
+                        Some(line) => line.strip_suffix(b"\r").unwrap_or(line),
+                        None => line,
+                    };
+                    (!line.is_empty()).then_some((index + 1, line))
+                })
+                .map(|(n, line)| {
+                    schema
+                        .encode(line.to_vec(), c.format.as_deref())
+                        .map_err(|e| format!("Line {n}: {e}"))
+                })
+                .collect();
         }
         buf
     } else {
         publish_body(&c.props, std::mem::take(&mut c.message)).await?
     };
-    match c.format.as_deref() {
-        None | Some("binary") => Ok(vec![body]),
-        Some(format) => Ok(vec![payload::encode(&body, Some(format))?]),
-    }
+    Ok(vec![schema.encode(body, c.format.as_deref())?])
 }
 
 async fn send_message(
     client: &Client,
     el: &mut EventLoop,
     topic: &str,
-    body: Vec<u8>,
+    body: Bytes,
     opts: &PublishOptions,
     common: &Common,
+    reconnected: &mut bool,
 ) -> Result<(), String> {
     let mut retry = Retry::new(common);
+    // A topic alias belongs to its original connection. FlowSDK strips it on
+    // replay; drop it for subsequent commands that have yet to be queued too.
+    let mut current;
+    let opts = if *reconnected
+        && opts
+            .properties
+            .iter()
+            .any(|p| matches!(p, Property::TopicAlias(_)))
+    {
+        current = opts.clone();
+        current.clear_alias();
+        &current
+    } else {
+        opts
+    };
     // Submit once. Only the SDK can continue this particular QoS exchange.
-    let publication = client.publish(topic, Bytes::from(body), opts)?;
+    let publication = client.publish(topic, body, opts)?;
     let finish = publication.finish();
     tokio::pin!(finish);
     loop {
@@ -264,6 +289,7 @@ async fn send_message(
             biased;
             result = &mut finish => return result.map_err(|e| e.to_string()),
             event = el.poll() => if let Err(e) = event {
+                *reconnected = true;
                 if common.clean || opts.qos == 0 || !retry.again(&e, false) {
                     return Err(client::PublishFailure::Unknown(e.to_string()).to_string());
                 }
@@ -286,11 +312,43 @@ fn idle_event(event: Result<Event, PollError>, online: bool, retry: &mut Retry) 
     }
 }
 
+fn publish_session(c: &PubCmd) -> Session {
+    Session {
+        keepalive: c.keepalive,
+        connect_user_properties: c.conn_user_properties.clone(),
+        req_response_info: c.req_response_info,
+        inflight: 32,
+        compact: false,
+    }
+}
+
+fn empty_publish(c: &PubCmd, conn: &Conn, message: &str) -> i32 {
+    if c.common.save_options.is_some() {
+        if let Err(e) = client::prepare(&c.common, &publish_session(c), conn) {
+            return exit_err(&e);
+        }
+    }
+    log::success(message);
+    0
+}
+
 pub async fn publish(mut c: PubCmd) -> i32 {
     let conn = match resolve(&mut c.common, c.client_id.clone()) {
         Ok(v) => v,
         Err(e) => return exit_err(&e),
     };
+    let opts = match publish_options(&c.props, conn.v5) {
+        Ok(v) => v,
+        Err(e) => return exit_err(&e),
+    };
+    let schema = match Schema::load(&c.schema) {
+        Ok(schema) => schema,
+        Err(e) => return exit_err(&e),
+    };
+    if c.line_mode {
+        c.stdin = true;
+        c.multiline = true;
+    }
     // File input takes precedence even on an interactive terminal with -s -M.
     if c.props.file_read.is_some() {
         c.stdin = false;
@@ -300,22 +358,15 @@ pub async fn publish(mut c: PubCmd) -> i32 {
     let messages = if interactive {
         Vec::new()
     } else {
-        match bodies(&mut c).await {
+        match bodies(&mut c, &schema).await {
+            Ok(v) if v.is_empty() => {
+                return empty_publish(&c, &conn, "No messages to publish");
+            }
             Ok(v) => v,
             Err(e) => return exit_err(&e),
         }
     };
-    let opts = match publish_options(&c.props, conn.v5) {
-        Ok(v) => v,
-        Err(e) => return exit_err(&e),
-    };
-    let session = Session {
-        keepalive: c.keepalive,
-        connect_user_properties: c.conn_user_properties.clone(),
-        req_response_info: c.req_response_info,
-        inflight: 32,
-        compact: false,
-    };
+    let session = publish_session(&c);
     let (client, mut el) = match client::create(&c.common, &session, &conn).await {
         Ok(v) => v,
         Err(e) => return exit_err(&e),
@@ -328,8 +379,13 @@ pub async fn publish(mut c: PubCmd) -> i32 {
         match el.poll().await {
             Ok(Event::ConnAck {
                 response_information,
+                properties,
                 ..
             }) => {
+                if let Err(e) = opts.check_alias(&properties) {
+                    client.disconnect().await;
+                    return exit_err(&e);
+                }
                 log::success(if interactive {
                     "Connected, input and press Enter to publish"
                 } else {
@@ -347,6 +403,7 @@ pub async fn publish(mut c: PubCmd) -> i32 {
             }
         }
     }
+    let mut reconnected = false;
     if interactive {
         let _hint = exit_hint();
         let mut online = true;
@@ -356,38 +413,46 @@ pub async fn publish(mut c: PubCmd) -> i32 {
                 // Leave input unread until there is a connection to publish it on.
                 result = lines.next_line(), if online => match result {
                     Ok(Some(line)) => {
-                        let body = match payload::encode(line.trim().as_bytes(), c.format.as_deref()) {
+                        let body = match schema.encode(line.trim().as_bytes().to_vec(), c.format.as_deref()) {
                             Ok(body) => body,
                             Err(e) => {
                                 client.disconnect().await;
                                 return exit_err(&e);
                             }
                         };
-                        if let Err(e) = send_message(&client, &mut el, &c.topic, body, &opts, &c.common).await { return exit_err(&e) }
+                        if let Err(e) = send_message(&client, &mut el, &c.topic, body.into(), &opts, &c.common, &mut reconnected).await { return exit_err(&e) }
                     }
                     Ok(None) => break,
                     Err(e) => return exit_err(&e.to_string()),
                 },
                 event = el.poll() => match idle_event(event, online, &mut retry) {
-                    Some(now) => online = now,
+                    Some(now) => {
+                        reconnected |= !now;
+                        online = now;
+                    }
                     None => return 1,
                 },
             }
         }
     } else {
         let count = messages.len();
-        if multiline && count == 0 {
-            // Node remains connected if piped input contained no non-empty lines.
-            while idle_event(el.poll().await, true, &mut retry).is_some() {}
-            return 1;
-        }
         if multiline {
             log::wait(&format!("Publishing {count} messages..."));
         } else {
             log::wait("Message publishing...");
         }
         for body in messages {
-            if let Err(e) = send_message(&client, &mut el, &c.topic, body, &opts, &c.common).await {
+            if let Err(e) = send_message(
+                &client,
+                &mut el,
+                &c.topic,
+                body.into(),
+                &opts,
+                &c.common,
+                &mut reconnected,
+            )
+            .await
+            {
                 return exit_err(&e);
             }
         }
@@ -399,75 +464,6 @@ pub async fn publish(mut c: PubCmd) -> i32 {
     }
     client.disconnect().await;
     0
-}
-
-fn decode_message(m: &MqttMessage, format: Option<&str>) -> Option<String> {
-    match payload::decode(&m.payload, format) {
-        Ok(v) => v,
-        Err(e) => {
-            if e.starts_with("SyntaxError:") {
-                log::fail(&e);
-            } else {
-                log::fail(&format!("Error: {e}"));
-            }
-            Some(String::from_utf8_lossy(&m.payload).into_owned())
-        }
-    }
-}
-
-fn print_message(
-    m: &MqttMessage,
-    decoded: Option<&str>,
-    clean: bool,
-    verbose: bool,
-    v5: bool,
-) -> io::Result<()> {
-    let topic = &m.topic_name;
-    if clean {
-        return log::raw_line(packet::clean(m, v5, decoded));
-    }
-    let label = |l: &str| {
-        if log::tty() {
-            format!("\x1b[32m{l}\x1b[39m")
-        } else {
-            l.to_string()
-        }
-    };
-    let mut items = vec![];
-    if verbose {
-        items.push(format!(
-            "{}: {}",
-            label("mqtt-packet"),
-            packet::verbose(m, v5)
-        ));
-    }
-    items.push(format!("{}: {}", label("received_at"), log::iso_now()));
-    items.push(format!("{}: {topic}", label("topic")));
-    items.push(format!("{}: {}", label("qos"), m.qos));
-    items.push(format!(
-        "{}: {}",
-        label("size"),
-        log::format_bytes(m.payload.len())
-    ));
-    if m.retain {
-        items.push(format!("{}: true", label("retain")));
-    }
-    if let Some(users) = packet::user_properties(&m.properties) {
-        items.push(format!("{}: {}", label("userProperties"), users));
-    }
-    let head = items.join(", ");
-    match decoded {
-        Some(s) => log::line(format_args!("{head}\n{s}\n")),
-        None => {
-            let preview = &m.payload[..m.payload.len().min(50)];
-            let suffix = if preview.len() < m.payload.len() {
-                " …"
-            } else {
-                ""
-            };
-            log::line(format_args!("{head}\n{preview:02x?}{suffix}\n"))
-        }
-    }
 }
 
 pub fn valid_filter(filter: &str, v5: bool) -> bool {
@@ -492,18 +488,10 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
         Ok(users) => users,
         Err(e) => return exit_err(&e),
     };
-    let mut output = if let Some(path) = &c.file_write {
-        if c.format.is_none() && payload::binary_file(path) {
-            c.format = Some("binary".into());
-        }
-        match OpenOptions::new().create(true).append(true).open(path) {
-            Ok(file) => Some((path, file)),
-            Err(e) => return exit_err(&format!("Cannot open {}: {e}", path.display())),
-        }
-    } else {
-        None
+    let mut output = match crate::subscription::Output::new(&c) {
+        Ok(output) => output,
+        Err(e) => return exit_err(&e),
     };
-    let delimiter = c.delimiter.as_deref().unwrap_or("\n").as_bytes();
     let session = Session {
         keepalive: 30,
         connect_user_properties: c.conn_user_properties.clone(),
@@ -530,6 +518,7 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
             Ok(Event::ConnAck {
                 response_information,
                 session_present,
+                ..
             }) => {
                 if !session_present {
                     pending_qos2.clear();
@@ -604,29 +593,13 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
                 continue;
             }
         };
-        let decoded = decode_message(&message, c.format.as_deref());
-        if let Some((path, file)) = &mut output {
-            // The default display is lossy UTF-8. Keep the original bytes in the file.
-            let bytes = match (&c.format, &decoded) {
-                (Some(_), Some(text)) => text.as_bytes(),
-                _ => &message.payload[..],
-            };
-            if let Err(e) = file
-                .write_all(bytes)
-                .and_then(|_| file.write_all(delimiter))
-            {
-                drop(el);
-                client.disconnect().await;
-                return exit_err(&format!("Cannot append to {}: {e}", path.display()));
-            }
-        }
-        if let Err(e) = print_message(&message, decoded.as_deref(), clean, c.verbose, conn.v5) {
+        if let Err(e) = output.show(&message, conn.v5) {
             // Release the SDK event handler if it is waiting on a full queue.
             drop(el);
             client.disconnect().await;
             return match e.kind() {
                 io::ErrorKind::BrokenPipe => 0,
-                _ => exit_err(&format!("Cannot write to stdout: {e}")),
+                _ => exit_err(&e.to_string()),
             };
         }
     }
