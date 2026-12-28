@@ -1,8 +1,8 @@
 <template>
   <div
-    ref="messageListBox"
     class="message-list messages-display"
     :style="{ height: `${height}px`, marginTop: `${marginTop}px` }"
+    @scroll="scrollTop = $event.target.scrollTop"
   >
     <span v-show="showLoadingIcon" class="loading-icon"><i class="el-icon-loading"></i></span>
     <template>
@@ -122,25 +122,6 @@ export default class MessageList extends Vue {
       }
       return { ...msg, color: '' } as MessageModel
     })
-  }
-
-  private getScrollBox() {
-    return this.$refs.messageListBox as Element
-  }
-
-  private getScrollOffsetToTop() {
-    this.scrollTop = this.getScrollBox().scrollTop
-  }
-
-  private mounted() {
-    this.$nextTick(() => {
-      const scrollRef = this.getScrollBox()
-      scrollRef.addEventListener('scroll', this.getScrollOffsetToTop)
-    })
-  }
-
-  private beforeDestroy() {
-    this.getScrollBox().removeEventListener('scroll', this.getScrollOffsetToTop)
   }
 }
 </script>
