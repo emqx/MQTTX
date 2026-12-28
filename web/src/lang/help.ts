@@ -6,16 +6,6 @@ export default {
     tr: 'MQTT hakk',
     hu: 'Minden MQTT-ről',
   },
-  docs: {
-    zh: 'MQTTX 文档',
-    en: 'MQTTX Documentation',
-    ja: 'MQTTX ドキュメント',
-  },
-  forum: {
-    zh: 'MQTTX 论坛',
-    en: 'MQTTX Forum',
-    ja: 'MQTTX フォーラム',
-  },
   learn: {
     zh: '学习 MQTT',
     en: 'Learn MQTT',
