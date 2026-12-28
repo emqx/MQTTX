@@ -306,6 +306,13 @@ describe('Agent inline credential form', () => {
     expect(record.properties).to.deep.equal({ userProperties: { token: 'private-value' } })
   })
 
+  it('says that another broker receives the saved will without showing its content', () => {
+    record.will = { lastWillTopic: 'status', lastWillPayload: 'private-value', lastWillQos: 0, lastWillRetain: false }
+    render(record, true)
+    expect(wrapper.text()).to.contain('agent.credentials.sendsWill')
+    expect(wrapper.html()).not.to.contain('private-value')
+  })
+
   it('starts fresh for another broker and validates TLS files before committing the draft', async () => {
     const cert = path.resolve('tests/unit/fixtures/test-cert.pem')
     const key = path.resolve('tests/unit/fixtures/test-key.pem')

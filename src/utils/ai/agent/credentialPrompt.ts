@@ -13,7 +13,7 @@ import {
   USER_FIELD_NAMES,
   usesMqtt5,
 } from './connectionFields'
-import { hasUserProperties, sendsSecrets } from './tools/helpers'
+import { hasPrivateWill, hasUserProperties, sendsSecrets } from './tools/helpers'
 import type { CredentialRequest } from './tools/types'
 
 export interface CredentialForm {
@@ -135,6 +135,7 @@ export const createCredentialPrompt = (
     warnings: [
       resetCredentials && 'agent.credentials.changedBroker',
       changedBroker && hasUserProperties(draft) && 'agent.credentials.sendsUserProperties',
+      changedBroker && hasPrivateWill(draft) && 'agent.credentials.sendsWill',
       newProxy === 'replaced' && 'agent.credentials.changedProxy',
     ].filter((key): key is string => !!key),
     hasChanges: !!(changedBroker || newProxy || previousName || changes),

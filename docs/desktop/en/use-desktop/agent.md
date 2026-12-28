@@ -74,7 +74,7 @@ Describe the broker and the task in chat to open the form:
 
 Starting from v1.14.2, the Agent can also set up a [SOCKS5, HTTP, or HTTPS proxy](../advanced/advanced-setting.md#connect-through-a-proxy) and SCRAM authentication for a connection. Give the proxy type, host, and port, or the SCRAM method, in chat. Then enter the username and password in the local form, where you also choose the CA certificate of an HTTPS proxy. Changing the proxy clears its previous username and password.
 
-Changing brokers clears the credential fields, and saving empty fields removes the previous credentials. User properties stay in the connection, so the form asks you to confirm before the new broker receives them. With saved WebSocket query parameters, change brokers in the connection editor.
+Changing brokers clears the credential fields, and saving empty fields removes the previous credentials. User properties and the Last Will message stay in the connection, so the form asks you to confirm before the new broker receives them. With saved WebSocket query parameters, change brokers in the connection editor.
 
 > **v1.13.3 and earlier:** Versions without the local form require entering login details in the [connection editor](./connect.md) and selecting certificates under SSL/TLS. Review [what the provider can see](#message-history-and-privacy) before using `@`.
 

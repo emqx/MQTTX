@@ -391,7 +391,7 @@ describe('MQTT tools', () => {
     describe('proxy', () => {
       const proxy = { type: 'socks5' as const, host: 'proxy.example', port: 1080 }
       const saved = { ...proxy, username: 'proxy-user', encryptedPassword: 'cipher' }
-      const anonymous = { ...connection, username: '', password: '', ca: '', cert: '', key: '' }
+      const anonymous = { ...connection, username: '', password: '', ca: '', cert: '', key: '', will: undefined }
       const useConnection = (record: ConnectionModel) => {
         deps.services.connectionService.get = async () => record
       }
@@ -468,6 +468,42 @@ describe('MQTT tools', () => {
         await update({ name: 'Renamed' })
         expect(requests).to.have.length(1)
         expect(updateCalls).to.have.length(3)
+      })
+
+      it('lets the user confirm a new broker or proxy that would receive the private values of a will', async () => {
+        const will = {
+          lastWillTopic: 'status',
+          lastWillPayload: '',
+          lastWillQos: 0,
+          lastWillRetain: false,
+          properties: {},
+        } as WillModel
+        const secret = { correlationData: 'private-value' }
+        const withPayload = { ...anonymous, will: { ...will, lastWillPayload: 'private-value' } }
+        const withCorrelation = { ...anonymous, will: { ...will, properties: secret } }
+        const userProperties = { token: 'private-value' }
+        const withUserProperties = { ...anonymous, will: { ...will, properties: { userProperties } } }
+        for (const record of [withPayload, withCorrelation, withUserProperties]) {
+          for (const change of [{ host: 'other.example' }, { proxy }]) {
+            requests = []
+            useConnection(record)
+            await update(change)
+            expect(requests, JSON.stringify(change)).to.have.length(1)
+          }
+        }
+
+        requests = []
+        for (const record of [
+          { ...anonymous, will },
+          { ...withPayload, will: { ...withPayload.will, lastWillTopic: '' } },
+          { ...withCorrelation, mqttVersion: '3.1.1' as const },
+        ]) {
+          useConnection(record)
+          await update({ host: 'other.example' })
+        }
+        useConnection(withPayload)
+        await update({ host: 'other.example', will: null })
+        expect(requests).to.be.empty
       })
 
       it('rejects an invalid address and a private setting that the connection cannot use', async () => {
@@ -616,6 +652,7 @@ describe('MQTT tools', () => {
         ca: '',
         cert: '',
         key: '',
+        will: undefined,
       })
       await update({ host: 'other.example', protocol: 'ws' })
       expect(updateCalls[0]).to.include({ host: 'other.example', port: 8083, ssl: false })

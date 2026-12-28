@@ -1,5 +1,5 @@
 import time from '@/utils/time'
-import { BROKER_CREDENTIALS, readAgentFields } from '../connectionFields'
+import { BROKER_CREDENTIALS, readAgentFields, usesMqtt5 } from '../connectionFields'
 
 export const MASKED = '***'
 export const PAYLOAD_LIMIT = 2000
@@ -10,12 +10,21 @@ export const hasCredentials = (record: ConnectionModel): boolean =>
       record.properties?.authenticationData?.length,
   )
 
-export const hasUserProperties = (record: ConnectionModel): boolean =>
-  Object.keys(record.properties?.userProperties ?? {}).length > 0
+export const hasUserProperties = ({ properties }: Pick<ConnectionModel | WillModel, 'properties'>): boolean =>
+  Object.keys(properties?.userProperties ?? {}).length > 0
 
-/** Whether connecting sends saved secrets, which the query of a WebSocket path and user properties can also contain */
+/** Whether connecting sends a will with values that the model never reads */
+export const hasPrivateWill = (record: ConnectionModel): boolean => {
+  const { lastWillTopic, lastWillPayload, properties } = record.will ?? {}
+  if (!lastWillTopic) return false
+  return (
+    !!lastWillPayload || (usesMqtt5(record) && !!(properties?.correlationData || hasUserProperties({ properties })))
+  )
+}
+
+/** Whether connecting sends saved secrets. A WebSocket query, user properties and a will can contain them as well */
 export const sendsSecrets = (record: ConnectionModel): boolean =>
-  hasCredentials(record) || /[?#]/.test(record.path) || hasUserProperties(record)
+  hasCredentials(record) || /[?#]/.test(record.path) || hasUserProperties(record) || hasPrivateWill(record)
 
 /** Truncates a payload so a large message cannot flood the model context */
 export const truncatePayload = (payload: string): { payload: string; truncated?: boolean } =>

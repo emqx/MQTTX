@@ -297,6 +297,14 @@ export default {
       hu: 'Az új broker megkapja a mentett felhasználói tulajdonságokat.',
       ko: '저장된 사용자 속성이 새 브로커로 전송됩니다.',
     },
+    sendsWill: {
+      zh: '新服务器会收到已保存的遗嘱消息。',
+      en: 'The new broker will receive the saved Will message.',
+      tr: 'Yeni broker, kayıtlı Son Vasiyet mesajını alır.',
+      ja: '保存済みの遺言メッセージは新しい接続先に送信されます。',
+      hu: 'Az új broker megkapja a mentett Last-Will üzenetet.',
+      ko: '저장된 유언(Will) 메시지가 새 브로커로 전송됩니다.',
+    },
     changedProxy: {
       zh: '新代理不会沿用原来的用户名和密码。',
       en: 'The new proxy needs its own username and password.',

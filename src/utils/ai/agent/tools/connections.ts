@@ -123,7 +123,7 @@ const confirmConnection = async (
     fields.push('username', 'password')
   }
 
-  // What stays in the connection, such as user properties, goes to another broker only after the user's confirmation.
+  // User properties and the will stay in the connection, so another broker gets them only after the user's confirmation.
   const keepsSecrets = changedBroker && sendsSecrets(draft)
 
   if (fields.length || resetCredentials || keepsSecrets || (!current && draft.ssl)) {
