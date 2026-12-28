@@ -1,6 +1,6 @@
 <template>
   <div
-    class="message-list messages-display"
+    class="message-list"
     :style="{ height: `${height}px`, marginTop: `${marginTop}px` }"
     @scroll="scrollTop = $event.target.scrollTop"
   >
