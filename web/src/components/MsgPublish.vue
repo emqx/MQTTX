@@ -519,7 +519,6 @@ export default class MsgPublish extends Vue {
 </script>
 
 <style lang="scss">
-@import '~@/assets/scss/variable.scss';
 @import '~@/assets/scss/mixins.scss';
 
 .msg-publish {
@@ -649,10 +648,6 @@ export default class MsgPublish extends Vue {
     align-items: center;
     .el-input__inner {
       padding: 4px 10px;
-    }
-    .publish-label {
-      color: var(--color-text-default);
-      margin-right: 0px;
     }
     .payload-select {
       width: 88px;
@@ -801,16 +796,6 @@ export default class MsgPublish extends Vue {
         clip-path: inset(50%);
       }
     }
-  }
-  .disabled-mask {
-    position: absolute;
-    width: 100%;
-    height: 100%;
-    background-color: var(--color-bg-primary);
-    opacity: 0.5;
-    cursor: not-allowed;
-    z-index: 9;
-    top: 0;
   }
 }
 .el-select-dropdown.el-popper.header-select--popper {

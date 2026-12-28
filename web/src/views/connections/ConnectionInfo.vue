@@ -214,13 +214,6 @@ export default class ConnectionInfo extends Vue {
         background: transparent;
       }
     }
-    // adjust the position of the clientID timestamp element
-    .icon-client-time {
-      position: absolute;
-      top: -2.65em;
-      left: 5em;
-    }
-
     .el-checkbox {
       border: 1px solid var(--color-border-default);
       padding: 4px 10px;

@@ -81,18 +81,6 @@ export default class Leftbar extends Vue {
 </script>
 
 <style lang="scss">
-@import '~@/assets/scss/variable.scss';
-
-@keyframes glow-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
-  }
-  50% {
-    box-shadow: 0 0 12px 2px rgba(16, 185, 129, 0.3);
-  }
-}
-
 .leftbar {
   position: fixed;
   width: 76px;

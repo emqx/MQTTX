@@ -759,12 +759,6 @@ export default class SubscriptionsList extends Vue {
     position: relative;
     padding: 12px 16px;
     text-align: center;
-    .hide-btn {
-      font-size: 20px;
-      position: absolute;
-      top: 15px;
-      right: 0px;
-    }
     .new-subs-btn {
       width: 100%;
       height: 36px;
@@ -919,9 +913,6 @@ export default class SubscriptionsList extends Vue {
       position: absolute;
       right: 0;
       top: 6px;
-    }
-    .topic-mqtt5-title {
-      margin: 0 0 10px 10px;
     }
     .topic-mqtt5 {
       .el-form-item {
