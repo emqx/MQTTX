@@ -46,10 +46,6 @@ declare global {
     left: number
   }
 
-  type EditorRef = Vue & {
-    editorLayout: () => void
-  }
-
   // Vuex state
   interface ActiveConnection {
     [id: string]: {

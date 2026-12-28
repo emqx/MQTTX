@@ -240,7 +240,6 @@ import historyMessagePayloadService from '@/utils/api/historyMessagePayloadServi
 })
 export default class MsgPublish extends Vue {
   @Prop({ required: true }) public editorHeight!: number
-  @Prop({ required: true }) public subsVisible!: boolean
   @Prop({ default: false }) public mqtt5PropsEnable!: boolean
 
   @Getter('currentTheme') private currentTheme!: Theme
@@ -302,16 +301,6 @@ export default class MsgPublish extends Vue {
   private payloadType: PayloadType = 'JSON'
   private payloadOptions: PayloadType[] = ['Plaintext', 'Base64', 'JSON', 'Hex']
 
-  @Watch('editorHeight')
-  private handleHeightChanged() {
-    this.handleLayout()
-  }
-  @Watch('subsVisible')
-  private handleSubsChanged(val: boolean) {
-    setTimeout(() => {
-      this.handleLayout()
-    }, 500)
-  }
   @Watch('payloadType')
   private handleTypeChange(val: PayloadType, oldVal: PayloadType) {
     const { payload } = this.msgRecord
@@ -481,11 +470,6 @@ export default class MsgPublish extends Vue {
 
   private handleInputBlur() {
     this.clearTopicValidationErrors()
-  }
-
-  private handleLayout() {
-    const editorRef: EditorRef = this.$refs.payloadEditor as EditorRef
-    editorRef.editorLayout()
   }
 
   private formatJsonValue() {
