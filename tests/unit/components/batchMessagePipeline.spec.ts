@@ -463,7 +463,7 @@ describe('Desktop batch message pipeline', () => {
       // The route is back on c1, but the page still loads its record and client
       context.insertHistory = async () => (open('c2'), void (context.curConnectionId = 'c1'))
       for (const overrides of [{}, { batch: true }]) {
-        Object.assign(context, { client: client('c1'), record: { id: 'c1', mqttVersion: '5.0' } })
+        open('c1')
         const result = await outcome(view.publish(draft(overrides), 'Plaintext'))
         expect(result).to.equal('connections.publishConnectionChanged')
       }
@@ -539,27 +539,19 @@ describe('Desktop batch message pipeline', () => {
       ['stopped', () => view.stopTimedPublish()],
       ['left for another connection', () => open('c2')],
       ['replaced by a newer one', () => startTimed({ payload: 'newer' })],
-    ] as [string, () => unknown][]) {
+      ['stopped together with the reply', (reply) => reply.abort()],
+    ] as [string, (reply: AbortController) => unknown][]) {
       it(`does not start timed publishing that was ${reason} before its first acknowledgement`, async () => {
-        const pending = outcome(view.startTimedPublish(draft(), 'Plaintext', 60))
+        const reply = new AbortController()
+        const pending = outcome(view.startTimedPublish(draft(), 'Plaintext', 60, reply.signal))
         await settle()
-        await interrupt()
+        await interrupt(reply)
         const timer = context.sendTimeId
         sent[0].done()
         expect(await pending).to.include('timed publishing did not start')
         expect(context.sendTimeId).to.equal(timer)
       })
     }
-
-    it('does not start timed publishing when the reply was stopped before the first acknowledgement', async () => {
-      const reply = new AbortController()
-      const pending = outcome(view.startTimedPublish(draft(), 'Plaintext', 60, reply.signal))
-      await settle()
-      reply.abort()
-      sent[0].done()
-      expect(await pending).to.include('timed publishing did not start')
-      expect(view.isTimedPublishing()).to.equal(false)
-    })
 
     it('gives a publish script index 1 for the first timed message and keeps the running count', async () => {
       context.convertPayloadByFunction = methods.convertPayloadByFunction

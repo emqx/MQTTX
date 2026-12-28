@@ -91,12 +91,12 @@ const CONNECTION_TOOLS = new Set([
 export const publicToolData = (name: string, value: unknown): unknown => {
   if (!value || typeof value !== 'object') return value
   if (CONNECTION_TOOLS.has(name)) {
-    const userProperties = new Set<unknown>()
+    let userProperties: unknown
     return JSON.parse(
       JSON.stringify(value, function (this: unknown, key, field) {
         // The user chose these names, so one that is also the name of a setting stays visible, also when it is removed
-        if (userProperties.has(this)) return PRIVATE_FIELDS.has(key) && field !== null ? MASKED : field
-        if (key === 'userProperties') userProperties.add(field)
+        if (this === userProperties) return PRIVATE_FIELDS.has(key) && field !== null ? MASKED : field
+        if (key === 'userProperties') userProperties = field
         if (PRIVATE_FIELDS.has(key)) return undefined
         if (key === 'path' && typeof field === 'string') return field.split(/[?#]/, 1)[0]
         return field

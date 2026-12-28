@@ -13,7 +13,7 @@ import {
   USER_FIELD_NAMES,
   writeAgentFields,
 } from '../connectionFields'
-import { hasCredentials, hasUserProperties, now, sanitizeConnection, sendsSecrets } from './helpers'
+import { hasCredentials, now, sanitizeConnection, sendsSecrets } from './helpers'
 import { findGroup } from './groups'
 import { emitAgentDataChanged } from '../agentEvents'
 import { provisionZeroEmqx } from '../zeroEmqx'
@@ -123,10 +123,10 @@ const confirmConnection = async (
     fields.push('username', 'password')
   }
 
-  // User properties can carry secrets too, and they stay in the connection.
-  const sendsUserProperties = changedBroker && hasUserProperties(draft)
+  // What stays in the connection, such as user properties, goes to another broker only after the user's confirmation.
+  const keepsSecrets = changedBroker && sendsSecrets(draft)
 
-  if (fields.length || resetCredentials || sendsUserProperties || (!current && draft.ssl)) {
+  if (fields.length || resetCredentials || keepsSecrets || (!current && draft.ssl)) {
     if (!deps.requestCredentials) return false
     approval?.onAwaiting(toolCallId, 'awaiting-credentials')
     const saved = await deps
