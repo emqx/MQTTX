@@ -339,8 +339,8 @@
       <div ref="connectionFooter" class="connections-footer" :style="{ marginLeft: detailLeftValue }">
         <ResizeHeight v-model="inputHeight" />
         <MsgPublish
-          :mqtt5PropsEnable="record.mqttVersion === '5.0'"
-          :mqtt-version="record.mqttVersion"
+          :mqtt5PropsEnable="publishMqttVersion === '5.0'"
+          :mqtt-version="publishMqttVersion"
           :batch-processing-active="batchProcessingActive"
           :batch-negotiation-rejected="batchNegotiationRejected"
           :maximum-packet-size="brokerMaximumPacketSize"
@@ -645,6 +645,13 @@ export default class ConnectionsDetail extends Vue {
     const connection = this.activeConnection[this.curConnectionId]
     if (connection?.connected === false || !this.client.connected || this.record.mqttVersion !== '5.0') return ''
     return connection?.responseInformation || ''
+  }
+
+  /** The Agent can save another version while the connection stays open with the old one */
+  get publishMqttVersion(): string {
+    const { protocolVersion } = this.client.options ?? {}
+    const open = this.clientConnected && _.findKey(mqttVersionDict, (version) => version === protocolVersion)
+    return open || this.record.mqttVersion
   }
 
   get brokerMaximumPacketSize() {
@@ -2223,7 +2230,9 @@ export default class ConnectionsDetail extends Vue {
     const { id, topic, qos, retain } = message
 
     const properties =
-      client.options?.protocolVersion === 5 ? setPublishMQTT5Properties(message.properties!) : undefined
+      client.options?.protocolVersion === 5 && message.properties
+        ? setPublishMQTT5Properties(message.properties)
+        : undefined
     const publishMessage: MessageModel = {
       id,
       out: true,

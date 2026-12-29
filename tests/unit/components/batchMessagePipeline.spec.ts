@@ -522,6 +522,16 @@ describe('Desktop batch message pipeline', () => {
       expect(stored[0].properties).to.equal(undefined)
     })
 
+    it('stores a message without properties on an MQTT 5.0 connection that has another version saved', async () => {
+      context.record.mqttVersion = '3.1.1'
+      const pending = view.publish(draft({ properties: undefined }), 'Plaintext')
+      await settle()
+      sent[0].done()
+      await Promise.race([pending, settle()])
+      expect(saved).to.deep.equal(['c1'])
+      expect(rendered).to.deep.equal(['c1'])
+    })
+
     it('asks the Agent about the connection on which a publish failed', async () => {
       const asked: any[] = []
       let notification: any
@@ -853,6 +863,18 @@ describe('Desktop batch message pipeline', () => {
     expect(saved).to.include({ batchRequested: false, batchSelected: false, maximumPacketSize: undefined })
     expect(getBatchNegotiationStatus('3.1.1', saved.batchRequested, saved.batchSelected)).to.equal('batchNotApplicable')
     expect(warnings).to.deep.equal(['connections.batchNegotiationRejected', 'connections.batchNegotiationRejected'])
+  })
+
+  it('gives the editor the version of the open connection until it is closed', () => {
+    const { get } = (ConnectionsDetail as any).options.computed.publishMqttVersion
+    const page = {
+      clientConnected: true,
+      record: { mqttVersion: '3.1.1' },
+      client: { options: { protocolVersion: 5 } },
+    }
+    expect(get.call(page)).to.equal('5.0')
+    expect(get.call({ ...page, clientConnected: false })).to.equal('3.1.1')
+    expect(get.call({ ...page, client: { options: {} } })).to.equal('3.1.1')
   })
 
   it('info logs count, bytes and error without batch item content', () => {
