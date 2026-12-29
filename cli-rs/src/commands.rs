@@ -68,9 +68,15 @@ impl Retry {
     }
 }
 
-fn response_info(requested: bool, response: Option<String>) {
-    if let Some(value) = response.filter(|v| requested && !v.is_empty()) {
-        let json = serde_json::to_string(&value).unwrap();
+fn response_info(requested: bool, properties: &[Property]) {
+    if !requested {
+        return;
+    }
+    if let Some(value) = properties.iter().find_map(|p| match p {
+        Property::ResponseInformation(value) if !value.is_empty() => Some(value),
+        _ => None,
+    }) {
+        let json = serde_json::to_string(value).unwrap();
         let mut escaped = String::new();
         for ch in json.chars() {
             match ch {
@@ -183,13 +189,10 @@ pub async fn conn(mut c: ConnCmd) -> i32 {
     let mut _hint = None;
     loop {
         match el.poll().await {
-            Ok(Event::ConnAck {
-                response_information,
-                ..
-            }) => {
+            Ok(Event::ConnAck { properties, .. }) => {
                 retry.times = 0;
                 log::success("Connected");
-                response_info(c.req_response_info, response_information);
+                response_info(c.req_response_info, &properties);
                 _hint = Some(exit_hint());
             }
             Ok(Event::Disconnect { code, reason }) => log::warn(&format!(
@@ -260,26 +263,10 @@ async fn send_message(
     el: &mut EventLoop,
     topic: &str,
     body: Bytes,
-    opts: &PublishOptions,
+    opts: &mut PublishOptions,
     common: &Common,
-    reconnected: &mut bool,
 ) -> Result<(), String> {
     let mut retry = Retry::new(common);
-    // A topic alias belongs to its original connection. FlowSDK strips it on
-    // replay; drop it for subsequent commands that have yet to be queued too.
-    let mut current;
-    let opts = if *reconnected
-        && opts
-            .properties
-            .iter()
-            .any(|p| matches!(p, Property::TopicAlias(_)))
-    {
-        current = opts.clone();
-        current.clear_alias();
-        &current
-    } else {
-        opts
-    };
     // Submit once. Only the SDK can continue this particular QoS exchange.
     let publication = client.publish(topic, body, opts)?;
     let finish = publication.finish();
@@ -289,7 +276,8 @@ async fn send_message(
             biased;
             result = &mut finish => return result.map_err(|e| e.to_string()),
             event = el.poll() => if let Err(e) = event {
-                *reconnected = true;
+                // FlowSDK handles replay. Drop the old alias for future sends.
+                opts.clear_alias();
                 if common.clean || opts.qos == 0 || !retry.again(&e, false) {
                     return Err(client::PublishFailure::Unknown(e.to_string()).to_string());
                 }
@@ -300,7 +288,12 @@ async fn send_message(
 
 /// Follows the connection while `pub` has nothing to send. Returns whether it is
 /// online, or `None` once the retry settings say to stop.
-fn idle_event(event: Result<Event, PollError>, online: bool, retry: &mut Retry) -> Option<bool> {
+fn idle_event(
+    event: Result<Event, PollError>,
+    online: bool,
+    retry: &mut Retry,
+    opts: &mut PublishOptions,
+) -> Option<bool> {
     match event {
         Ok(Event::ConnAck { .. }) => {
             retry.times = 0;
@@ -308,7 +301,10 @@ fn idle_event(event: Result<Event, PollError>, online: bool, retry: &mut Retry) 
             Some(true)
         }
         Ok(_) => Some(online),
-        Err(e) => retry.again(&e, false).then_some(false),
+        Err(e) => {
+            opts.clear_alias();
+            retry.again(&e, false).then_some(false)
+        }
     }
 }
 
@@ -337,7 +333,7 @@ pub async fn publish(mut c: PubCmd) -> i32 {
         Ok(v) => v,
         Err(e) => return exit_err(&e),
     };
-    let opts = match publish_options(&c.props, conn.v5) {
+    let mut opts = match publish_options(&c.props, conn.v5) {
         Ok(v) => v,
         Err(e) => return exit_err(&e),
     };
@@ -377,11 +373,7 @@ pub async fn publish(mut c: PubCmd) -> i32 {
     }
     loop {
         match el.poll().await {
-            Ok(Event::ConnAck {
-                response_information,
-                properties,
-                ..
-            }) => {
+            Ok(Event::ConnAck { properties, .. }) => {
                 if let Err(e) = opts.check_alias(&properties) {
                     client.disconnect().await;
                     return exit_err(&e);
@@ -391,7 +383,7 @@ pub async fn publish(mut c: PubCmd) -> i32 {
                 } else {
                     "Connected"
                 });
-                response_info(c.req_response_info, response_information);
+                response_info(c.req_response_info, &properties);
                 retry.times = 0;
                 break;
             }
@@ -403,7 +395,6 @@ pub async fn publish(mut c: PubCmd) -> i32 {
             }
         }
     }
-    let mut reconnected = false;
     if interactive {
         let _hint = exit_hint();
         let mut online = true;
@@ -420,16 +411,13 @@ pub async fn publish(mut c: PubCmd) -> i32 {
                                 return exit_err(&e);
                             }
                         };
-                        if let Err(e) = send_message(&client, &mut el, &c.topic, body.into(), &opts, &c.common, &mut reconnected).await { return exit_err(&e) }
+                        if let Err(e) = send_message(&client, &mut el, &c.topic, body.into(), &mut opts, &c.common).await { return exit_err(&e) }
                     }
                     Ok(None) => break,
                     Err(e) => return exit_err(&e.to_string()),
                 },
-                event = el.poll() => match idle_event(event, online, &mut retry) {
-                    Some(now) => {
-                        reconnected |= !now;
-                        online = now;
-                    }
+                event = el.poll() => match idle_event(event, online, &mut retry, &mut opts) {
+                    Some(now) => online = now,
                     None => return 1,
                 },
             }
@@ -447,9 +435,8 @@ pub async fn publish(mut c: PubCmd) -> i32 {
                 &mut el,
                 &c.topic,
                 body.into(),
-                &opts,
+                &mut opts,
                 &c.common,
-                &mut reconnected,
             )
             .await
             {
@@ -516,9 +503,8 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
     loop {
         let message = match el.poll().await {
             Ok(Event::ConnAck {
-                response_information,
                 session_present,
-                ..
+                properties,
             }) => {
                 if !session_present {
                     pending_qos2.clear();
@@ -527,7 +513,7 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
                 }
                 if !clean {
                     log::success("Connected");
-                    response_info(c.req_response_info, response_information);
+                    response_info(c.req_response_info, &properties);
                     for s in &subs[next_topic..] {
                         log::wait(&format!("Subscribing to {}...", s.topic_filter));
                     }

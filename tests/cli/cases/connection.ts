@@ -5,6 +5,30 @@ import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
 import { broker, knownNode, nodeV1141, run, target } from '../harness'
 
+test('pub displays escaped MQTT 5 response information only when requested', async (t) => {
+  const { args, packets } = await broker(t, 5, (p, peer) => {
+    if (p.cmd !== 'connect') return
+    const properties = { topicAliasMaximum: 1, responseInformation: 'reply/"one"\u2028tail' }
+    peer.send({ cmd: 'connack', reasonCode: 0, sessionPresent: false, properties })
+  })
+  for (const requested of [true, false]) {
+    const flags = requested ? ['--req-response-info'] : []
+    const cli = run(t, ['pub', ...args, '-t', 'shared/response', ...flags])
+    const { code, stdout, stderr } = await cli.exit()
+    assert.equal(code, 0, cli.output())
+    assert.doesNotMatch(stdout, /Response Information/)
+    assert.deepEqual(
+      stderr.match(/Response Information:.*/g) ?? [],
+      requested ? ['Response Information: "reply/\\"one\\"\\u2028tail"'] : [],
+    )
+  }
+  const connects = packets.filter((p) => p.cmd === 'connect')
+  assert.deepEqual(
+    connects.map((p) => !!p.properties?.requestResponseInformation),
+    [true, false],
+  )
+})
+
 test('MQTT 5 passes a standalone password in CONNECT', async (t) => {
   const { args, packets, waitForDisconnects, connectedWithoutData } = await broker(t, 5, (p, peer) => {
     if (p.cmd === 'connect') peer.accept()

@@ -28,7 +28,6 @@ pub struct Conn {
 pub enum Event {
     ConnAck {
         session_present: bool,
-        response_information: Option<String>,
         properties: Vec<Property>,
     },
     Publish(MqttMessage),
@@ -169,17 +168,10 @@ impl<T: From<Notification> + Send> TokioMqttEventHandler for Events<T> {
                     failure = Some(PollError::flow_refused(c.reason_code, self.v5));
                     continue;
                 }
-                E::Connected(c) => {
-                    let properties = c.properties.unwrap_or_default();
-                    Event::ConnAck {
-                        session_present: c.session_present,
-                        response_information: properties.iter().find_map(|p| match p {
-                            Property::ResponseInformation(value) => Some(value.clone()),
-                            _ => None,
-                        }),
-                        properties,
-                    }
-                }
+                E::Connected(c) => Event::ConnAck {
+                    session_present: c.session_present,
+                    properties: c.properties.unwrap_or_default(),
+                },
                 E::Disconnected(_) => {
                     failure.get_or_insert_with(|| PollError::Closed("Connection closed".into()));
                     continue;

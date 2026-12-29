@@ -54,6 +54,7 @@ See the [alias cases](cases/alias.ts).
 | Case | Observed on the tag | Rust behavior and migration |
 | --- | --- | --- |
 | `pub` without an outgoing alias allowance | With no advertised maximum, QoS 1 sends no PUBLISH and remains pending until the peer disconnects. | Rust reports the zero limit. Omit `-ta` unless the broker grants an outgoing alias. |
+| Interactive `pub` after reconnect | If the new connection allows no aliases, the next line fails with `Sending Topic Alias out of range`. | Rust sends the full topic on subsequent lines and keeps other publish properties. |
 | `bench pub` without an outgoing alias allowance | The same missing allowance leaves the benchmark at zero until the connection closes. | Rust fails explicitly. `--topic-alias-maximum` advertises the incoming limit and cannot increase the broker's allowance. |
 | MQTT 3.1.1 aliases | Explicit aliases including zero and 65536 are ignored and the publication succeeds. | Rust rejects the option before CONNECT. Remove `-ta` for 3.1.1 or use MQTT 5 with an allowed alias. |
 

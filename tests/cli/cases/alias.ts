@@ -5,6 +5,47 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { broker, knownNode, nodeV1141, run, target } from '../harness'
 
+test(
+  'interactive pub drops only the alias after an idle disconnect',
+  { skip: process.platform === 'win32' && 'Python pty requires Unix' },
+  async (t) => {
+    const { args, packets } = await broker(t, 5, (p, peer) => {
+      if (p.cmd === 'connect') {
+        const topicAliasMaximum = peer.connection === 1 ? 1 : 0
+        peer.send({ cmd: 'connack', reasonCode: 0, sessionPresent: false, properties: { topicAliasMaximum } })
+      }
+      if (p.cmd === 'publish' && peer.connection === 1) peer.socket.end()
+    })
+    const flags = ['-s', '-M', '-rp', '30', '-ta', '1', '-up', 'source: cli']
+    const cli = run(t, ['pub', ...args, '-t', 'demo', ...flags], undefined, undefined, 'dumb')
+    await cli.waitFor((out) => out.includes('Connected'))
+    cli.type('first\n')
+    await cli.waitFor((out) => out.split('Connected').length === 3)
+    const sent = () => packets.filter((p) => p.cmd === 'publish')
+    assert.equal(sent()[0]?.properties?.topicAlias, 1)
+    cli.type('second\nthird\n')
+    const aliasError = 'Sending Topic Alias out of range'
+    await cli.waitFor((out) => sent().length >= 3 || out.includes(aliasError))
+    if (target === 'node' && cli.output().includes(aliasError)) {
+      assert.equal((await cli.exit()).code, 1)
+      if (knownNode(t, sent().length === 1, 'interactive pub keeps the old alias')) return
+    }
+    assert.deepEqual(
+      sent().map((p) => [
+        p.topic,
+        p.payload.toString(),
+        p.properties?.topicAlias,
+        p.properties?.userProperties?.source,
+      ]),
+      [
+        ['demo', 'first', 1, 'cli'],
+        ['demo', 'second', undefined, 'cli'],
+        ['demo', 'third', undefined, 'cli'],
+      ],
+    )
+  },
+)
+
 for (const command of [['pub'], ['bench', 'pub', '-c', '1', '-L', '1', '-im', '5']]) {
   const name = command[0] === 'pub' ? 'pub' : 'benchPub'
   test(name + ' saves, loads and publishes a topic alias independently of the incoming maximum', async (t) => {
