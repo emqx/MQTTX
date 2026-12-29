@@ -57,7 +57,7 @@ export const publishMessage = async (
   }
   const result = { published: true, topic, qos }
   if (!intervalSeconds) {
-    await view.publish(message, payloadType)
+    await view.publish(message, payloadType, abortSignal)
     return result
   }
   await view.startTimedPublish(message, payloadType, intervalSeconds, abortSignal)

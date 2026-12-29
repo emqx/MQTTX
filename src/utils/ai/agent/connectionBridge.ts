@@ -49,7 +49,8 @@ export interface ConnectionView {
   disconnect(): void
   subscribe(sub: Partial<SubscriptionModel> & { topic: string; qos: QoS }): Promise<void>
   unsubscribe(topic: string): Promise<boolean>
-  publish(message: PublishDraft, type: PayloadType): Promise<void>
+  /** The signal only cancels it before the message is sent */
+  publish(message: PublishDraft, type: PayloadType, abortSignal?: AbortSignal): Promise<void>
   /**
    * Publish once and, when that succeeds, keep publishing every `seconds` seconds until stopTimedPublish().
    * The signal only cancels it before that

@@ -532,6 +532,19 @@ describe('Desktop batch message pipeline', () => {
       expect(rendered).to.deep.equal(['c1'])
     })
 
+    it('sends nothing when the reply is stopped while a message saves its history', async () => {
+      for (const overrides of [{}, { batch: true }]) {
+        const reply = new AbortController()
+        context.insertHistory = async () => reply.abort()
+        const result = await Promise.race([
+          outcome(view.publish(draft(overrides), 'Plaintext', reply.signal)),
+          settle().then(() => 'pending'),
+        ])
+        expect(sent).to.deep.equal([])
+        expect(result).to.include('Nothing was published')
+      }
+    })
+
     it('asks the Agent about the connection on which a publish failed', async () => {
       const asked: any[] = []
       let notification: any

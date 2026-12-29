@@ -765,14 +765,17 @@ describe('MQTT tools', () => {
       expect(publishCalls).to.deep.equal([])
     })
 
-    it('passes the stop signal of the reply to a timed publish', async () => {
+    it('passes the stop signal of the reply to a single and to a timed publish', async () => {
       const { signal } = new AbortController()
       const signals: unknown[] = []
+      view.publish = async (...args: unknown[]) => void signals.push(args[2])
       view.startTimedPublish = async (...args: unknown[]) => void signals.push(args[3])
-      const input = { connectionId: 'c1', topic: 'a/b', payload: 'x', messages, intervalSeconds: 5 } as any
-      await createMessagingTools(deps).publish.execute!(input, { abortSignal: signal } as any)
-      await createBatchTools(deps).publish_batch.execute!(input, { abortSignal: signal } as any)
-      expect(signals).to.deep.equal([signal, signal])
+      for (const intervalSeconds of [undefined, 5]) {
+        const input = { connectionId: 'c1', topic: 'a/b', payload: 'x', messages, intervalSeconds } as any
+        await createMessagingTools(deps).publish.execute!(input, { abortSignal: signal } as any)
+        await createBatchTools(deps).publish_batch.execute!(input, { abortSignal: signal } as any)
+      }
+      expect(signals).to.deep.equal([signal, signal, signal, signal])
     })
 
     it('reports why the first message of a timed publish was rejected', async () => {

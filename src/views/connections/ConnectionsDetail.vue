@@ -456,11 +456,11 @@ const packetForLog = (packet: Packet) =>
     ? _.pick(packet, ['cmd', 'protocolVersion', 'clean', 'keepalive', 'sessionPresent', 'returnCode', 'reasonCode'])
     : packet
 
-/** The timed publish that a message belongs to */
+/** What can stop a message, and the timed publish that it belongs to */
 interface PublishTimer {
   /** The interval that this message stops when it fails, or null before it starts */
   id?: number | null
-  /** Asked right before sending, because the timed publish can be stopped while the history is saved */
+  /** Asked right before sending, because the publish can be stopped while the history is saved */
   cancelled?: () => boolean
 }
 
@@ -2078,9 +2078,7 @@ export default class ConnectionsDetail extends Vue {
     )
     if (timer?.cancelled?.()) {
       onResult?.(
-        new Error(
-          'Nothing was published: the timed publish was stopped or replaced, or another connection was opened.',
-        ),
+        new Error('Nothing was published: the publish was stopped or replaced, or another connection was opened.'),
       )
       return false
     }
@@ -2636,7 +2634,8 @@ export default class ConnectionsDetail extends Vue {
         if (!row) return false
         return subList.removeSubscription(row)
       },
-      publish,
+      publish: (message, type, abortSignal) =>
+        publish(message, type, undefined, { cancelled: () => !!abortSignal?.aborted }),
       startTimedPublish: async (message, type, seconds, abortSignal) => {
         const startId = ++this.timedStartId
         // Opening another connection stops timed publishing as well
