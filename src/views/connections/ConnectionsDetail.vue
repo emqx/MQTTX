@@ -1381,9 +1381,7 @@ export default class ConnectionsDetail extends Vue {
         duration: 3000,
         offset: 30,
       })
-      if (!this.showClientInfo) {
-        this.setShowClientInfo(true)
-      }
+      this.setShowClientInfo(true, record.id!)
       this.$emit('reload')
       this.$log.info(`MQTTX client named ${record.name} with client ID ${record.clientId} disconnected`)
     })
@@ -1420,10 +1418,9 @@ export default class ConnectionsDetail extends Vue {
       offset: 30,
     })
     this.$log.info(`Successful connection for ${record.name}@${record.host}, MQTT.js onConnect trigger`)
-    // The info panel and the topics on the page are those of the shown connection
-    if (this.record.id !== id) return
-    this.setShowClientInfo(false)
-    this.$emit('reload', false, false, this.handleReSubTopics)
+    this.setShowClientInfo(false, id)
+    // The topics on the page are those of the shown connection
+    if (this.record.id === id) this.$emit('reload', false, false, this.handleReSubTopics)
   }
 
   // Error callback
@@ -2287,17 +2284,11 @@ export default class ConnectionsDetail extends Vue {
     this.$log.info(pubLog)
   }
 
-  // Show top connection client info
-  private setShowClientInfo(show: boolean) {
-    const timer = setTimeout(() => {
-      this.showClientInfo = show
-      if (this.record.id) {
-        this.changeShowClientInfo({
-          id: this.record.id.toString() as string,
-          showClientInfo: this.showClientInfo,
-        })
-        clearTimeout(timer)
-      }
+  // Show the client info of a connection. The page can show another connection by the time it changes
+  private setShowClientInfo(show: boolean, id: string) {
+    setTimeout(() => {
+      if (this.record.id === id) this.showClientInfo = show
+      this.changeShowClientInfo({ id, showClientInfo: show })
     }, 500)
   }
 

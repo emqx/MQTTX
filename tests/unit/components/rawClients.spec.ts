@@ -297,7 +297,7 @@ describe('pending and established client lifecycle', () => {
       asked = []
       touched = []
       context.notifyMsgWithAgent = (_: string, { connection }: any) => asked.push(connection.id)
-      context.setShowClientInfo = () => touched.push(`panel ${context.record.id}`)
+      context.setShowClientInfo = (_: boolean, id: string) => touched.push(`panel ${id}`)
       context.handleReSubTopics = () => touched.push(`topics ${context.record.id}`)
       context.$on('reload', (_dir: boolean, _open: boolean, reloaded?: () => void) => reloaded?.())
       a = await establish('a')
@@ -321,16 +321,33 @@ describe('pending and established client lifecycle', () => {
       expect(asked).to.deep.equal(['a', 'b', 'b'])
     })
 
-    it('leaves the info panel and the topics of the shown connection alone after a reconnect', () => {
+    it('subscribes the topics of the shown connection only after its own reconnect', () => {
       interrupt(a)
       a.connected = true
       a.emit('connect', { properties: {} })
-      expect(touched).to.deep.equal([])
+      expect(touched).to.deep.equal(['panel a'])
       expect(state.activeConnection.a.connected).to.equal(true)
       interrupt(b)
       b.connected = true
       b.emit('connect', { properties: {} })
-      expect(touched).to.deep.equal(['panel b', 'topics b'])
+      expect(touched).to.deep.equal(['panel a', 'panel b', 'topics b'])
+    })
+
+    it('closes the info panel of the connection that connected, and opens that of the one that disconnected', async () => {
+      Object.assign(context, {
+        setShowClientInfo: options.methods.setShowClientInfo,
+        changeShowClientInfo: (payload: ClientInfo) => app.mutations.SHOW_CLIENT_INFO(state, payload),
+      })
+      state.showClientInfo = {}
+      show('a')
+      a.emit('connect', { properties: {} })
+      show('b')
+      context.disconnect()
+      show('c')
+      const panel = context.showClientInfo
+      await new Promise((resolve) => setTimeout(resolve, 550))
+      expect(state.showClientInfo).to.deep.equal({ a: false, b: true })
+      expect(context.showClientInfo).to.equal(panel)
     })
 
     it('lets the shown connection connect while the other one reconnects', async () => {
