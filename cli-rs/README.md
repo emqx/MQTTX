@@ -61,7 +61,9 @@ can run `update`. This includes manual GitHub downloads as well as installer
 copies. Source, PR and rehearsal builds can check for updates.
 
 `update` selects the highest newer Rust preview for this platform. It follows
-the executable's symlink, stages the download alongside that executable,
+the executable's symlink and checks the locked file against the running
+release's `SHA256SUMS`. If the manifest is unavailable or the file differs,
+the upgrade stops. It then stages the download alongside that executable,
 checks the SHA256 digest against the release manifest and runs `--version`
 before replacement. Set `MQTTX_REGION=cn` for the China mirror. An up-to-date
 copy exits successfully. A failed query, check or replacement exits with

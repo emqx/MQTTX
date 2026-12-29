@@ -42,7 +42,13 @@ fn candidate() -> &'static [u8] {
 
 // Fixtures supply only the expected, bounded requests. There is no runtime
 // configuration or test endpoint in the shipped binary.
-fn fixture(next: &str, lang: &str, url: &str, limit: u64) -> Result<Vec<u8>, String> {
+fn fixture(
+    original: &str,
+    next: &str,
+    lang: &str,
+    url: &str,
+    limit: u64,
+) -> Result<Vec<u8>, String> {
     if url == FEED {
         assert_eq!(limit, 1024 * 1024);
         return Ok(
@@ -52,6 +58,10 @@ fn fixture(next: &str, lang: &str, url: &str, limit: u64) -> Result<Vec<u8>, Str
         );
     }
     let name = asset_name().unwrap();
+    if url == format!("https://www.emqx.com/{lang}/downloads/mqttx-cli-rs/v{START}/SHA256SUMS") {
+        assert_eq!(limit, 64 * 1024);
+        return Ok(format!("{original}  {name}\n").into_bytes());
+    }
     let base = format!("https://www.emqx.com/{lang}/downloads/mqttx-cli-rs/v{next}");
     if url == format!("{base}/SHA256SUMS") {
         assert_eq!(limit, 64 * 1024);
@@ -121,6 +131,7 @@ fn failures_leave_the_original_in_place() {
     fs::copy(env::current_exe().unwrap(), &target).unwrap();
     let original = sha256(&fs::read(&target).unwrap());
     for failure in [
+        "missing current manifest",
         "interrupted download",
         "SHA256 mismatch",
         "did not report version",
@@ -131,6 +142,10 @@ fn failures_leave_the_original_in_place() {
             CURRENT
         };
         let err = execute(START, Some(&target), true, "global", |url, limit| {
+            if failure == "missing current manifest" && url != FEED {
+                assert!(url.ends_with(&format!("/v{START}/SHA256SUMS")));
+                return Err(failure.to_owned());
+            }
             if url != FEED && !url.ends_with("SHA256SUMS") {
                 match failure {
                     "interrupted download" => return Err(failure.to_owned()),
@@ -138,7 +153,7 @@ fn failures_leave_the_original_in_place() {
                     _ => {}
                 }
             }
-            fixture(next, "en", url, limit)
+            fixture(&original, next, "en", url, limit)
         })
         .unwrap_err();
         assert!(err.contains(failure), "{err}");
@@ -153,6 +168,25 @@ fn failures_leave_the_original_in_place() {
         .unwrap()
         .status
         .success());
+}
+
+#[test]
+fn replacement_before_lock_survives() {
+    let _guard = EXECUTABLE_FIXTURE.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join(format!("mqttx{}", env::consts::EXE_SUFFIX));
+    fs::copy(env::current_exe().unwrap(), &target).unwrap();
+    let original = sha256(&fs::read(&target).unwrap());
+    // Simulate another installer changing the path returned by current_exe.
+    fs::rename(&target, dir.path().join("retired")).unwrap();
+    fs::write(&target, candidate()).unwrap();
+    let err = execute(START, Some(&target), true, "", |url, limit| {
+        assert!(url == FEED || url.ends_with(&format!("/v{START}/SHA256SUMS")));
+        fixture(&original, CURRENT, "en", url, limit)
+    })
+    .unwrap_err();
+    assert!(err.contains("does not match"), "{err}");
+    assert_eq!(fs::read(&target).unwrap(), candidate());
 }
 
 #[test]
@@ -172,13 +206,14 @@ fn concurrent_installer_never_gets_overwritten() {
     // An external installer need not honor the advisory lock on Unix.
     #[cfg(unix)]
     {
+        let original = sha256(&fs::read(&target).unwrap());
         let other = dir.path().join("other");
         fs::write(&other, "installed by another process").unwrap();
         let err = execute(START, Some(&target), true, "", |url, limit| {
             if url == FEED {
                 fs::rename(&other, &target).unwrap();
             }
-            fixture(CURRENT, "en", url, limit)
+            fixture(&original, CURRENT, "en", url, limit)
         })
         .unwrap_err();
         assert!(err.contains("changed during download"), "{err}");
@@ -201,8 +236,10 @@ fn replaces_running_copy() {
             current.canonicalize().unwrap(),
             target.canonicalize().unwrap()
         );
+        // Windows denies reads through a second handle after the exclusive lock.
+        let original = sha256(&fs::read(&current).unwrap());
         let message = execute(START, Some(&current), true, "CN", |url, limit| {
-            fixture(CURRENT, "zh", url, limit)
+            fixture(&original, CURRENT, "zh", url, limit)
         })
         .unwrap();
         assert!(message.contains(CURRENT));
