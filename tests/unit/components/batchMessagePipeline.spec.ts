@@ -825,6 +825,7 @@ describe('Desktop batch message pipeline', () => {
       $tc: (key: string) => key,
       $t: (key: string) => key,
       $message: { warning: (message: string) => warnings.push(message) },
+      setConnecting: () => undefined,
       setShowClientInfo: () => undefined,
       $emit: () => undefined,
       $log: { info: () => undefined },
@@ -841,7 +842,7 @@ describe('Desktop batch message pipeline', () => {
       methods.onConnect.call(
         context,
         { properties: { userProperties: response, maximumPacketSize: 123 } },
-        { id: 'c1', mqttVersion: '5.0', client: { options: { properties: { userProperties: offer } } } },
+        { client: { options: { properties: { userProperties: offer } } }, record: { id: 'c1', mqttVersion: '5.0' } },
       )
       expect(saved).to.include({
         batchRequested: offer !== undefined,
@@ -854,7 +855,7 @@ describe('Desktop batch message pipeline', () => {
       const rejected = (ConnectionsDetail as any).options.computed.batchNegotiationRejected.get.call(page)
       expect(rejected).to.equal(state === 'batchNotSelected')
     }
-    methods.onConnect.call(context, {}, { id: 'c1', mqttVersion: '3.1.1', client: { options: {} } })
+    methods.onConnect.call(context, {}, { client: { options: {} }, record: { id: 'c1', mqttVersion: '3.1.1' } })
     expect(saved).to.include({ batchRequested: false, batchSelected: false, maximumPacketSize: undefined })
     expect(getBatchNegotiationStatus('3.1.1', saved.batchRequested, saved.batchSelected)).to.equal('batchNotApplicable')
     expect(warnings).to.deep.equal(['connections.batchNegotiationRejected', 'connections.batchNegotiationRejected'])

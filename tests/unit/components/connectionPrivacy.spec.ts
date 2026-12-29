@@ -39,7 +39,7 @@ describe('Connection diagnostics', () => {
       $createElement: vm.$createElement,
       $notify: notify,
     }
-    methods.onError.call(context, failure)
+    methods.onError.call(context, failure, { client: {}, record: context.record })
     const { $el } = notifications[0]
     expect($el.textContent).to.include('/private/key.pem')
     $el.querySelector('button')!.click()
@@ -63,9 +63,9 @@ describe('Connection diagnostics', () => {
       $createElement: vm.$createElement,
       $notify: notify,
     }
-    methods.onWebSocketRefused.call(context, 'Unexpected server response: 503')
-    context.record = { id: 'second', name: 'Second' }
-    methods.onWebSocketRefused.call(context, 'Unexpected server response: 404')
+    const second = { id: 'second', name: 'Second' }
+    methods.onWebSocketRefused.call(context, 'Unexpected server response: 503', { record: context.record })
+    methods.onWebSocketRefused.call(context, 'Unexpected server response: 404', { record: second })
 
     notifications[1].$el.querySelector('button')!.click()
     expect(sent).to.have.length(1)

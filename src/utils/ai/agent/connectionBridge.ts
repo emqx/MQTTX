@@ -33,6 +33,12 @@ export const connectionErrorSummary = (error: unknown): string => {
   return CONNECTION_ERROR_CODES.has(code) || WEBSOCKET_STATUS_ERROR.test(code) ? code : 'Connection failed'
 }
 
+/** A client and the connection that it was opened for. The page can show another connection by now */
+export interface OpenedConnection {
+  client: Partial<MqttClient>
+  record: ConnectionModel
+}
+
 /**
  * What ConnectionsDetail exposes to the agent. Implemented by ConnectionsDetail itself.
  *
@@ -42,10 +48,11 @@ export const connectionErrorSummary = (error: unknown): string => {
 export interface ConnectionView {
   readonly connectionId: string
   readonly record: ConnectionModel
-  getClient(): Partial<MqttClient>
-  isConnecting(): boolean
+  /** The client of the connection with this ID, or of the one that is shown */
+  getClient(id?: string): Partial<MqttClient>
+  isConnecting(id?: string): boolean
   connect(): Promise<boolean | void>
-  cancelConnect(): void
+  cancelConnect(connection: OpenedConnection): void
   disconnect(): void
   subscribe(sub: Partial<SubscriptionModel> & { topic: string; qos: QoS }): Promise<void>
   unsubscribe(topic: string): Promise<boolean>
@@ -136,13 +143,15 @@ export class ConnectionBridge {
 
   /** Start connecting and resolve when connected, or report a safe diagnostic on failure. */
   public async connect(view: ConnectionView, timeoutMs = 15000): Promise<void> {
+    // The user can open another connection while this one connects
+    const { record } = view
     try {
       await view.connect()
     } catch (error) {
       throw new Error(connectionErrorSummary(error))
     }
 
-    const client = view.getClient()
+    const client = view.getClient(record.id)
     if (client.connected) return
     if (!client.once) {
       throw new Error('The MQTT client is not available')
@@ -162,12 +171,12 @@ export class ConnectionBridge {
       const onConnect = () => finish(resolve)
       const onError = (error: Error) => finish(() => reject(new Error(connectionErrorSummary(error))))
       const timer = setTimeout(() => {
-        view.cancelConnect()
+        view.cancelConnect({ client, record })
         finish(() => reject(new Error(`Connection timed out after ${Math.round(timeoutMs / 1000)}s`)))
       }, timeoutMs)
-      // Some failures only surface as close + connectLoading false, without an error event
+      // Some failures only surface as close + isConnecting false, without an error event
       const poll = setInterval(() => {
-        if (!view.isConnecting() && !client.connected) {
+        if (!view.isConnecting(record.id) && !client.connected) {
           finish(() => reject(new Error('The connection closed before it was established')))
         }
       }, 100)
