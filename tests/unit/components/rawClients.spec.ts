@@ -365,6 +365,16 @@ describe('pending and established client lifecycle', () => {
       expect(await result).to.include('timed out')
       expect({ b: b.connected, c: c.disconnecting }).to.deep.equal({ b: true, c: true })
     })
+
+    it('deletes the connection the Agent was asked to delete when another one is opened meanwhile', async () => {
+      const end = b.end
+      b.end = (...args: unknown[]) => setTimeout(() => end.apply(b, args), 10)
+      const result: any = tools.delete_connection.execute!({ connectionId: 'b' } as any, {} as any)
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      show('a')
+      expect((await result).deleted).to.equal(true)
+      expect(deleted).to.deep.equal(['b'])
+    })
   })
 
   it('shows a failed connection as disconnected, allows editing/deletion, and reports it disconnected to Agent tools', async () => {

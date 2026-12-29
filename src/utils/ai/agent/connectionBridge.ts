@@ -65,7 +65,7 @@ export interface ConnectionView {
   startTimedPublish(message: PublishDraft, type: PayloadType, seconds: number, abortSignal?: AbortSignal): Promise<void>
   stopTimedPublish(): void
   isTimedPublishing(): boolean
-  deleteConnection(): Promise<void>
+  deleteConnection(connection: ConnectionModel): Promise<void>
   /** Reload the record and the connection list from the database */
   reload(): Promise<void>
 }

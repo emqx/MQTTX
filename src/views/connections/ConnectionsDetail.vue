@@ -2662,7 +2662,7 @@ export default class ConnectionsDetail extends Vue {
       },
       stopTimedPublish: () => this.stopTimedSend(),
       isTimedPublishing: () => this.sendTimeId !== null,
-      deleteConnection: () => this.deleteConnection(this.record),
+      deleteConnection: (connection) => this.deleteConnection(connection),
       reload: () => new Promise<void>((resolve) => this.$emit('reload', false, false, resolve)),
     }
   }

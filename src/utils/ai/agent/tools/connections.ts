@@ -320,14 +320,15 @@ export const createConnectionTools = (deps: AgentToolDeps, approval?: ApprovalCo
     inputSchema: z.object({ connectionId: z.string() }),
     execute: async ({ connectionId }) => {
       const view = await deps.bridge.open(connectionId)
-      const name = view.record.name
+      // The user can open another connection while this one disconnects
+      const { record } = view
       if (view.getClient().connected) {
         view.disconnect()
-        await waitFor(() => !view.getClient().connected, 10000)
+        await waitFor(() => !view.getClient(connectionId).connected, 10000)
       }
-      await view.deleteConnection()
+      await view.deleteConnection(record)
       await deps.router.push('/recent_connections')
-      return { deleted: true, name }
+      return { deleted: true, name: record.name }
     },
   }),
 
@@ -356,7 +357,7 @@ export const createConnectionTools = (deps: AgentToolDeps, approval?: ApprovalCo
       const view = await deps.bridge.open(connectionId)
       if (!view.getClient().connected) return { disconnected: true }
       view.disconnect()
-      await waitFor(() => !view.getClient().connected, 10000)
+      await waitFor(() => !view.getClient(connectionId).connected, 10000)
       return { disconnected: true }
     },
   }),
