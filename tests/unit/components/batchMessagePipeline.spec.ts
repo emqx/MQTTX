@@ -215,8 +215,7 @@ describe('Desktop batch message pipeline', () => {
       context,
       { topic: 'ordinary', payload: 'raw', qos: 1, retain: false, batch: false },
       'JSON',
-      undefined,
-      (error: Error) => result.push(error),
+      { onResult: (error: Error) => result.push(error) },
     )
     expect(events).to.deep.equal(['history'])
     releaseHistory()
@@ -248,8 +247,7 @@ describe('Desktop batch message pipeline', () => {
         context,
         { topic: 'demo', payload: 'one\ntwo', qos: 1, retain: false, batch: true },
         'Plaintext',
-        ...[undefined, undefined, undefined, undefined],
-        { id: 1 },
+        { timerId: () => 1 },
       ),
     ).to.equal(false)
     expect(stopped).to.equal(true)
@@ -390,12 +388,9 @@ describe('Desktop batch message pipeline', () => {
       saveMessage: () => events.push('saved'),
       renderMessage: () => events.push('rendered'),
     })
-    await context.publishMessage(
-      { topic: 'demo', payload: '', qos: 1, properties: {} },
-      'Plaintext',
-      undefined,
-      (err?: Error) => events.push(err),
-    )
+    await context.publishMessage({ topic: 'demo', payload: '', qos: 1, properties: {} }, 'Plaintext', {
+      onResult: (err?: Error) => events.push(err),
+    })
     expect(events).to.deep.equal([error, error])
   })
 
