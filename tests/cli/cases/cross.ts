@@ -108,16 +108,18 @@ test('pub -b rejects line mode and schema encoding before CONNECT', async (t) =>
   writeFileSync(proto, 'syntax = "proto3"; message Sample { string v = 1; }')
   writeFileSync(avro, '{"type":"record","name":"Sample","fields":[{"name":"v","type":"string"}]}')
   const { args, packets } = await broker(t, 5, (_, peer) => peer.socket.destroy())
-  const input = '{"v":"ok"}'
-  for (const flags of [['-lm'], ['--line-mode'], ['-Pp', proto, '-Pmn', 'Sample'], ['-Ap', avro]]) {
-    const cli = run(
-      t,
-      ['pub', ...args, '-rp', '0', '-t', 'cross', '-b', '-m', input, ...flags],
-      undefined,
-      input + '\n',
-    )
+  const lineError = /-b\b.*--file-read/
+  const schemaError = /batch.*(schema|protobuf|avro)/i
+  for (const [flags, error] of [
+    [['-lm'], lineError],
+    [['--line-mode'], lineError],
+    [['-Pp', proto, '-Pmn', 'Sample'], schemaError],
+    [['-Ap', avro], schemaError],
+  ] as const) {
+    // Validation can exit before the parent writes to stdin. Supply the item via -m only.
+    const cli = run(t, ['pub', ...args, '-rp', '0', '-t', 'cross', '-b', '-m', '{"v":"ok"}', ...flags])
     assert.equal((await cli.exit()).code, 1, cli.output())
-    assert.match(cli.output(), /-b\b|batch/i)
+    assert.match(cli.output(), error)
   }
   assert.deepEqual(packets, [])
 })
