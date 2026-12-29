@@ -42,6 +42,9 @@ const publishContext = (overrides: Record<string, any> = {}): any => ({
   ...methods,
   curConnectionId: 'c1',
   record: { id: 'c1', mqttVersion: '5.0' },
+  get activeConnection() {
+    return { [this.record.id]: { client: this.client } }
+  },
   clientConnected: true,
   batchPublishEnabled: true,
   batchMaxItems: 100,
@@ -411,10 +414,16 @@ describe('Desktop batch message pipeline', () => {
       publish: (_topic: string, payload: string, _options: unknown, done: Done) =>
         sent.push({ client: name, payload: String(payload), done }),
     })
+    /** The client that a connection gets when it connects */
+    const connectWith = (id: string, connected: object) => {
+      context.client = connected
+      context.activeConnection[id] = { client: connected }
+    }
     // What the page does when the route changes to another connection
     const open = (id: string) => {
       context.stopTimedSend()
-      Object.assign(context, { curConnectionId: id, client: client(id), record: { id, mqttVersion: '5.0' } })
+      Object.assign(context, { curConnectionId: id, record: { id, mqttVersion: '5.0' } })
+      connectWith(id, client(id))
     }
     const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
     const outcome = (pending: Promise<unknown>) =>
@@ -436,7 +445,7 @@ describe('Desktop batch message pipeline', () => {
       saved = []
       rendered = []
       context = publishContext({
-        client: client('c1'),
+        activeConnection: {},
         sendTimeId: null,
         timedStartId: 0,
         $refs: { timedMessage: {} },
@@ -449,6 +458,7 @@ describe('Desktop batch message pipeline', () => {
         saveMessage: async (id: string) => void saved.push(id),
         renderMessage: (id: string) => rendered.push(id),
       })
+      connectWith('c1', client('c1'))
       view = context.createConnectionView()
     })
 
@@ -471,8 +481,26 @@ describe('Desktop batch message pipeline', () => {
       expect(sent).to.deep.equal([])
     })
 
+    it('does not send through the client of another connection when the page shows its own record again', async () => {
+      // A refresh of c1 that finished late: the route and the record are c1, the client is still the one of c2
+      context.insertHistory = async () => {
+        const { record } = context
+        open('c2')
+        Object.assign(context, { curConnectionId: 'c1', record })
+      }
+      for (const overrides of [{}, { batch: true }]) {
+        open('c1')
+        const result = await Promise.race([
+          outcome(view.publish(draft(overrides), 'Plaintext')),
+          settle().then(() => 'pending'),
+        ])
+        expect(sent.map((item) => item.client)).to.deep.equal([])
+        expect(result).to.equal('connections.publishConnectionChanged')
+      }
+    })
+
     it('sends through the new client when the connection reconnected while the history was saved', async () => {
-      context.insertHistory = async () => void (context.client = client('reconnected'))
+      context.insertHistory = async () => connectWith('c1', client('reconnected'))
       const pending = view.publish(draft(), 'Plaintext')
       await settle()
       expect(sent.map((item) => item.client)).to.deep.equal(['reconnected'])
@@ -482,10 +510,10 @@ describe('Desktop batch message pipeline', () => {
 
     it('encodes a batch for the version of the open connection, not for a saved one that needs a reconnect', async () => {
       const topics: string[] = []
-      context.client = {
+      connectWith('c1', {
         options: { protocolVersion: 4 },
         publish: (topic: string, _payload: Buffer, _options: unknown, done: Done) => (topics.push(topic), done()),
-      }
+      })
       const stored: MessageModel[] = []
       context.saveMessage = async (_id: string, messages: MessageModel[]) => void stored.push(...messages)
       expect(context.record.mqttVersion).to.equal('5.0')

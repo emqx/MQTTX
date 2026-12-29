@@ -2077,12 +2077,16 @@ export default class ConnectionsDetail extends Vue {
       )
       return false
     }
-    // The record and the client follow the route only after the page has loaded them
-    if (this.curConnectionId !== connectionId || this.record.id !== connectionId) {
-      return fail(new Error(String(this.$t('connections.publishConnectionChanged'))))
-    }
     // Read only now, because a reconnect while the history was saved replaces the client
     const { client } = this
+    // The record and the client follow the route only after the page has loaded them
+    if (
+      this.curConnectionId !== connectionId ||
+      this.record.id !== connectionId ||
+      this.activeConnection[connectionId]?.client !== client
+    ) {
+      return fail(new Error(String(this.$t('connections.publishConnectionChanged'))))
+    }
 
     let wireTopic = topic
     let convertedPayload = ''
