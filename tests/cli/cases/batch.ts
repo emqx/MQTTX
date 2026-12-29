@@ -79,16 +79,22 @@ test('pub -b keeps empty lines and ignores one final separator in a file', async
     if (p.cmd === 'connect') peer.accept()
     if (p.cmd === 'publish') peer.send({ cmd: 'puback', messageId: p.messageId })
   })
-  for (const delimiter of ['\r\n', '::']) {
+  const cases = [
+    ['\r\n'],
+    ['\r\n', '--split'],
+    ['\r\n', '--split', '\\n'],
+    ['\n', '--split', '\n'],
+    ['::', '--split', '::'],
+  ]
+  for (const [delimiter, ...split] of cases) {
     writeFileSync(file, [' a ', '', 'b', ''].join(delimiter))
-    const split = delimiter === '::' ? ['--split', delimiter] : []
     const cli = run(t, ['pub', ...args, '-t', 'demo', '-b', '--file-read', file, '-q', '1', ...split])
     assert.equal((await cli.exit()).code, 0, cli.output())
   }
   const expected = Buffer.from('\x03 a \x00\x01b')
   assert.deepEqual(
     packets.filter((p) => p.cmd === 'publish').map((p) => p.payload),
-    [expected, expected],
+    cases.map(() => expected),
   )
 })
 

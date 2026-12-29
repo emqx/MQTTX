@@ -228,13 +228,16 @@ impl Outgoing {
         if c.props.file_read.is_none() {
             return Self::encode(c, c.message.iter().map(String::as_bytes));
         }
+        const NEWLINE: &str = r"\r?\n";
         let pattern = match c.props.split.as_deref() {
-            None | Some("\n" | r"\n") => r"\r?\n",
+            None | Some("\n" | r"\n") => NEWLINE,
             Some(custom) => custom,
         };
         let regex = separator(pattern)?;
         let input = commands::publish_body(&c.props, String::new()).await?;
-        if c.props.split.is_some() {
+        // A newline always consumes at least one byte. Only custom patterns
+        // need a separate pass to reject zero-width matches in this input.
+        if pattern != NEWLINE {
             super::record_count(&regex, &input)?;
         }
         let mut source = regex.split(&input).peekable();
