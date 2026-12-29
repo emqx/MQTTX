@@ -672,6 +672,15 @@ async fn subscribe(c: BenchSubCmd, stats: &Arc<Stats>) -> i32 {
         Err(e) => return exit_err(&e),
     };
     let count = p.opts.count;
+    // Only decimal digits vary across clients. The last index covers the
+    // longest expansion and the same wildcard positions before the first save.
+    let last_id = bench_client_id(&p.base_id, count, count);
+    for topic in &c.topic {
+        let filter = topic_for(topic, count, &last_id, p.common.username.as_deref());
+        if !crate::commands::valid_filter(&filter, p.conn.v5) {
+            return exit_err(&format!("Error: Invalid topic {topic}"));
+        }
+    }
     stats.line(format_args!(
         "❯  Starting subscribe benchmark, connections: {count}, req interval: {}ms, topic: {}",
         p.opts.interval,
