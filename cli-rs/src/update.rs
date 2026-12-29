@@ -3,7 +3,7 @@ use crate::log;
 use ring::digest::{digest, SHA256};
 use std::env;
 use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -11,6 +11,7 @@ use std::time::Duration;
 const FEED: &str = "https://www.emqx.com/api/v1/all_version?product=mqttx-cli-rs";
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const RELEASE_TAG: &str = concat!("cli-rs-v", env!("CARGO_PKG_VERSION"));
+const MAX_ASSET_SIZE: u64 = 128 * 1024 * 1024;
 const OFFICIAL_ONLY: &str = "Only official Rust preview releases can self-update. Rebuild this copy from source or install the latest official Rust preview.";
 
 pub fn run(install: bool) -> i32 {
@@ -179,14 +180,27 @@ impl Installation {
             .try_lock()
             .map_err(|e| format!("Cannot lock {} for update: {e}", target.display()))?;
         let before = original.metadata().map_err(|e| e.to_string())?;
-        #[cfg(windows)]
-        cleanup_retired(&target)
-            .map_err(|e| format!("Cannot clean up the previous update: {e}"))?;
         Ok(Self {
             target,
             original,
             before,
         })
+    }
+
+    // current_exe() identifies a path, which another installer can replace
+    // before we lock it. Bind the locked handle to the running tag's artifact.
+    fn verify_current(&self, expected: &str) -> Result<(), String> {
+        let mut bytes = Vec::new();
+        (&self.original)
+            .take(MAX_ASSET_SIZE + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("Cannot read the installed executable: {e}"))?;
+        if bytes.len() as u64 > MAX_ASSET_SIZE || !sha256(&bytes).eq_ignore_ascii_case(expected) {
+            return Err(
+                "Installed executable does not match the running release. Retry the update.".into(),
+            );
+        }
+        Ok(())
     }
 }
 
@@ -204,6 +218,11 @@ fn execute(
     let installation = target.map(Installation::lock).transpose()?;
     let (key, next) = latest(&fetch(FEED, 1024 * 1024)?)?;
     if key <= installed {
+        #[cfg(windows)]
+        if let Some(installation) = installation {
+            cleanup_retired(&installation.target)
+                .map_err(|e| format!("Cannot clean up the previous update: {e}"))?;
+        }
         return Ok(format!("Rust preview {current} is up to date."));
     }
     let Some(installation) = installation else {
@@ -221,7 +240,12 @@ fn execute(
         _ => return Err("Unsupported MQTTX_REGION. Use cn or global.".into()),
     };
     let asset = asset_name()?;
-    let base = format!("https://www.emqx.com/{lang}/downloads/mqttx-cli-rs/v{next}");
+    let releases = format!("https://www.emqx.com/{lang}/downloads/mqttx-cli-rs");
+    let manifest = fetch(&format!("{releases}/v{current}/SHA256SUMS"), 64 * 1024)?;
+    installation.verify_current(checksum(&manifest, &asset)?)?;
+    #[cfg(windows)]
+    cleanup_retired(target).map_err(|e| format!("Cannot clean up the previous update: {e}"))?;
+    let base = format!("{releases}/v{next}");
     let mut builder = tempfile::Builder::new();
     builder.prefix(".mqttx-update-");
     #[cfg(unix)]
@@ -234,7 +258,7 @@ fn execute(
         .map_err(|e| format!("Cannot stage an update next to {}: {e}", target.display()))?;
     let manifest = fetch(&format!("{base}/SHA256SUMS"), 64 * 1024)?;
     let expected = checksum(&manifest, &asset)?;
-    let bytes = fetch(&format!("{base}/{asset}"), 128 * 1024 * 1024)?;
+    let bytes = fetch(&format!("{base}/{asset}"), MAX_ASSET_SIZE)?;
     if !sha256(&bytes).eq_ignore_ascii_case(expected) {
         return Err(format!("SHA256 mismatch for {asset}"));
     }
