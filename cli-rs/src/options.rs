@@ -136,28 +136,24 @@ fn defaults(
         .and_then(Value::as_object)
         .filter(|o| !o.is_empty())
         .ok_or_else(|| format!("No configuration for {name} found in {}", path.display()))?;
-    // Never forward a stored password to a different broker or account.
-    let endpoint_missing = ["hostname", "port", "protocol"]
-        .iter()
-        .any(|key| data.get(*key).is_none_or(Value::is_null));
-    let changed = ["hostname", "port", "protocol", "username"]
-        .iter()
-        .any(|key| {
-            cli.get_raw(key)
-                .and_then(|mut it| it.next())
-                .is_some_and(|raw| {
-                    let same = match data.get(*key) {
-                        Some(Value::String(s)) => raw == s.as_str(),
-                        Some(Value::Number(n)) => raw == n.to_string().as_str(),
-                        _ => false,
-                    };
-                    !same
-                })
-        });
+    let changed = |key: &str| {
+        cli.get_raw(key)
+            .and_then(|mut it| it.next())
+            .is_some_and(|raw| match data.get(key) {
+                Some(Value::String(s)) => raw != s.as_str(),
+                Some(Value::Number(n)) => raw != n.to_string().as_str(),
+                _ => true,
+            })
+    };
+    let same_broker = ["hostname", "port", "protocol"]
+        .into_iter()
+        .all(|key| data.get(key).is_some_and(|v| !v.is_null()) && !changed(key));
+    let same_account = same_broker && !changed("username");
     let mut args = Vec::new();
     for (key, value) in data {
         if value.is_null()
-            || ((endpoint_missing || changed) && matches!(key.as_str(), "username" | "password"))
+            || (!same_account && matches!(key.as_str(), "username" | "password"))
+            || (!same_broker && matches!(key.as_str(), "insecure" | "ca" | "cert" | "key"))
         {
             continue;
         }
@@ -416,6 +412,58 @@ mod tests {
     fn parse_args(cmd: &mut Command, args: &[&str]) -> ArgMatches {
         cmd.build();
         parse(cmd, args.iter().map(|s| s.to_string()).collect()).unwrap()
+    }
+
+    #[test]
+    fn saved_tls_settings_belong_to_one_broker() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("options.json");
+        fs::write(
+            &path,
+            r#"{"conn":{"hostname":"a","port":8883,"protocol":"mqtts",
+            "insecure":true,"ca":"old-ca","cert":"old-cert","key":"old-key"}}"#,
+        )
+        .unwrap();
+        let load = |flags: &[&str]| {
+            let mut args = vec!["mqttx", "conn", "--load-options", path.to_str().unwrap()];
+            args.extend_from_slice(flags);
+            parse_args(&mut Cli::command(), &args)
+                .remove_subcommand()
+                .unwrap()
+                .1
+        };
+        for flags in [
+            &[][..],
+            &["-h", "a", "-p", "8883", "-l", "mqtts"],
+            &["-u", "another-account"],
+        ] {
+            let args = load(flags);
+            assert!(args.get_flag("insecure"));
+            for field in ["ca", "cert", "key"] {
+                assert_eq!(
+                    args.get_one::<String>(field).unwrap(),
+                    &format!("old-{field}")
+                );
+            }
+        }
+        for flags in [["-h", "b"], ["-p", "8884"], ["-l", "mqtt"]] {
+            let args = load(&flags);
+            assert!(!args.get_flag("insecure"));
+            for field in ["ca", "cert", "key"] {
+                assert!(!args.contains_id(field));
+            }
+        }
+        assert!(load(&["-h", "b", "--insecure"]).get_flag("insecure"));
+        let args = load(&[
+            "-h", "b", "--ca", "new-ca", "--cert", "new-cert", "--key", "new-key",
+        ]);
+        assert!(!args.get_flag("insecure"));
+        for field in ["ca", "cert", "key"] {
+            assert_eq!(
+                args.get_one::<String>(field).unwrap(),
+                &format!("new-{field}")
+            );
+        }
     }
 
     #[test]
