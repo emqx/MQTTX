@@ -59,7 +59,7 @@ impl Schema {
                 let message = DynamicMessage::deserialize(desc.clone(), value).map_err(|e| {
                     format!("Cannot encode Protobuf message {}: {e}", desc.full_name())
                 })?;
-                check_required(&message)?;
+                check_required(&message, 0)?;
                 Ok(message.encode_to_vec())
             }
             Self::Avro(schema) => {
@@ -87,7 +87,7 @@ impl Schema {
                 let message = DynamicMessage::decode(desc.clone(), bytes).map_err(|e| {
                     format!("Cannot decode Protobuf message {}: {e}", desc.full_name())
                 })?;
-                check_required(&message)?;
+                check_required(&message, 0)?;
                 serde_json::to_string(&message)
             }
             Self::Avro(schema) => {
@@ -147,23 +147,45 @@ fn protobuf_type(path: &Path, name: &str) -> Result<MessageDescriptor, String> {
     Ok(desc)
 }
 
-// DynamicMessage accepts partial proto2 messages. Check required fields in
-// populated submessages as well, including those in maps and repeated fields.
-fn check_required(message: &DynamicMessage) -> Result<(), String> {
-    fn nested(value: &ProtoValue) -> Result<(), String> {
+fn any_type(any: &MessageDescriptor, url: Option<&str>) -> Result<MessageDescriptor, String> {
+    let (_, name) = url
+        .and_then(|url| url.rsplit_once('/'))
+        .ok_or("Expected a Protobuf Any @type URL")?;
+    any.parent_pool()
+        .get_message_by_name(name)
+        .ok_or_else(|| format!("Unknown Protobuf Any message '{name}'"))
+}
+
+// DynamicMessage accepts partial proto2 messages. Check populated submessages,
+// including those in maps, repeated fields and the opaque bytes of Any.
+fn check_required(message: &DynamicMessage, depth: usize) -> Result<(), String> {
+    fn nested(value: &ProtoValue, depth: usize) -> Result<(), String> {
         match value {
-            ProtoValue::Message(message) => check_required(message),
-            ProtoValue::List(values) => values.iter().try_for_each(nested),
-            ProtoValue::Map(values) => values.values().try_for_each(nested),
+            ProtoValue::Message(message) => check_required(message, depth + 1),
+            ProtoValue::List(values) => values.iter().try_for_each(|v| nested(v, depth)),
+            ProtoValue::Map(values) => values.values().try_for_each(|v| nested(v, depth)),
             _ => Ok(()),
         }
     }
 
-    for field in message
-        .descriptor()
-        .fields()
-        .filter(|field| field.is_required())
-    {
+    // Each unpack starts a fresh prost decoder. Bound the whole traversal.
+    if depth > 100 {
+        return Err("Protobuf message nesting exceeds 100 levels".into());
+    }
+    let desc = message.descriptor();
+    if desc.full_name() == "google.protobuf.Any" {
+        let url = message.get_field_by_name("type_url");
+        let embedded = any_type(&desc, url.as_deref().and_then(ProtoValue::as_str))?;
+        let value = message.get_field_by_name("value");
+        let bytes = value
+            .as_deref()
+            .and_then(ProtoValue::as_bytes)
+            .ok_or("Invalid Protobuf Any value")?;
+        let child = DynamicMessage::decode(embedded, bytes.clone())
+            .map_err(|e| format!("Cannot decode Protobuf Any value: {e}"))?;
+        return check_required(&child, depth + 1);
+    }
+    for field in desc.fields().filter(|field| field.is_required()) {
         if !message.has_field(&field) {
             return Err(format!(
                 "Missing required Protobuf field {}",
@@ -171,7 +193,9 @@ fn check_required(message: &DynamicMessage) -> Result<(), String> {
             ));
         }
     }
-    message.fields().try_for_each(|(_, value)| nested(value))
+    message
+        .fields()
+        .try_for_each(|(_, value)| nested(value, depth))
 }
 
 // ProtoJSON accepts integral decimals and exponents. Keep them exact until
@@ -251,15 +275,7 @@ fn normalize_decimals(value: &mut Value, kind: &Kind) -> Result<(), String> {
                 .as_message()
                 .filter(|m| m.full_name() == "google.protobuf.Any")
             {
-                let (_, name) = fields
-                    .get("@type")
-                    .and_then(Value::as_str)
-                    .and_then(|url| url.rsplit_once('/'))
-                    .ok_or("Expected a Protobuf Any @type URL")?;
-                let embedded = any
-                    .parent_pool()
-                    .get_message_by_name(name)
-                    .ok_or_else(|| format!("Unknown Protobuf Any message '{name}'"))?;
+                let embedded = any_type(any, fields.get("@type").and_then(Value::as_str))?;
                 // Any containing another Any puts that message under "value".
                 let payload = if embedded.full_name() == "google.protobuf.Any" {
                     fields
@@ -302,6 +318,46 @@ mod tests {
         let encode = |v| schema.encode(format!(r#"{{"values":[{{"k":{v}}}]}}"#).into_bytes(), None);
         assert!(encode("1.25").is_ok());
         assert!(encode("-1e40").unwrap_err().contains("out of range"));
+    }
+
+    #[test]
+    fn protobuf_any_preserves_proto2_required_field_presence() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("event.proto");
+        std::fs::write(
+            &path,
+            r#"syntax = "proto2";
+            import "google/protobuf/any.proto";
+            message Child { required int64 id = 1; }
+            message Event { optional google.protobuf.Any a = 1; }"#,
+        )
+        .unwrap();
+        let schema = Schema::Protobuf(protobuf_type(&path, "Event").unwrap());
+        let encode = |s: &str| schema.encode(s.as_bytes().to_vec(), None);
+        for invalid in [
+            r#"{"a":{"@type":"type.googleapis.com/Child"}}"#,
+            r#"{"a":{"@type":"type.googleapis.com/google.protobuf.Any","value":{"@type":"x/Child"}}}"#,
+        ] {
+            assert!(encode(invalid).unwrap_err().contains("Child.id"));
+        }
+        // Event.a holds an Any with type_url "x/Child" and an empty value.
+        let error = schema.decode(b"\x0a\x09\x0a\x07x/Child").unwrap_err();
+        assert!(error.contains("Child.id"), "{error}");
+        let bytes = encode(r#"{"a":{"@type":"type.googleapis.com/Child","id":0}}"#).unwrap();
+        let json: Value = serde_json::from_str(&schema.decode(&bytes).unwrap().unwrap()).unwrap();
+        assert_eq!(json["a"]["id"], "0");
+
+        // Each level is a separate decoder and cannot rely on prost's own limit.
+        let schema = Schema::Protobuf(protobuf_type(&path, "google.protobuf.Any").unwrap());
+        let mut bytes = b"\x0a\x07x/Child\x12\x02\x08\x00".to_vec();
+        for _ in 0..101 {
+            bytes = prost_reflect::prost_types::Any {
+                type_url: "x/google.protobuf.Any".into(),
+                value: bytes,
+            }
+            .encode_to_vec();
+        }
+        assert!(schema.decode(&bytes).unwrap_err().contains("nesting"));
     }
 
     #[test]
