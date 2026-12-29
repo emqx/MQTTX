@@ -18,18 +18,14 @@ export default class LeftPanel extends Vue {}
 .left-panel {
   & > div {
     position: fixed;
-    left: 397px;
+    left: var(--content-left);
     z-index: 1;
-    width: 280px;
+    width: var(--subs-width);
     background: var(--color-bg-normal);
     border-radius: 0;
     top: 0;
     bottom: 0;
     padding-bottom: 42px;
-    @media (min-width: 1920px) {
-      left: 517px;
-      width: 400px;
-    }
   }
 }
 .pop-enter-active {
@@ -38,24 +34,9 @@ export default class LeftPanel extends Vue {}
 .pop-leave-active {
   animation: leftbarPop 0.4s reverse;
 }
-.left-panel {
-  @keyframes leftbarPop {
-    from {
-      left: 0;
-    }
-    to {
-      left: 397px;
-    }
-  }
-  @media (min-width: 1920px) {
-    @keyframes leftbarPop {
-      from {
-        left: 0;
-      }
-      to {
-        left: 517px;
-      }
-    }
+@keyframes leftbarPop {
+  from {
+    left: 0;
   }
 }
 </style>

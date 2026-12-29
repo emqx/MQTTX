@@ -83,7 +83,7 @@ macOS 用户也可以使用 [Homebrew](https://formulae.brew.sh/cask/mqttx) 安�
 brew install --cask mqttx
 ```
 
-1. 打开 MQTTX，点击左侧的 `+` 创建连接，并填写表单中的必填项。
+1. 打开 MQTTX，点击连接列表顶部的 `+`，选择**新建连接**，并填写表单中的必填项。
 2. 填写 Broker 地址并点击 `Connect`。可以使用自己的 Broker，或 [EMQX Cloud](https://www.emqx.com/zh/cloud) 提供的免费[公共 MQTT 5.0 服务器](https://www.emqx.com/zh/mqtt/public-mqtt5-broker) `broker.emqx.io`（TCP 端口 `1883`，TLS 端口 `8883`）。
 3. 订阅一个主题，再向同一主题发布 JSON 消息，即可在消息区查看收到的内容。
 

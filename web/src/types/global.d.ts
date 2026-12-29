@@ -27,15 +27,6 @@ declare global {
 
   type MqttVersion = '3.1.1' | '5.0'
 
-  enum ProtocolOption {
-    ws = 'ws',
-    wss = 'wss',
-  }
-
-  type ProtocolMap = {
-    [key in ProtocolOption]: string
-  }
-
   type VueForm = Vue & {
     validate: (validate: (valid: boolean) => void) => void
     clearValidate: () => void
@@ -49,20 +40,10 @@ declare global {
     validator: () => void
   }
 
-  interface MetricsModel {
-    label: string
-    received: number
-    sent: number
-  }
-
   // System
   interface ContextmenuModel {
     top: number
     left: number
-  }
-
-  type EditorRef = Vue & {
-    editorLayout: () => void
   }
 
   // Vuex state

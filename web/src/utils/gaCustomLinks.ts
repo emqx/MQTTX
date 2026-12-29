@@ -24,6 +24,7 @@ export default (lang: Language) => {
 
   const about = {
     faq: `${MQTTXSite}/docs/faq${utm}mqttx-web-about-to-faq`,
+    blog: `${MQTTXSite}/blog${utm}mqttx-web-about-to-blog`,
     MQTTX: `${MQTTXSite}${utm}mqttx-web-about-to-mqttx`,
     EMQ: `${EMQSite}${utm}mqttx-web-to-homepage`,
     EMQXCloud: `${EMQSite}/cloud${utm}mqttx-web-to-cloud`,

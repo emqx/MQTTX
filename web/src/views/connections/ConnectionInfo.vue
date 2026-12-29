@@ -49,7 +49,7 @@
           </el-form-item>
         </el-col>
         <el-col :span="8">
-          <el-form-item label="Clean Session">
+          <el-form-item :label="connection.mqttVersion === '5.0' ? 'Clean Start' : 'Clean Session'">
             <el-checkbox v-model="connection.clean" :disabled="isClientConnected" border>{{
               connection.clean ? 'true' : 'false'
             }}</el-checkbox>
@@ -58,22 +58,20 @@
         <el-col :span="24">
           <el-button
             v-if="!client.connected"
-            class="btn"
+            class="btn connect"
             icon="el-icon-caret-right"
-            plain
-            type="outline"
+            type="primary"
             size="mini"
             :loading="btnLoading"
             @click="connect"
           >
-            {{ $t('connections.connectBtn') }}
+            <span class="label-gap">{{ $t('connections.connectBtn') }}</span>
           </el-button>
           <el-button
             v-else
             class="btn disconnect"
             icon="el-icon-switch-button"
-            plain
-            type="outline"
+            type="danger"
             size="mini"
             :loading="btnLoading"
             @click="disconnect"
@@ -84,8 +82,7 @@
             v-if="!client.connected && btnLoading"
             class="disconnect cancel btn"
             icon="el-icon-close"
-            plain
-            type="outline"
+            type="danger"
             size="mini"
             @click="cancel"
           >
@@ -217,13 +214,6 @@ export default class ConnectionInfo extends Vue {
         background: transparent;
       }
     }
-    // adjust the position of the clientID timestamp element
-    .icon-client-time {
-      position: absolute;
-      top: -2.65em;
-      left: 5em;
-    }
-
     .el-checkbox {
       border: 1px solid var(--color-border-default);
       padding: 4px 10px;
@@ -234,15 +224,18 @@ export default class ConnectionInfo extends Vue {
       }
     }
     .el-button.btn {
-      margin-top: 10px;
+      margin-top: 6px;
+      margin-bottom: 4px;
       float: right;
+      border: none;
+      padding: 8px 16px;
+      box-shadow: #00000011 0px 1px 3px, #0000002e 0px 1px 2px;
+      &.connect {
+        background: var(--color-bg-btn-gradient);
+      }
     }
     .el-button.cancel {
       margin-right: 10px;
-    }
-    .el-button.disconnect {
-      color: var(--color-minor-red);
-      border-color: var(--color-minor-red);
     }
     .el-form-item.is-success .el-input__inner,
     .el-form-item.is-success .el-input__inner:focus,

@@ -5,14 +5,14 @@
       <div
         v-for="item in data"
         :key="item.id"
-        :class="['connection-item', { active: item.id === connectionId }]"
+        :class="['connection-item', { active: item.id === connectionId, 'has-ssl': item.ssl }]"
         @click="handleSelectConnection(item)"
         @contextmenu.prevent="handleContextMenu(item, $event)"
       >
         <div class="client-info">
           <el-tooltip
             :effect="theme !== 'light' ? 'light' : 'dark'"
-            :disabled="`${item.name}@${item.host}:${item.port}`.length < 26"
+            :disabled="truncatedId !== item.id"
             :content="`${item.name}@${item.host}:${item.port}`"
             :open-delay="500"
             placement="top"
@@ -24,6 +24,8 @@
                   online: activeConnection[item.id] ? activeConnection[item.id].client.connected : false,
                 },
               ]"
+              @mouseenter="checkTruncated(item, $event)"
+              @focus="checkTruncated(item, $event)"
             >
               {{ item.name }}@{{ item.host }}:{{ item.port }}
             </div>
@@ -45,7 +47,7 @@
         <i class="iconfont icon-copy"></i>{{ $t('common.copyTarget', { target: 'Broker' }) }}
       </a>
       <a href="javascript:;" class="context-menu__item danger" @click="handleDelete">
-        <i class="iconfont icon-delete"></i>{{ $t('common.delete') }}
+        <i class="iconfont icon-delete"></i><span class="label-gap">{{ $t('common.delete') }}</span>
       </a>
     </contextmenu>
   </div>
@@ -71,6 +73,7 @@ export default class ConnectionsList extends Vue {
   @Getter('unreadMessageCount') private unreadMessageCount: UnreadMessage | undefined
   @Getter('currentTheme') private theme!: Theme
 
+  private truncatedId = ''
   private showContextmenu = false
   private selectedConnection: ConnectionModel | null = null
   private contextmenuConfig: ContextmenuModel = {
@@ -83,6 +86,10 @@ export default class ConnectionsList extends Vue {
     if (!val) {
       this.selectedConnection = null
     }
+  }
+
+  private checkTruncated(row: ConnectionModel, { target }: { target: HTMLElement }) {
+    this.truncatedId = target.scrollWidth > target.clientWidth ? (row.id as string) : ''
   }
 
   private handleSelectConnection(row: ConnectionModel) {
@@ -152,9 +159,8 @@ export default class ConnectionsList extends Vue {
     overflow: hidden;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    height: 64px;
-    padding: 0 24px 0 16px;
+    height: 40px;
+    padding: 0 12px;
     margin: 0 8px;
     border-radius: 8px;
     &:hover {
@@ -164,27 +170,27 @@ export default class ConnectionsList extends Vue {
     position: relative;
     transition: background 0.3s ease;
     user-select: none;
+    &.has-ssl {
+      padding-right: 38px;
+    }
     &.active {
       background-color: var(--color-bg-item);
+      .client-name:not(.online) {
+        color: var(--color-text-title);
+      }
     }
     .client-info {
-      display: flex;
-      align-items: center;
-      margin-left: 0;
+      flex: 1;
+      min-width: 0;
       .client-name {
-        display: block;
-        font-size: $font-size--body;
+        font-size: 13px;
         font-weight: 500;
-        color: var(--color-text-title);
-        max-width: 200px;
+        color: var(--color-text-default);
         white-space: nowrap;
         text-overflow: ellipsis;
         overflow: hidden;
         &.online {
           color: var(--color-main-green);
-        }
-        @media (min-width: 1920px) {
-          max-width: 350px;
         }
       }
     }
@@ -192,22 +198,25 @@ export default class ConnectionsList extends Vue {
       position: absolute;
       right: 0;
       top: 0;
-      width: 0;
-      height: 0;
-      border-top: 36px solid var(--color-main-green);
-      border-left: 36px solid transparent;
+      width: 30px;
+      height: 30px;
+      pointer-events: none;
+      // Hard stop at 50% paints the top-right half as the corner triangle.
+      background: linear-gradient(to bottom left, var(--color-main-green) 50%, transparent 50%);
       span {
         position: absolute;
-        top: -36px;
-        right: -1px;
-        font-size: 12px;
+        top: 5px;
+        right: 1px;
+        font-size: 10px;
+        line-height: 10px;
+        font-weight: 600;
         transform: rotate(45deg);
         color: var(--color-text-active);
       }
     }
     .new-msg-count {
-      position: absolute;
-      right: 8px;
+      flex: none;
+      margin-left: 8px;
       min-width: 18px;
       height: 18px;
       line-height: 18px;
@@ -217,10 +226,6 @@ export default class ConnectionsList extends Vue {
       color: var(--color-text-active);
       font-size: $font-size--tips;
       text-align: center;
-      box-shadow: -8px 0 12px 4px var(--color-bg-item);
-    }
-    &:hover {
-      background: var(--color-bg-item);
     }
   }
 }

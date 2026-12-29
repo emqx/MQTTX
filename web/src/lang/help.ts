@@ -6,16 +6,6 @@ export default {
     tr: 'MQTT hakk',
     hu: 'Minden MQTT-ről',
   },
-  docs: {
-    zh: 'MQTTX 文档',
-    en: 'MQTTX Documentation',
-    ja: 'MQTTX ドキュメント',
-  },
-  forum: {
-    zh: 'MQTTX 论坛',
-    en: 'MQTTX Forum',
-    ja: 'MQTTX フォーラム',
-  },
   learn: {
     zh: '学习 MQTT',
     en: 'Learn MQTT',
@@ -101,7 +91,7 @@ export default {
     ja: 'MQTT プログラミング',
   },
   practiceDesc: {
-    zh: '丰富的的 MQTT 实战代码，助您快速开发 MQTT 服务及应用。',
+    zh: '丰富的 MQTT 实战代码，助您快速开发 MQTT 服务及应用。',
     en: 'Rich MQTT practice code to help you quickly develop MQTT services and applications.',
     ja: '豊富な MQTT 実践コードで、MQTT サービスとアプリケーションをすぐに開発できます。',
   },

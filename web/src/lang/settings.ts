@@ -14,11 +14,6 @@ export default {
     en: 'Language',
     ja: '言語',
   },
-  automatically: {
-    zh: '自动检查更新',
-    en: 'Auto check update',
-    ja: '自動更新チェック',
-  },
   maxReconnectTimes: {
     zh: '最大重连次数',
     en: 'Max reconnection times',
@@ -35,14 +30,19 @@ export default {
     ja: 'テーマ',
   },
   light: {
-    zh: '浅色',
+    zh: '明亮',
     en: 'Light',
     ja: 'ライト',
   },
   dark: {
-    zh: '深色',
+    zh: '暗黑',
     en: 'Dark',
     ja: 'ダーク',
+  },
+  night: {
+    zh: '夜间',
+    en: 'Night',
+    ja: '夜',
   },
   advanced: {
     zh: '高级',

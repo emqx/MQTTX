@@ -63,24 +63,16 @@
 
           <!-- Link Buttons -->
           <div class="link-buttons">
-            <button class="link-btn" @click="goToLink('https://github.com/emqx/MQTTX')">
-              <i class="iconfont icon-github"></i>
-              <span>GitHub</span>
-              <svg class="arrow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                <path d="M7 17L17 7M17 7H7M17 7V17" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </button>
-            <button class="link-btn" @click="goToLink(mqttxWebsite)">
-              <i class="iconfont icon-website"></i>
-              <span>{{ $t('about.web') }}</span>
-              <svg class="arrow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                <path d="M7 17L17 7M17 7H7M17 7V17" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </button>
-            <button class="link-btn" @click="goToLink(faqLink)">
-              <i class="iconfont icon-faq"></i>
-              <span>FAQ</span>
-              <svg class="arrow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <button
+              v-for="button in linkButtons"
+              :key="button.icon"
+              type="button"
+              class="link-btn"
+              @click="goToLink(button.link)"
+            >
+              <i :class="button.icon"></i>
+              <span>{{ button.text }}</span>
+              <svg class="arrow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
                 <path d="M7 17L17 7M17 7H7M17 7V17" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
             </button>
@@ -95,8 +87,8 @@
             </p>
             <template v-for="item in emqMessages">
               <div v-if="item.ask" :key="`${item.type}-ask`" class="emq-msg is-sent">
-                <span class="emq-msg-meta">Topic: {{ item.ask.topic }}<span>QoS: 1</span></span>
-                <span class="emq-msg-body">{{ item.ask.text }}</span>
+                <span class="emq-msg-meta">Topic: {{ item.topic }}<span>QoS: 1</span></span>
+                <span class="emq-msg-body">{{ item.ask }}</span>
               </div>
               <div :key="item.type" class="emq-msg-row">
                 <span v-if="item.ask" class="emq-msg-typing" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -221,6 +213,16 @@ export default class About extends Vue {
     return gaCustomLinks(this.getterLang).about.EMQ
   }
 
+  get linkButtons() {
+    const links = gaCustomLinks(this.getterLang).about
+    return [
+      { icon: 'iconfont icon-github', text: 'GitHub', link: 'https://github.com/emqx/MQTTX' },
+      { icon: 'iconfont icon-website', text: this.$t('about.web'), link: links.MQTTX },
+      { icon: 'iconfont icon-faq', text: 'FAQ', link: links.faq },
+      { icon: 'el-icon-reading', text: this.$t('about.blog'), link: links.blog },
+    ]
+  }
+
   get emqMessages() {
     const links = gaCustomLinks(this.getterLang).about
     return [
@@ -248,7 +250,7 @@ export default class About extends Vue {
         cta: this.$t('about.learnMore'),
         link: links.deviceAgent,
         badge: this.$t('about.deviceAgentBadge'),
-        ask: { topic: 'devices/+/status', text: this.$t('about.deviceAgentAsk') },
+        ask: this.$t('about.deviceAgentAsk'),
       },
     ]
   }
@@ -263,10 +265,6 @@ export default class About extends Vue {
 
   get releasesLink(): string {
     return `${this.mqttxWebsite}/changelogs/v${this.version}`
-  }
-
-  get faqLink(): string {
-    return gaCustomLinks(this.getterLang).about.faq
   }
 
   private goToLink(url: string) {
@@ -286,7 +284,8 @@ export default class About extends Vue {
 .about-view {
   position: relative;
   padding: 0 16px;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .about-topbar {
@@ -329,11 +328,11 @@ export default class About extends Vue {
 
 .about-container {
   position: relative;
-  height: calc(100% - 60px);
+  min-height: calc(100% - 60px);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: 0 24px;
 }
 
 /* Background Effects */
@@ -415,7 +414,7 @@ export default class About extends Vue {
   }
 
   .emq-msg.is-received:hover {
-    box-shadow: 0 8px 24px rgba(52, 195, 136, 0.15);
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--color-main-green) 15%, transparent);
   }
 
   .link-btn {
@@ -424,7 +423,7 @@ export default class About extends Vue {
 
     &:hover {
       background: linear-gradient(135deg, #f0fdf6 0%, #f5f7ff 100%);
-      box-shadow: 0 8px 24px rgba(52, 195, 136, 0.15);
+      box-shadow: 0 8px 24px color-mix(in srgb, var(--color-main-green) 15%, transparent);
     }
   }
 
@@ -515,12 +514,13 @@ export default class About extends Vue {
 .about-right {
   flex: 1;
   min-width: 0;
-  padding: 20px 0;
+  padding: 12px 0;
 }
 
 /* Header */
 .about-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 20px;
   margin-bottom: 24px;
@@ -600,6 +600,7 @@ export default class About extends Vue {
 /* Link Buttons */
 .link-buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 28px;
 }
@@ -615,10 +616,11 @@ export default class About extends Vue {
   color: var(--color-text-default);
   font-size: 14px;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition: all 0.25s ease;
 
-  .iconfont {
+  i {
     font-size: 18px;
     color: var(--color-text-card_icon);
   }
@@ -676,7 +678,7 @@ export default class About extends Vue {
   height: 6px;
   border-radius: 50%;
   background: var(--color-main-green);
-  box-shadow: 0 0 0 3px rgba(52, 195, 136, 0.2);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-main-green) 20%, transparent);
 }
 
 .emq-msg-row {
@@ -718,8 +720,8 @@ export default class About extends Vue {
       box-shadow: 0 8px 24px var(--color-shadow-card);
 
       .emq-msg-cta {
-        background: var(--color-main-green);
-        color: #fff;
+        background: var(--color-action-green);
+        color: var(--color-action-foreground);
       }
     }
 
@@ -730,7 +732,7 @@ export default class About extends Vue {
   }
 
   &.is-platform {
-    --topic-color: #34c388;
+    --topic-color: var(--color-main-green);
     animation-delay: 0.3s;
   }
 
@@ -799,8 +801,8 @@ export default class About extends Vue {
   margin-left: -4px;
   padding: 1px 6px;
   border-radius: 100px;
-  background: linear-gradient(90deg, #34c388, #7b6cff);
-  color: #fff;
+  background: linear-gradient(90deg, var(--color-action-green), #6953d5);
+  color: var(--color-action-foreground);
   font-size: 10px;
   font-weight: 600;
   line-height: 16px;
@@ -814,8 +816,8 @@ export default class About extends Vue {
   flex-shrink: 0;
   padding: 3px 10px;
   border-radius: 100px;
-  background: rgba(52, 195, 136, 0.12);
-  color: var(--color-main-green);
+  background: color-mix(in srgb, var(--color-main-green) 12%, transparent);
+  color: var(--color-minor-green);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;

@@ -9,6 +9,16 @@
               placement="bottom"
               :effect="theme !== 'light' ? 'light' : 'dark'"
               :open-delay="500"
+              :content="$t('connections.newConnections')"
+            >
+              <a href="javascript:;" class="new-connection-button" @click="toCreateConnection">
+                <i class="iconfont icon-create-new"></i>
+              </a>
+            </el-tooltip>
+            <el-tooltip
+              placement="bottom"
+              :effect="theme !== 'light' ? 'light' : 'dark'"
+              :open-delay="500"
               :content="$t('connections.hideConnections')"
             >
               <a
@@ -177,10 +187,12 @@ $collapse-duration: 0.3s;
   .left-list-tailbar {
     display: flex;
     align-items: center;
+    gap: 16px;
     margin-right: 16px;
+    .new-connection-button,
     .hide-connections-button {
       color: var(--color-text-title);
-      .icon-hide-connections {
+      .iconfont {
         font-size: 20px;
         color: var(--color-text-title);
         &:hover {
@@ -190,6 +202,11 @@ $collapse-duration: 0.3s;
     }
   }
   .connections-view {
+    --content-left: 337px; // left bar 76 + list 260 + its border
+    --subs-width: 230px;
+    &.is-list-hidden {
+      --content-left: 76px;
+    }
     .right-topbar {
       transition: left $collapse-duration $collapse-ease;
     }
@@ -206,31 +223,11 @@ $collapse-duration: 0.3s;
       transition: left $collapse-duration $collapse-ease;
     }
   }
-  .connections-view.is-list-hidden {
-    .right-topbar,
-    .connections-detail-main .connections-body .filter-bar,
-    .left-panel > div {
-      left: 76px;
-    }
-    .right-content {
-      margin-left: 76px;
-    }
-    @media (min-width: 1920px) {
-      .right-topbar,
-      .connections-detail-main .connections-body .filter-bar,
-      .left-panel > div {
-        left: 116px;
-      }
-      .right-content {
-        margin-left: 116px;
-      }
-    }
-  }
 }
 .left-list {
   position: fixed;
   box-shadow: 1px 0px 8px 0px var(--color-shadow-leftlist);
-  width: 320px;
+  width: 260px;
   left: 76px;
   top: 0;
   bottom: 0;
@@ -238,10 +235,6 @@ $collapse-duration: 0.3s;
   z-index: 1000;
   border-right: 1px solid var(--color-border-default);
   background-color: var(--color-bg-normal);
-  @media (min-width: 1920px) {
-    left: 116px;
-    width: 400px;
-  }
   .no-data {
     text-align: center;
     position: absolute;

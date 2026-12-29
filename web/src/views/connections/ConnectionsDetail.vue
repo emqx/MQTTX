@@ -218,7 +218,7 @@
             <i class="iconfont icon-copy"></i>{{ $t('common.copyTarget', { target: 'Topic' }) }}
           </a>
           <a href="javascript:;" class="context-menu__item danger" @click="handleDeleteMessage">
-            <i class="iconfont icon-delete"></i>{{ $t('common.delete') }}
+            <i class="iconfont icon-delete"></i><span class="label-gap">{{ $t('common.delete') }}</span>
           </a>
         </contextmenu>
       </div>
@@ -229,7 +229,6 @@
           :mqtt5PropsEnable="record.mqttVersion === '5.0'"
           ref="msgPublish"
           :editor-height="inputHeight - 75"
-          :subs-visible="showSubs"
           :style="{ height: `${inputHeight}px` }"
           @focus="scrollToBottom"
           @handleSend="sendMessage"
@@ -274,6 +273,9 @@ import { gunzipIfCompressed } from '@/utils/gzip'
 type MessageType = 'all' | 'received' | 'publish'
 type CommandType = 'searchByTopic' | 'disconnect' | 'deleteConnect'
 type PayloadConvertType = 'base64' | 'hex'
+
+// The list scrolls to a new message this long after rendering it.
+const SCROLL_DELAY = 100
 
 @Component({
   components: {
@@ -335,8 +337,6 @@ export default class ConnectionsDetail extends Vue {
   private showContextmenu = false
   private showTitleTooltip = false
 
-  private largeDesktop = false
-  private screenWidth = document.body.clientWidth
   private connectLoading = false
   private disconnectLoding = false
   private isReconnect = false
@@ -543,11 +543,7 @@ export default class ConnectionsDetail extends Vue {
   }
 
   get marginLeft(): string {
-    if (!this.showConnectionList) {
-      // ConnectionsList hidden: subtract its width (320px / 400px) from the offsets.
-      return this.showSubs ? (this.largeDesktop ? '516px' : '356px') : this.largeDesktop ? '116px' : '76px'
-    }
-    return this.showSubs ? (this.largeDesktop ? '916px' : '676px') : this.largeDesktop ? '517px' : '397px'
+    return this.showSubs ? 'calc(var(--content-left) + var(--subs-width))' : 'var(--content-left)'
   }
 
   get subListRef(): SubscriptionsList {
@@ -853,6 +849,35 @@ export default class ConnectionsDetail extends Vue {
     })
   }
 
+  // Left undefined so Vue does not make it reactive: it changes on every message.
+  private recentMsgTimes?: number[]
+
+  /** Adds a live message and slides it in: sent from the right, received from the left. */
+  private showNewMessage(message: MessageModel) {
+    this.messages.push(message)
+    const duration = 180
+    const now = performance.now()
+    const times = (this.recentMsgTimes = this.recentMsgTimes || [])
+    times.push(now)
+    if (times.length > 3) times.shift()
+    // Two at once is a publish and its echo. A third one within the same animation is a burst.
+    const isBurst = () => times.length > 2 && now - times[0] < duration
+    // A hidden page would keep the animations and play them all when it is shown again.
+    if (isBurst() || document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    // The first message also mounts the scroller, which adds its rows some ticks later but before the next frame.
+    requestAnimationFrame(() => {
+      const list = (this.$refs.messagesDisplay as MessageList | undefined)?.$el
+      const row = list?.querySelector(`[data-index="${message.id}"]`)
+      if (!list || !row || isBurst()) return
+      const needsScroll = row.getBoundingClientRect().bottom > list.getBoundingClientRect().bottom
+      const from = `translateX(${message.out ? 12 : -12}px)`
+      row.animate(
+        { opacity: [0, 1], transform: [from, 'none'] },
+        { duration, easing: 'ease-out', delay: needsScroll ? SCROLL_DELAY : 0, fill: 'backwards' },
+      )
+    })
+  }
+
   private onMessageArrived(id: string) {
     return (topic: string, payload: Buffer, packet: IPublishPacket) => {
       const { qos, retain, properties } = packet
@@ -881,9 +906,9 @@ export default class ConnectionsDetail extends Vue {
         updateConnectionMessage(connectionId, { ...receivedMessage })
         const isActiveTopicMessages = matchTopicMethod(this.activeTopic, topic)
         if (this.msgType !== 'publish' && !this.activeTopic) {
-          this.messages.push(receivedMessage)
+          this.showNewMessage(receivedMessage)
         } else if (this.activeTopic && isActiveTopicMessages && this.msgType !== 'publish') {
-          this.messages.push(receivedMessage)
+          this.showNewMessage(receivedMessage)
         }
       } else {
         updateConnectionMessage(id, { ...receivedMessage })
@@ -982,9 +1007,9 @@ export default class ConnectionsDetail extends Vue {
         this.record.messages.push({ ...publishMessage })
         updateConnectionMessage(this.record.id as string, { ...publishMessage })
         if (this.msgType !== 'received' && !this.activeTopic) {
-          this.messages.push(publishMessage)
+          this.showNewMessage(publishMessage)
         } else if (this.activeTopic && isActiveTopicMessages && this.msgType !== 'received') {
-          this.messages.push(publishMessage)
+          this.showNewMessage(publishMessage)
           this.messagesAddedNewItem = true
         }
         this.scrollToBottom()
@@ -1017,7 +1042,7 @@ export default class ConnectionsDetail extends Vue {
         })
       }
       clearTimeout(timer)
-    }, 100)
+    }, SCROLL_DELAY)
   }
 
   private setShowClientInfo(show: boolean) {
@@ -1099,14 +1124,7 @@ export default class ConnectionsDetail extends Vue {
     this.topbarResizeObserver.observe(this.$refs.connectionTopbar as HTMLElement)
 
     this.setMessageListHeight()
-    this.largeDesktop = document.body.clientWidth >= 1920 ? true : false
-    window.onresize = () => {
-      return (() => {
-        this.screenWidth = document.body.clientWidth
-        this.largeDesktop = this.screenWidth >= 1920 ? true : false
-        this.setMessageListHeight()
-      })()
-    }
+    window.addEventListener('resize', this.setMessageListHeight)
   }
 
   private setClientsMessageListener() {
@@ -1148,6 +1166,7 @@ export default class ConnectionsDetail extends Vue {
 
   private beforeDestroy() {
     this.topbarResizeObserver?.disconnect()
+    window.removeEventListener('resize', this.setMessageListHeight)
     // ipcRenderer.removeAllListeners('searchByTopic')
     this.removeClinetsMessageListener()
     this.scrollSubject.unsubscribe()
@@ -1156,7 +1175,6 @@ export default class ConnectionsDetail extends Vue {
 </script>
 
 <style lang="scss" scope>
-@import '~@/assets/scss/variable.scss';
 @import '~@/assets/scss/mixins.scss';
 
 .connections-detail {
@@ -1208,10 +1226,8 @@ export default class ConnectionsDetail extends Vue {
             color: var(--color-minor-red);
           }
         }
-        .connect-loading,
         .edit-btn,
         .connect-btn,
-        .new-window-btn,
         .clear-history-btn {
           margin-right: 12px;
         }
@@ -1278,26 +1294,10 @@ export default class ConnectionsDetail extends Vue {
         background: var(--color-bg-normal);
         border-bottom: 1px solid var(--color-border-default);
         position: fixed;
-        left: 397px;
+        left: var(--content-left);
         right: 0;
         z-index: 1;
         transition: all 0.4s;
-        .subs-title {
-          line-height: 32px;
-          color: var(--color-text-title);
-          position: absolute;
-        }
-        .subs-btn {
-          position: relative;
-          top: 2px;
-          left: 3px;
-          display: inline-block;
-          transform: rotate(180deg);
-          .icon-zhedie {
-            display: inline-block;
-            transform: rotate(180deg);
-          }
-        }
         .topic-filter {
           display: flex;
           flex: 1;
@@ -1361,26 +1361,9 @@ export default class ConnectionsDetail extends Vue {
           @include flex-space-between;
           .received-type-select {
             width: 88px;
-            margin-left: 276px;
+            margin-left: calc(var(--subs-width) - 4px);
             .el-input__inner {
               padding: 4px 10px;
-            }
-          }
-          .icon-tip {
-            position: absolute;
-            left: 300px;
-            font-size: 16px;
-            color: var(--color-text-tips);
-          }
-        }
-        @media (min-width: 1920px) {
-          left: 517px;
-          .message-type {
-            .received-type-select {
-              margin-left: 420px;
-            }
-            .icon-tip {
-              left: 420px;
             }
           }
         }

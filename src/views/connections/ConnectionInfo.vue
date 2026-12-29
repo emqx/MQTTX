@@ -94,7 +94,7 @@
             :loading="btnLoading"
             @click="connect"
           >
-            {{ $t('connections.connectBtn') }}
+            <span class="label-gap">{{ $t('connections.connectBtn') }}</span>
           </el-button>
           <el-button
             v-else
@@ -105,7 +105,7 @@
             :loading="btnLoading"
             @click="disconnect"
           >
-            {{ $t('connections.disconnectedBtn') }}
+            <span class="label-gap">{{ $t('connections.disconnectedBtn') }}</span>
           </el-button>
           <el-button
             v-if="!isClientConnected && btnLoading"

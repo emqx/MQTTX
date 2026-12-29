@@ -33,6 +33,7 @@ export default class Editor extends Vue {
   @Getter('currentTheme') private theme!: Theme
 
   private editor: monaco.editor.IStandaloneCodeEditor | null = null
+  private observer?: ResizeObserver
 
   @Watch('value')
   private handleValueChanged(val: string) {
@@ -173,9 +174,10 @@ export default class Editor extends Vue {
     // Add contextmenu item
     this.addContextmenuItem()
   }
-  public editorLayout() {
-    if (this.editor) {
-      this.editor.layout()
+  private editorLayout() {
+    // Monaco shrinks to 5 px when it is laid out while hidden. The observer calls again once it is shown.
+    if (this.$el.clientWidth) {
+      this.editor?.layout()
     }
   }
   private defineTheme() {
@@ -219,12 +221,11 @@ export default class Editor extends Vue {
 
   private mounted() {
     this.initEditor()
+    this.observer = new window.ResizeObserver(this.editorLayout)
+    this.observer.observe(this.$el)
   }
   private created() {
     this.defineTheme()
-    window.onresize = () => {
-      this.editorLayout()
-    }
   }
 
   public destroyEditor() {
@@ -239,6 +240,7 @@ export default class Editor extends Vue {
   }
 
   private beforeDestroy() {
+    this.observer?.disconnect()
     this.destroyEditor()
   }
 }

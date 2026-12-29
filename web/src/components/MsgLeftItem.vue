@@ -35,7 +35,7 @@
       <highlightjs v-if="receivedMsgType === 'JSON'" language="json" :code="payload" />
       <pre v-else>{{ payload }}</pre>
     </div>
-    <p class="left-time time">{{ createAt }}</p>
+    <p class="time">{{ createAt }}</p>
   </div>
 </template>
 
@@ -85,12 +85,6 @@ export default class MsgLeftItem extends Vue {
     border-radius: 0px 10px 10px 10px;
     position: relative;
     box-shadow: 0 1px 3px var(--color-shadow-message);
-  }
-  .left-payload,
-  .left-time {
-    position: relative;
-    right: 0px;
-    animation: leftMsg 0.3s ease-in-out;
   }
 }
 </style>

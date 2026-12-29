@@ -128,7 +128,7 @@ async function delivery(options = {}) {
   }
 }
 describe('Cloud cloud', function () {
-  // These flows run real installer Workers and format failures against the webpack source map.
+  // These flows run real installer Workers.
   this.timeout(10000)
   before(() => {
     workers = buildCloudTestWorkers()

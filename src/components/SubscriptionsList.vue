@@ -38,6 +38,7 @@
         <el-popover placement="top" trigger="hover" popper-class="topic-tooltip" :open-delay="600">
           <div class="topic-tooltip-content">
             <div :class="{ invisible: copySuccess }">
+              <p v-if="sub.alias">{{ $t('connections.alias') }}: {{ sub.alias }}</p>
               <p>Topic: {{ sub.topic }}</p>
               <p v-if="sub.subscriptionIdentifier">
                 {{ $tc('connections.subscriptionIdentifier') }}: {{ sub.subscriptionIdentifier }}
@@ -64,12 +65,13 @@
             v-clipboard:success="onCopySuccess"
             href="javascript:;"
             class="topic"
+            :aria-label="sub.alias || sub.topic"
             :style="{
               color: topicTextColor(sub.color, theme),
             }"
             @click.stop="stopClick"
           >
-            {{ sub.alias || sub.topic }}
+            <MiddleEllipsis :text="sub.alias || sub.topic" />
           </a>
         </el-popover>
         <span class="qos">QoS {{ sub.qos }}</span>
@@ -80,7 +82,7 @@
     </el-card>
     <contextmenu :visible.sync="showContextmenu" v-bind="contextmenuConfig">
       <a href="javascript:;" class="context-menu__item" @click="handleTopicEdit">
-        <i class="iconfont icon-edit"></i>{{ $t('common.edit') }}
+        <i class="iconfont icon-edit"></i><span class="label-gap">{{ $t('common.edit') }}</span>
       </a>
       <a
         v-if="!getTopicDisabled()"
@@ -88,10 +90,10 @@
         class="context-menu__item danger"
         @click="setTopicDisabled(true)"
       >
-        <i class="el-icon-remove-outline"></i>{{ $t('common.disable') }}
+        <i class="el-icon-remove-outline"></i><span class="label-gap">{{ $t('common.disable') }}</span>
       </a>
       <a v-else href="javascript:;" class="context-menu__item" @click="setTopicDisabled(false)">
-        <i class="el-icon-circle-check"></i>{{ $t('common.enable') }}
+        <i class="el-icon-circle-check"></i><span class="label-gap">{{ $t('common.enable') }}</span>
       </a>
     </contextmenu>
 
@@ -262,6 +264,7 @@ import LeftPanel from '@/components/LeftPanel.vue'
 import MyDialog from '@/components/MyDialog.vue'
 import Contextmenu from '@/components/Contextmenu.vue'
 import KeyValueEditor from '@/components/KeyValueEditor.vue'
+import MiddleEllipsis from '@/components/MiddleEllipsis.vue'
 import useServices from '@/database/useServices'
 import time from '@/utils/time'
 import { getSubscriptionId } from '@/utils/idGenerator'
@@ -276,6 +279,7 @@ import type { OpenedConnection } from '@/utils/ai/agent/connectionBridge'
     MyDialog,
     Contextmenu,
     KeyValueEditor,
+    MiddleEllipsis,
   },
 })
 export default class SubscriptionsList extends Vue {
@@ -891,8 +895,6 @@ export default class SubscriptionsList extends Vue {
         max-width: calc(100% - 55px);
         margin-left: 5px;
         display: inline-block;
-        white-space: nowrap;
-        text-overflow: ellipsis;
         overflow: hidden;
       }
       .qos {

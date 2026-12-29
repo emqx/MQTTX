@@ -22,11 +22,12 @@
                   <el-form-item :label="$t('connections.payloadFormatIndicator')" prop="payloadFormatIndicator">
                     <el-switch
                       size="mini"
-                      v-model="MQTT5PropsForm.payloadFormatIndicator"
+                      :value="Boolean(MQTT5PropsForm.payloadFormatIndicator)"
                       :disabled="msgRecord.batch"
                       :title="msgRecord.batch ? $t('connections.batchProcessingDisabled') : ''"
                       active-color="var(--color-action-green)"
                       inactive-color="#A2A9B0"
+                      @change="$set(MQTT5PropsForm, 'payloadFormatIndicator', $event)"
                     ></el-switch>
                   </el-form-item>
                 </el-col>
@@ -76,7 +77,7 @@
                 type="text"
                 :loading="saveMetaLoading"
                 @click="saveMeta"
-                >{{ $t('common.save') }}</el-button
+                ><span class="label-gap">{{ $t('common.save') }}</span></el-button
               >
             </div>
           </el-card>
@@ -1120,8 +1121,8 @@ export default class MsgPublish extends Vue {
         padding: 0;
         line-height: 1;
       }
-      .el-checkbox .el-checkbox__input {
-        display: none;
+      .el-checkbox.is-bordered:has(:focus-visible) {
+        border-color: var(--color-main-green);
       }
       .el-checkbox .el-checkbox__label,
       .dropdown-btn > span {
@@ -1153,8 +1154,9 @@ export default class MsgPublish extends Vue {
         font-size: 14px;
         line-height: 1;
       }
+      .el-checkbox .el-checkbox__input,
       .toolbar-label {
-        // Keep the control's accessible name while only its icon is visible.
+        // Keep the control and its accessible name while only its icon is visible.
         position: absolute;
         width: 1px;
         height: 1px;

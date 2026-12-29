@@ -11,11 +11,6 @@
           <i class="iconfont icon-connections"></i>
         </a>
       </div>
-      <div :class="[{ active: isCreate }, 'leftbar-item']">
-        <a href="javascript:;" @click="routeToPage('/recent_connections/0?oper=create')">
-          <i class="iconfont icon-new"></i>
-        </a>
-      </div>
     </section>
 
     <section class="leftbar-bottom">
@@ -55,10 +50,7 @@ export default class Leftbar extends Vue {
     return this.getterLang === 'zh' ? 'https://mqttx.app/zh' : 'https://mqttx.app/'
   }
   get isConnection(): boolean {
-    return ['Connections', 'ConnectionDetails'].includes(this.$route.name || '') && this.$route.query.oper !== 'create'
-  }
-  get isCreate(): boolean {
-    return this.$route.name === 'ConnectionDetails' && this.$route.query.oper === 'create'
+    return ['Connections', 'ConnectionDetails'].includes(this.$route.name || '')
   }
   get isSettings(): boolean {
     return this.$route.path === '/settings'
@@ -79,7 +71,7 @@ export default class Leftbar extends Vue {
   }
 
   private openConnections() {
-    if (this.isConnection) {
+    if (this.isConnection && this.$route.query.oper !== 'create') {
       this.toggleShowConnectionList({ showConnectionList: !this.showConnectionList })
     } else {
       this.routeToPage('/recent_connections')
@@ -89,18 +81,6 @@ export default class Leftbar extends Vue {
 </script>
 
 <style lang="scss">
-@import '~@/assets/scss/variable.scss';
-
-@keyframes glow-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
-  }
-  50% {
-    box-shadow: 0 0 12px 2px rgba(16, 185, 129, 0.3);
-  }
-}
-
 .leftbar {
   position: fixed;
   width: 76px;
@@ -143,19 +123,23 @@ export default class Leftbar extends Vue {
         transform: translateY(-50%) scaleY(0);
         width: 3px;
         height: 20px;
-        background: var(--color-main-green);
+        background: var(--color-leftbar-active);
         border-radius: 0 2px 2px 0;
         transition: transform 0.2s ease;
       }
     }
     &.active a {
-      background: linear-gradient(135deg, var(--color-bg-leftbar_item) 0%, rgba(16, 185, 129, 0.15) 100%);
+      background: linear-gradient(
+        135deg,
+        var(--color-bg-leftbar_item) 0%,
+        color-mix(in srgb, var(--color-leftbar-active) 15%, transparent) 100%
+      );
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
       &::before {
         transform: translateY(-50%) scaleY(1);
       }
       .iconfont {
-        color: var(--color-main-green);
+        color: var(--color-leftbar-active);
       }
     }
     a:hover {
@@ -189,18 +173,9 @@ export default class Leftbar extends Vue {
   }
 
   .iconfont {
+    font-size: 18px;
     color: var(--color-text-leftbar_icon);
     transition: color 0.2s ease;
-  }
-  .leftbar-top .iconfont {
-    font-size: 22px;
-  }
-  .leftbar-bottom .iconfont {
-    font-size: 22px;
-  }
-
-  @media (min-width: 1920px) {
-    width: 116px;
   }
 }
 </style>

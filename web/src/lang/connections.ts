@@ -70,11 +70,6 @@ export default {
     en: 'Show Connections',
     ja: '接続リストを表示',
   },
-  search: {
-    zh: '搜索',
-    en: 'Search',
-    ja: '検索',
-  },
   searchByTopic: {
     zh: '按主题搜索',
     en: 'Search by Topic',
@@ -87,7 +82,7 @@ export default {
   },
   clearHistory: {
     zh: '清除历史记录',
-    en: 'Clear Histroy',
+    en: 'Clear History',
     ja: '履歴データの削除',
   },
   notConnect: {
@@ -130,21 +125,6 @@ export default {
     en: 'Published',
     ja: '送信済み',
   },
-  writeMsg: {
-    zh: '请输入消息',
-    en: 'Write a message',
-    ja: 'メッセージを入力してください',
-  },
-  subscriptions: {
-    zh: '订阅列表',
-    en: 'Subscriptions',
-    ja: 'サブスクリプションリスト',
-  },
-  subscription: {
-    zh: '订阅',
-    en: 'subscription',
-    ja: 'サブスクリプション',
-  },
   newSubscription: {
     zh: '添加订阅',
     en: 'New Subscription',
@@ -181,19 +161,14 @@ export default {
     ja: '再接続中',
   },
   connectBtn: {
-    zh: '连 接',
+    zh: '连接',
     en: 'Connect',
-    ja: '接 続',
+    ja: '接続',
   },
   disconnectedBtn: {
     zh: '断开连接',
     en: 'Disconnect',
     ja: '接続を切る',
-  },
-  connectionExists: {
-    zh: '连接数据已存在',
-    en: 'Connection already exists',
-    ja: '接続がすでに存在しました',
   },
   brokerIP: {
     zh: '服务器地址',
@@ -204,11 +179,6 @@ export default {
     zh: '端口',
     en: 'Port',
     ja: 'ポート',
-  },
-  certType: {
-    zh: '证书类型',
-    en: 'Certificate',
-    ja: '証明書タイプ',
   },
   name: {
     zh: '名称',
@@ -225,30 +195,10 @@ export default {
     en: 'Password',
     ja: 'パスワード',
   },
-  ca: {
-    zh: 'CA 文件',
-    en: 'CA File',
-    ja: 'CA ファイル',
-  },
-  cert: {
-    zh: '客户端证书',
-    en: 'Client Certificate File',
-    ja: 'クライアント証明書',
-  },
-  key: {
-    zh: '客户端 key 文件',
-    en: 'Client key file',
-    ja: 'クライアント キー ファイル',
-  },
   connectionTimeout: {
     zh: '连接超时时长',
     en: 'Connect Timeout',
     ja: '接続タイムアウト',
-  },
-  cleanSession: {
-    zh: '清除会话',
-    en: 'Clean Session',
-    ja: 'セッションクリア',
   },
   autoReconnect: {
     zh: '自动重连',
@@ -278,7 +228,7 @@ export default {
   topicAliasMaximum: {
     zh: '主题别名最大值',
     en: 'Topic Alias Maximum',
-    ja: 'トピックエイリアスの最大値',
+    ja: 'Topic Aliasの最大値',
   },
   topicAlias: {
     zh: '主题别名',
@@ -311,8 +261,8 @@ export default {
     ja: 'トピックを入力してください',
   },
   topicCannotContain: {
-    zh: '不能向包含通配符 #、+ 的 Topic 发布消息',
-    en: 'You cannot publish the message to a Topic that contains wildcards characters #, +',
+    zh: '不能向包含通配符 #、+ 的主题发布消息',
+    en: 'Cannot publish messages to topics containing wildcard characters #, +',
     ja: 'ワイルドカード文字 #、+ を含むトピックにメッセージを送信できません',
   },
   topicWhitespaceHint: {
@@ -321,14 +271,9 @@ export default {
     ja: '空白検出',
   },
   topicTips: {
-    zh: '可订阅单个或多个主题，订阅多主题时，请使用逗号分隔（,）',
-    en: 'You can subscribe to single or multiple topics, please use comma separation to subscribe to multiple topics (,)',
-    ja: '複数のトピックを購読する場合は、カンマで区切ってください（,）。',
-  },
-  payloadReuired: {
-    zh: '请输入 Payload',
-    en: 'Payload is required',
-    ja: 'Payloadを入力してください',
+    zh: '可订阅一个或多个主题。订阅多个主题时，请用逗号（,）分隔每个主题。例如：test1,test2',
+    en: 'Subscribe to one or more topics. Use a comma (,) to separate each topic when subscribing to multiple topics. e.g. test1,test2',
+    ja: '1つまたは複数のトピックを購読できます。複数のトピックを購読する場合は、各トピックをカンマ（,）で区切ってください。例えば：test1,test2',
   },
   color: {
     zh: '标记',
@@ -371,14 +316,14 @@ export default {
     ja: '遺言ディレイ間隔',
   },
   messageExpiryInterval: {
-    zh: '遗嘱消息过期时间',
+    zh: '消息过期时间',
     en: 'Message Expiry Interval',
-    ja: '遺言有効期限',
+    ja: 'メッセージの有効期限間隔',
   },
   contentType: {
-    zh: '遗嘱消息描述',
+    zh: '内容类型',
     en: 'Content Type',
-    ja: '遺言詳細情報',
+    ja: 'コンテンツタイプ',
   },
   duplicateName: {
     zh: '该名称已存在，请重新命名！',
@@ -473,16 +418,6 @@ export default {
     en: 'An error ocurred reading the file:',
     ja: '読み込み中にエラーが発生したファイル:',
   },
-  fileContentRequired: {
-    zh: '文件内容中必填项为空',
-    en: 'Required fields in the file content are empty',
-    ja: '必須フィールドに値を入力してください',
-  },
-  flieName: {
-    zh: '文件名',
-    en: 'File Name',
-    ja: 'ファイル名',
-  },
   uploadFileTip: {
     zh: '文件内容格式错误或为空',
     en: 'The file content is malformed or empty',
@@ -548,12 +483,12 @@ export default {
   },
   noLocal: {
     zh: '禁止本地转发',
-    en: 'No Local',
+    en: 'No Local Flag',
     ja: 'ローカル転送禁止',
   },
   retainAsPublished: {
     zh: '发布时状态保留',
-    en: 'Retain as Published',
+    en: 'Retain as Published Flag',
     tr: 'Yayınlandığı Gibi Sakla',
     ja: '公開時の状態を維持',
     hu: 'Megőrzés közzétételként',

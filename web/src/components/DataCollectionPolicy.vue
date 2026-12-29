@@ -62,8 +62,6 @@ export default class Leftbar extends Vue {
 </script>
 
 <style lang="scss">
-@import '~@/assets/scss/variable.scss';
-
 .data-collection-policy-dialog {
   .dialog-footer .cancel {
     display: none;

@@ -20,13 +20,10 @@
                 </el-col>
                 <el-col :span="24">
                   <el-form-item :label="$t('connections.payloadFormatIndicator')" prop="payloadFormatIndicator">
-                    <el-checkbox
-                      style="width: 100%"
-                      size="mini"
-                      v-model="MQTT5PropsForm.payloadFormatIndicator"
-                      border
-                      >{{ MQTT5PropsForm.payloadFormatIndicator ? 'true' : 'false' }}</el-checkbox
-                    >
+                    <el-switch
+                      :value="Boolean(MQTT5PropsForm.payloadFormatIndicator)"
+                      @change="$set(MQTT5PropsForm, 'payloadFormatIndicator', $event)"
+                    ></el-switch>
                   </el-form-item>
                 </el-col>
                 <el-col :span="24">
@@ -69,9 +66,9 @@
               <el-button size="mini" class="meta-btn-reset" type="text" @click="showMetaCard = false">{{
                 $t('common.cancel')
               }}</el-button>
-              <el-button size="mini" class="meta-btn-submit" type="text" :loading="saveMetaLoading" @click="saveMeta">{{
-                $t('common.save')
-              }}</el-button>
+              <el-button size="mini" class="meta-btn-submit" type="text" :loading="saveMetaLoading" @click="saveMeta"
+                ><span class="label-gap">{{ $t('common.save') }}</span></el-button
+              >
             </div>
           </el-card>
         </div>
@@ -90,7 +87,18 @@
             <span style="float: right; color: #8492a6; margin-left: 12px">{{ $t(`connections.qos${qos}`) }}</span>
           </el-option>
         </el-select>
-        <el-checkbox class="retain-checkbox" v-model="msgRecord.retain" label="Retain" border size="mini"></el-checkbox>
+        <el-checkbox class="retain-checkbox" v-model="msgRecord.retain" label="Retain" border size="mini">
+          <el-tooltip
+            placement="top"
+            :open-delay="500"
+            :tabindex="-1"
+            :effect="currentTheme !== 'light' ? 'light' : 'dark'"
+            content="Retain"
+          >
+            <i class="toolbar-icon el-icon-collection-tag" aria-hidden="true"></i>
+          </el-tooltip>
+          <span class="toolbar-label">Retain</span>
+        </el-checkbox>
         <el-tooltip
           placement="top"
           :disabled="mqtt5PropsEnable"
@@ -108,7 +116,17 @@
               label="Meta"
               size="mini"
             >
-              Meta
+              <el-tooltip
+                placement="top"
+                :open-delay="500"
+                :tabindex="-1"
+                :disabled="!mqtt5PropsEnable"
+                :effect="currentTheme !== 'light' ? 'light' : 'dark'"
+                content="Meta"
+              >
+                <i class="toolbar-icon el-icon-set-up" aria-hidden="true"></i>
+              </el-tooltip>
+              <span class="toolbar-label">Meta</span>
             </el-button>
           </el-badge>
         </el-tooltip>
@@ -222,7 +240,6 @@ import historyMessagePayloadService from '@/utils/api/historyMessagePayloadServi
 })
 export default class MsgPublish extends Vue {
   @Prop({ required: true }) public editorHeight!: number
-  @Prop({ required: true }) public subsVisible!: boolean
   @Prop({ default: false }) public mqtt5PropsEnable!: boolean
 
   @Getter('currentTheme') private currentTheme!: Theme
@@ -284,16 +301,6 @@ export default class MsgPublish extends Vue {
   private payloadType: PayloadType = 'JSON'
   private payloadOptions: PayloadType[] = ['Plaintext', 'Base64', 'JSON', 'Hex']
 
-  @Watch('editorHeight')
-  private handleHeightChanged() {
-    this.handleLayout()
-  }
-  @Watch('subsVisible')
-  private handleSubsChanged(val: boolean) {
-    setTimeout(() => {
-      this.handleLayout()
-    }, 500)
-  }
   @Watch('payloadType')
   private handleTypeChange(val: PayloadType, oldVal: PayloadType) {
     const { payload } = this.msgRecord
@@ -465,11 +472,6 @@ export default class MsgPublish extends Vue {
     this.clearTopicValidationErrors()
   }
 
-  private handleLayout() {
-    const editorRef: EditorRef = this.$refs.payloadEditor as EditorRef
-    editorRef.editorLayout()
-  }
-
   private formatJsonValue() {
     const jsonValue = validFormatJson(this.msgRecord.payload)
     if (jsonValue) {
@@ -501,7 +503,6 @@ export default class MsgPublish extends Vue {
 </script>
 
 <style lang="scss">
-@import '~@/assets/scss/variable.scss';
 @import '~@/assets/scss/mixins.scss';
 
 .msg-publish {
@@ -604,16 +605,16 @@ export default class MsgPublish extends Vue {
       position: fixed;
       right: 16px;
       bottom: 10px;
-      background: var(--color-main-green);
+      background: var(--color-bg-btn-gradient);
       border-radius: 50%;
       text-align: center;
-      box-shadow: 0px 4px 6px 0px var(--color-shadow-sendbtn);
-      width: 26px;
-      height: 26px;
-      line-height: 26px;
+      box-shadow: #00000011 0px 1px 3px, #0000002e 0px 1px 2px;
+      width: 28px;
+      height: 28px;
+      line-height: 29px;
       .icon-send {
         font-size: 16px;
-        color: var(--color-text-active);
+        color: var(--color-action-foreground);
       }
       &:active {
         box-shadow: none;
@@ -621,6 +622,8 @@ export default class MsgPublish extends Vue {
     }
   }
   .publish-metadata {
+    container-type: inline-size;
+    container-name: publish-toolbar;
     background: var(--color-bg-normal);
     padding: 0 13px;
     margin-top: 6px;
@@ -630,19 +633,18 @@ export default class MsgPublish extends Vue {
     .el-input__inner {
       padding: 4px 10px;
     }
-    .publish-label {
-      color: var(--color-text-default);
-      margin-right: 0px;
-    }
     .payload-select {
       width: 88px;
-      margin-right: 8px;
+      flex-shrink: 0;
+      margin-right: 4px;
     }
     .qos-select {
       width: 76px;
+      flex-shrink: 0;
+      margin-right: 4px;
     }
     .retain-checkbox {
-      margin-left: 8px;
+      margin-right: 4px;
       .el-checkbox__input {
         line-height: 1px;
       }
@@ -651,7 +653,7 @@ export default class MsgPublish extends Vue {
       }
     }
     .meta-block {
-      margin-left: 6px;
+      margin-right: 4px;
       border-radius: 4px;
       &.el-button.is-disabled {
         background-color: transparent;
@@ -711,19 +713,73 @@ export default class MsgPublish extends Vue {
         }
       }
     }
+    .el-badge.item {
+      .el-badge__content.is-dot {
+        top: -1px;
+        right: 2px;
+        transform: none;
+      }
+    }
     .el-checkbox__inner {
       border-radius: 100%;
     }
-  }
-  .disabled-mask {
-    position: absolute;
-    width: 100%;
-    height: 100%;
-    background-color: var(--color-bg-primary);
-    opacity: 0.5;
-    cursor: not-allowed;
-    z-index: 9;
-    top: 0;
+    .toolbar-icon {
+      display: none;
+    }
+    @container publish-toolbar (max-width: 527px) {
+      .el-badge.item {
+        display: inline-flex;
+        align-items: center;
+        flex-shrink: 0;
+        height: 28px;
+        line-height: 1;
+      }
+      .el-checkbox.retain-checkbox,
+      .el-badge.item .meta-block {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        box-sizing: border-box;
+        width: 28px;
+        height: 28px;
+        border-width: 1px;
+        padding: 0;
+        line-height: 1;
+      }
+      .el-checkbox.retain-checkbox:has(:focus-visible) {
+        border-color: var(--color-main-green);
+      }
+      .el-checkbox .el-checkbox__label,
+      .meta-block > span,
+      .toolbar-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 14px;
+        height: 14px;
+        padding: 0;
+        margin: 0;
+        line-height: 1;
+      }
+      .el-checkbox.is-checked .toolbar-icon {
+        color: var(--color-main-green);
+      }
+      .toolbar-icon {
+        font-size: 14px;
+      }
+      .el-checkbox .el-checkbox__input,
+      .toolbar-label {
+        // Keep the control and its accessible name while only its icon is visible.
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: 0;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+    }
   }
 }
 .el-select-dropdown.el-popper.header-select--popper {

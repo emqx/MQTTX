@@ -11,6 +11,13 @@ body,
 }
 
 body {
+  /* Shared action fills keep white labels legible in every theme. */
+  --color-action-green: #00875f;
+  --color-action-green-hover: #087f5b;
+  --color-action-foreground: #fff;
+  --color-bg-btn-gradient: linear-gradient(90deg, var(--color-action-green) 0%, var(--color-action-green-hover) 100%);
+  --color-leftbar-active: var(--color-main-green);
+
   font-family: system, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', 'Microsoft YaHei',
     'wenquanyi micro hei', 'Hiragino Sans GB', 'Hiragino Sans GB W3', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell',
     'Fira Sans', 'Droid Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif;
@@ -32,6 +39,19 @@ body.select-none {
   box-sizing: border-box;
   :focus {
     outline: none;
+  }
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-bg-scrollbar) transparent;
+
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  &::-webkit-scrollbar-thumb {
+    border-radius: 8px;
+    background: var(--color-bg-scrollbar);
+  }
+  &::-webkit-scrollbar-corner {
+    background: transparent;
   }
 }
 
@@ -72,6 +92,10 @@ img {
   max-width: 100%;
 }
 
+textarea {
+  font-family: inherit;
+}
+
 /* Card form */
 .card-form {
   h3 {
@@ -82,7 +106,7 @@ img {
     margin: 0 0 10px 0;
   }
   .item-card {
-    margin: 0 0 30px 0;
+    margin: 0 0 20px 0;
     position: relative;
     .el-card__body {
       padding: 10px 20px;
@@ -95,7 +119,8 @@ img {
     .el-form-item {
       margin-bottom: 0px;
     }
-    .el-form-item__content {
+    .el-form-item__content,
+    .el-form-item__label {
       line-height: 43px;
     }
   }
@@ -104,6 +129,15 @@ img {
 /* Error */
 .error {
   color: var(--color-minor-red);
+}
+
+/* Spreads a Chinese or Japanese label of two characters a little, so the text itself needs no space.
+   Longer labels and other languages keep their own width. */
+.label-gap:lang(zh),
+.label-gap:lang(ja) {
+  display: inline-block;
+  min-width: 2.28em;
+  text-align-last: justify;
 }
 
 /* Titlebar */

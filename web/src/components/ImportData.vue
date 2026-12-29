@@ -175,9 +175,6 @@ export default class ImportData extends Vue {
     display: inline-block;
     margin-top: 9px;
   }
-  .icon-file-name {
-    cursor: default;
-  }
   .el-col-2 {
     padding-left: 5px !important;
   }
