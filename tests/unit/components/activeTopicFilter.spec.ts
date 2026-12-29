@@ -16,7 +16,7 @@ const a = sub('a/#'),
   b = sub('b/#')
 const popover = { template: '<div><slot/><slot name="reference"/></div>' }
 
-const recordWith = (...subscriptions: ReturnType<typeof sub>[]) => ({ subscriptions, mqttVersion: '5.0' })
+const recordWith = (...subscriptions: object[]) => ({ subscriptions, mqttVersion: '5.0' })
 
 const mount = (activeTopic = '') =>
   shallowMount(SubscriptionsList, {
@@ -71,7 +71,7 @@ describe('Subscription filter state', () => {
 
   it('shows the alias in place of the topic and both in the tooltip', async () => {
     const wrapper = mount()
-    await wrapper.setData({ subsList: [{ ...a, alias: 'My alias' }, b] })
+    await wrapper.setProps({ record: recordWith({ ...a, alias: 'My alias' }, b) })
     expect(wrapper.findAll(MiddleEllipsis).wrappers.map((title) => title.props('text'))).to.deep.equal([
       'My alias',
       'b/#',
