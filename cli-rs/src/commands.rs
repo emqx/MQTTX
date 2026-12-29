@@ -470,19 +470,9 @@ fn print_message(
     }
 }
 
-// Validate wildcard placement before sending any of the requested subscriptions.
-// FlowSDK checks MQTT wire constraints, including UTF-8 length, when queuing the packet.
-fn valid_filter(filter: &str) -> bool {
-    let mut levels = filter.split('/').peekable();
-    while let Some(level) = levels.next() {
-        if level == "#" {
-            return levels.peek().is_none();
-        }
-        if level != "+" && level.contains(['#', '+']) {
-            return false;
-        }
-    }
-    !filter.is_empty()
+pub fn valid_filter(filter: &str, v5: bool) -> bool {
+    use flowsdk::mqtt_serde::{validate_shared_subscription, validate_topic_filter};
+    validate_topic_filter(filter).is_ok() && (!v5 || validate_shared_subscription(filter).is_ok())
 }
 
 pub async fn subscribe(mut c: SubCmd) -> i32 {
@@ -490,6 +480,9 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
         Ok(v) => v,
         Err(e) => return exit_err(&e),
     };
+    if let Some(topic) = c.topic.iter().find(|t| !valid_filter(t, conn.v5)) {
+        return exit_err(&format!("Error: Invalid topic {topic}"));
+    }
     let clean = c.output_mode == "clean";
     let mut pending_qos2 = HashMap::new();
     let mut next_topic = 0;
@@ -555,13 +548,6 @@ pub async fn subscribe(mut c: SubCmd) -> i32 {
                 if next_topic == subs.len() {
                     retry.times = 0;
                     continue;
-                }
-                // Reject invalid wildcard placement before submitting any filter.
-                if let Some(sub) = subs.iter().find(|s| !valid_filter(&s.topic_filter)) {
-                    if !clean {
-                        log::fail(&format!("Error: Invalid topic {}", sub.topic_filter));
-                    }
-                    return 1;
                 }
                 if let Err(e) = subscribe_topic(next_topic).await {
                     return exit_err(&e);

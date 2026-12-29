@@ -115,6 +115,39 @@ fn init_write_failure_is_an_error() {
 }
 
 #[test]
+fn invalid_subscription_filters_leave_saved_options_untouched() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("saved.json");
+    let original = r#"{"sub":{"topic":["plant/#"]},"benchSub":{"topic":["plant/%i/#"]}}"#;
+    fs::write(&path, original).unwrap();
+    for command in [
+        &["sub", "-t", "plant/+/ok", "plant/#/bad"][..],
+        &["sub", "-t", "$share//plant/#"],
+        &["bench", "sub", "-c", "2", "-t", "plant/%i/#/bad"],
+        &["bench", "sub", "-c", "2", "-I", "bad+", "-t", "plant/%c"],
+    ] {
+        let mut args = command.to_vec();
+        args.extend([
+            "-h",
+            "127.0.0.1",
+            "-p",
+            "1",
+            "-rp",
+            "0",
+            "-so",
+            "saved.json",
+        ]);
+        let out = run(dir.path(), &args, "");
+        assert_eq!(out.status.code(), Some(1), "{command:?}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), original, "{command:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("Invalid topic"),
+            "{out:?}"
+        );
+    }
+}
+
+#[test]
 fn malformed_or_invalid_options_are_never_echoed_or_rewritten() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("mqttx-cli-options.json");
