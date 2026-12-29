@@ -165,7 +165,7 @@ fn defaults(
             if (key == "path" && value == "/mqtt") || (key == "dup" && value == false) {
                 continue;
             }
-            return Err(format!("Unsupported field in {name} options"));
+            return Err(format!("Unsupported field {key:?} in {name} options"));
         };
         if matches!(
             key.as_str(),

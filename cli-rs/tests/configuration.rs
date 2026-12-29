@@ -148,6 +148,33 @@ fn invalid_subscription_filters_leave_saved_options_untouched() {
 }
 
 #[test]
+fn unsupported_options_identify_the_field_without_echoing_its_value() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, content, field) in [
+        (
+            "pub.json",
+            r#"{"pub":{"authenticationMethod":"sentinel"}}"#,
+            "authenticationMethod",
+        ),
+        (
+            "pub.yaml",
+            "pub:\n  \"unknown\\nflag\": sentinel\n",
+            r"unknown\nflag",
+        ),
+    ] {
+        fs::write(dir.path().join(name), content).unwrap();
+        let out = run(dir.path(), &["pub", "-lo", name], "");
+        assert_eq!(out.status.code(), Some(1));
+        no_secret(&out);
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            error.contains(&format!("Unsupported field \"{field}\" in pub options")),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn malformed_or_invalid_options_are_never_echoed_or_rewritten() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("mqttx-cli-options.json");
