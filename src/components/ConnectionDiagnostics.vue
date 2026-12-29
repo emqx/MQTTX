@@ -75,9 +75,20 @@ import { openAgentPanel } from '@/utils/ai/agent/openAgentPanel'
 import ToolkitInstall from '@/components/ToolkitInstall.vue'
 import type { DoctorOptions, diagnose } from '../../cli/src/lib/toolkit'
 
+const diagnosticErrorKeys: Record<string, string> = {
+  UNSUPPORTED_ENHANCED_AUTH: 'connections.diagnosticErrUnsupportedEnhancedAuth',
+  PASSWORD_REQUIRES_USERNAME: 'connections.diagnosticErrPasswordRequiresUsername',
+  UNSUPPORTED_TARGET: 'connections.diagnosticErrUnsupportedTarget',
+  INVALID_ENDPOINT: 'connections.diagnosticErrInvalidEndpoint',
+  INVALID_REPORT: 'connections.diagnosticErrInvalidReport',
+  TOOLKIT_TIMEOUT: 'connections.diagnosticErrTimeout',
+  TOOLKIT_EXEC_FAILED: 'connections.diagnosticErrExecFailed',
+}
+
 @Component({ components: { ToolkitInstall } })
 export default class ConnectionDiagnostics extends Vue {
   @Prop({ required: true }) private record!: ConnectionModel
+  @Prop({ default: false }) private unsaved!: boolean
   @Getter('enableAgent') private enableAgent!: boolean
 
   private installing = false
@@ -142,15 +153,24 @@ export default class ConnectionDiagnostics extends Vue {
     if (!this.report) return
     const panel = openAgentPanel(this)
     if (!panel) return
-    // Leave endpoint, certificate details and free-form broker text on this machine.
+    // Keep raw endpoint, certificate details and free-form broker text out of the prompt.
+    // Only attach the saved connection ID when diagnosing outside the edit form.
     const checks = this.report.checks.map(({ stage, status, code, ms }) => ({ stage, status, code, ms }))
     panel.sendMessage({
       content:
-        this.$tc('connections.explainReport') + '\n' + JSON.stringify({ mqttVersion: this.report.mqttVersion, checks }),
+        this.$tc(this.unsaved ? 'connections.explainUnsavedReport' : 'connections.explainReport') +
+        '\n' +
+        JSON.stringify({ mqttVersion: this.report.mqttVersion, checks }),
       attachments: [],
-      connections: this.record.id ? [{ id: this.record.id, name: this.record.name }] : [],
+      connections: !this.unsaved && this.record.id ? [{ id: this.record.id, name: this.record.name }] : [],
     })
     this.$emit('close')
+  }
+
+  private formatError(code: string, message?: string, exitCode?: string | number | null) {
+    const key = diagnosticErrorKeys[code]
+    if (!key) return message || code
+    return code === 'TOOLKIT_EXEC_FAILED' ? (this.$t(key, { code: exitCode ?? '' }) as string) : this.$tc(key)
   }
 
   private async run() {
@@ -163,7 +183,10 @@ export default class ConnectionDiagnostics extends Vue {
     this.loading = true
     this.error = ''
     try {
-      if (record.properties?.authenticationMethod) throw new Error('Toolkit does not support enhanced authentication.')
+      if (record.mqttVersion === '5.0' && record.properties?.authenticationMethod) {
+        this.error = this.formatError('UNSUPPORTED_ENHANCED_AUTH')
+        return
+      }
       const options: DoctorOptions = {
         hostname: record.host,
         port: Number(record.port),
@@ -178,6 +201,7 @@ export default class ConnectionDiagnostics extends Vue {
       }
       const result = await ipcRenderer.invoke('diagnose-connection', options)
       if (result?.error === 'TOOLKIT_NOT_FOUND') this.installing = true
+      else if (result?.error) this.error = this.formatError(result.error, result.message, result.exitCode)
       else if (result) {
         this.report = result.report
         this.raw = result.raw

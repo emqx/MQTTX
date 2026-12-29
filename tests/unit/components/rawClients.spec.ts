@@ -108,7 +108,6 @@ describe('pending and established client lifecycle', () => {
         record,
         connectLoading: false,
         disconnectLoding: false,
-        reTryConnectTimes: 0,
         maxReconnectTimes: 10,
         showClientInfo: false,
       }),
@@ -197,6 +196,42 @@ describe('pending and established client lifecycle', () => {
     } finally {
       tearDownMessagePipeline(old)
     }
+  })
+
+  it('keeps background errors, retries and closes on the originating client', async () => {
+    await establish()
+    fake.options.reconnectPeriod = 4000
+    context.curConnectionId = 'b'
+    context.record = { ...context.record, id: 'b', reconnect: false }
+    const other = {
+      connected: true,
+      end: () => {
+        throw new Error('closed the active client')
+      },
+    }
+    context.client = other
+    context.connectLoading = true
+    fake.emit('error', Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }))
+    fake.emit('close')
+    expect(context.connectLoading).to.equal(true)
+    context.connectLoading = false
+    fake.emit('reconnect')
+    expect(context.connectLoading).to.equal(false)
+    expect(fake.disconnecting).not.to.equal(true)
+    fake.emit('error', new Error('Not authorized'))
+    expect(fake.disconnecting).to.equal(true)
+    expect(errors).to.deep.equal([])
+  })
+
+  it('discards client creation failures after switching connections', async () => {
+    mqtt.connect = () => {
+      throw new Error('invalid settings')
+    }
+    const pending = context.connect()
+    context.curConnectionId = 'b'
+    context.record = { ...context.record, id: 'b' }
+    await pending
+    expect(errors).to.deep.equal([])
   })
 
   it('keeps a pending client available to cancel and the Agent bridge without creating an active entry', async () => {

@@ -94,8 +94,13 @@ export class Commander {
       })
       .action(() => (require('./lib/init') as typeof initModule).initConfig())
 
-    this.program
-      .command('doctor')
+    // Commander can reject arguments or consume --json as a missing option value before the action runs.
+    const args = process.argv.slice(2)
+    const end = args.indexOf('--')
+    const doctorJson = (end === -1 ? args : args.slice(0, end)).includes('--json')
+    // A separate command keeps its error formatter local to doctor.
+    const doctor = new Command('doctor')
+      .allowExcessArguments(false)
       .description('Check one MQTT endpoint with EMQX Toolkit using a temporary client ID.')
       .requiredOption('-h, --hostname <HOST>', 'broker hostname or IP address')
       .option('-p, --port <PORT>', 'broker port (default: 1883 or 8883)', Number)
@@ -107,12 +112,28 @@ export class Commander {
       .option('--cert <PATH>', 'client certificate file')
       .option('--key <PATH>', 'client key file')
       .option('--json', 'print a JSON report without prompting for installation')
-      .action((options) =>
-        (require('./lib/doctor') as typeof doctorModule).doctor({
+      .configureOutput({ outputError: () => {} })
+      .exitOverride((err) => {
+        if (err.exitCode === 0) process.exit(0)
+        // Unknown options and invalid choices can include credentials in the original argument.
+        let message = err.message.replace(/^error:\s*/i, '').trim()
+        if (err.code === 'commander.unknownOption') {
+          message = 'Unknown doctor option. See mqttx doctor --help. Use --password-env for passwords.'
+        } else if (err.code === 'commander.invalidArgument') {
+          message = 'Use mqtt or mqtts for --protocol and 5.0 or 3.1.1 for --mqtt-version.'
+        }
+        if (doctorJson) console.log(JSON.stringify({ error: 'DOCTOR_ERROR', message }))
+        else console.error(message)
+        process.exit(2)
+      })
+      .action((options) => {
+        if (doctorJson && !options.json) doctor.error('Missing option value before --json.')
+        return (require('./lib/doctor') as typeof doctorModule).doctor({
           ...options,
           port: options.port ?? (options.protocol === 'mqtts' ? 8883 : 1883),
-        }),
-      )
+        })
+      })
+    this.program.addCommand(doctor)
 
     this.program
       .command('conn')

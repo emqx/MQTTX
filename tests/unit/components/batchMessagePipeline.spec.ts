@@ -500,10 +500,12 @@ describe('Desktop batch message pipeline', () => {
       [selection, { 'batch-publish': ['v1', 'v1'] }, 'batchNotSelected'],
       [undefined, selection, 'batchNotRequested'],
     ] as any[]) {
+      context.curConnectionId = 'c1'
+      context.client = { options: { properties: { userProperties: offer } } }
       methods.onConnect.call(
         context,
         { properties: { userProperties: response, maximumPacketSize: 123 } },
-        { id: 'c1', mqttVersion: '5.0', client: { options: { properties: { userProperties: offer } } } },
+        { id: 'c1', mqttVersion: '5.0', client: context.client },
       )
       expect(saved).to.include({
         batchRequested: offer !== undefined,

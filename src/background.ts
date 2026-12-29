@@ -23,7 +23,7 @@ import { initMCPHandlers, cleanupMCPConnections } from './main/ai/mcp/MCPManager
 import { getEnableHardwareAccelerationSetting } from '@/utils/settings'
 import { canUseSafeStorage, decryptAPIKey, encryptAPIKey, migrateAPIKey } from '@/utils/apiKey'
 import { pathReady } from './main/pathReady'
-import { diagnose, installToolkit, type DoctorOptions } from '../cli/src/lib/toolkit'
+import { DiagnosticError, diagnose, installToolkit, type DoctorOptions } from '../cli/src/lib/toolkit'
 
 console.log('[ENV] Node.js version:', process.versions.node)
 console.log('[ENV] Electron version:', process.versions.electron)
@@ -66,15 +66,25 @@ ipcMain.handle('diagnose-connection', async (_, options: DoctorOptions) => {
   try {
     return await diagnose(options)
   } catch (error) {
-    if (!(error instanceof Error) || error.message !== 'TOOLKIT_NOT_FOUND') throw error
-    return { error: 'TOOLKIT_NOT_FOUND' }
+    if (error instanceof DiagnosticError) {
+      return { error: error.code, message: error.message, exitCode: error.exitCode }
+    }
+    throw error
   }
 })
 ipcMain.handle('install-toolkit', async ({ sender }) => {
   await pathReady
-  await installToolkit((percent) => {
-    if (!sender.isDestroyed()) sender.send('toolkit-progress', percent)
-  })
+  try {
+    await installToolkit((percent) => {
+      if (!sender.isDestroyed()) sender.send('toolkit-progress', percent)
+    })
+    return null
+  } catch (error) {
+    if (error instanceof DiagnosticError) {
+      return { error: error.code, message: error.message }
+    }
+    throw error
+  }
 })
 ipcMain.on('get-shared-data', (event) => {
   // @ts-ignore - global.sharedData is attached during database initialization.

@@ -31,6 +31,13 @@
 import { Vue, Component } from 'vue-property-decorator'
 import { ipcRenderer } from 'electron'
 
+const installErrorKeys: Record<string, string> = {
+  UNSUPPORTED_PLATFORM: 'connections.diagnosticErrUnsupportedPlatform',
+  DOWNLOAD_FAILED: 'connections.diagnosticErrDownloadFailed',
+  GH_NOT_FOUND: 'connections.diagnosticErrGhNotFound',
+  CHECKSUM_MISMATCH: 'connections.diagnosticErrChecksumMismatch',
+}
+
 @Component
 export default class ToolkitInstall extends Vue {
   private installing = false
@@ -46,10 +53,17 @@ export default class ToolkitInstall extends Vue {
     }
     ipcRenderer.on('toolkit-progress', update)
     try {
-      await ipcRenderer.invoke('install-toolkit')
+      const result = await ipcRenderer.invoke('install-toolkit')
+      if (result?.error) {
+        const key = installErrorKeys[result.error]
+        this.error = key ? this.$tc(key) : result.message || result.error
+        return
+      }
       this.$emit('installed')
     } catch (error) {
-      this.error = error instanceof Error ? error.message : String(error)
+      this.error = this.$t('connections.diagnosticErrInstallFailed', {
+        reason: error instanceof Error ? error.message : String(error),
+      }) as string
     } finally {
       ipcRenderer.removeListener('toolkit-progress', update)
       this.installing = false

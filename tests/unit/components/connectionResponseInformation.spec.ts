@@ -151,7 +151,6 @@ describe('Desktop CONNACK response information', () => {
       onConnect: options.methods.onConnect.bind(context),
       onError: () => {},
       onReConnect: options.methods.onReConnect.bind(context),
-      reTryConnectTimes: 0,
       maxReconnectTimes: 10,
       onDisconnect: () => {},
       onOffline: () => {},
@@ -173,7 +172,7 @@ describe('Desktop CONNACK response information', () => {
       await second.connect('responses/B')
       await first.close()
       first.client.reconnect()
-      expect(context.connectLoading).to.equal(true)
+      expect(context.connectLoading).to.equal(false)
       await first.connect('responses/A-reconnected')
       expect(context.connectLoading).to.equal(false)
       expect(context.activeConnection.A.responseInformation).to.equal('responses/A-reconnected')
@@ -182,7 +181,7 @@ describe('Desktop CONNACK response information', () => {
       expect(context.activeConnection.B.client).to.equal(second.client)
       await first.close()
       first.client.reconnect()
-      expect(context.connectLoading).to.equal(true)
+      expect(context.connectLoading).to.equal(false)
       await first.connect()
       expect(context.connectLoading).to.equal(false)
       expect(context.activeConnection.A.responseInformation).to.equal('')

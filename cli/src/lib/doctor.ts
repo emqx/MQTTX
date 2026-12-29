@@ -1,5 +1,5 @@
 import { confirm } from '@inquirer/prompts'
-import { diagnose, installToolkit, DoctorOptions } from './toolkit'
+import { diagnose, DiagnosticError, installToolkit, DoctorOptions } from './toolkit'
 
 export async function doctor(options: DoctorOptions & { json?: boolean; passwordEnv?: string }) {
   try {
@@ -9,8 +9,8 @@ export async function doctor(options: DoctorOptions & { json?: boolean; password
     }
     const result = await diagnose(options).catch(async (error: unknown) => {
       if (
-        !(error instanceof Error) ||
-        error.message !== 'TOOLKIT_NOT_FOUND' ||
+        !(error instanceof DiagnosticError) ||
+        error.code !== 'TOOLKIT_NOT_FOUND' ||
         options.json ||
         !process.stdin.isTTY ||
         !process.stdout.isTTY
@@ -52,13 +52,8 @@ export async function doctor(options: DoctorOptions & { json?: boolean; password
     if (report.checks.some((check) => check.status === 'fail')) process.exitCode = 1
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    const missing = message === 'TOOLKIT_NOT_FOUND'
-    const result = {
-      error: missing ? message : 'DOCTOR_ERROR',
-      message: missing
-        ? 'Install emqx-toolkit on PATH or run mqttx doctor interactively without --json for guided setup.'
-        : message,
-    }
+    const missing = error instanceof DiagnosticError && error.code === 'TOOLKIT_NOT_FOUND'
+    const result = { error: missing ? 'TOOLKIT_NOT_FOUND' : 'DOCTOR_ERROR', message }
     if (options.json) console.log(JSON.stringify(result))
     else console.error(result.message)
     process.exitCode = 2

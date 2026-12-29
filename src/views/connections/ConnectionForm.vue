@@ -753,7 +753,7 @@
         </el-collapse-transition>
       </div>
     </el-form>
-    <ConnectionDiagnostics v-if="showDiagnostics" :record="record" @close="showDiagnostics = false" />
+    <ConnectionDiagnostics v-if="showDiagnostics" :record="record" :unsaved="true" @close="showDiagnostics = false" />
   </div>
 </template>
 

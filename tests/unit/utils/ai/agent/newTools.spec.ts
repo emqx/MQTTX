@@ -3,6 +3,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { app, ipcRenderer } from 'electron'
+import { buildAppContext, renderAppContext } from '@/utils/ai/agent/tools/appContext'
 import { createScriptTools } from '@/utils/ai/agent/tools/scripts'
 import { createTopicTreeTools } from '@/utils/ai/agent/tools/topicTree'
 import { createDashboardTools, nextWidgetPosition, assertWidgetLayout } from '@/utils/ai/agent/tools/dashboards'
@@ -155,6 +156,22 @@ const makeDeps = (spies: Spies, overrides: Record<string, any> = {}): any => {
 }
 
 const makeSpies = (): Spies => ({ dispatched: [], pushed: [], created: [], updated: [], widgets: [], deleted: [] })
+
+describe('agent app context while editing', () => {
+  it('omits the saved endpoint and connection ID while the form is open', () => {
+    const deps = makeDeps(makeSpies())
+    deps.router.currentRoute = { path: '/recent_connections/saved-id', query: { oper: 'edit' } }
+    deps.bridge.current = () => ({
+      record: { id: 'saved-id', name: 'Saved', protocol: 'mqtt', host: 'saved.example', port: 1883 },
+      getClient: () => ({ connected: false }),
+    })
+    const prompt = renderAppContext(buildAppContext(deps))
+    expect(prompt).not.to.include('saved.example')
+    expect(prompt).not.to.include('saved-id')
+    deps.router.currentRoute.query = {}
+    expect(buildAppContext(deps).currentConnection?.url).to.equal('mqtt://saved.example:1883')
+  })
+})
 
 describe('agent tools — scripts', () => {
   it('should list scripts with their kind and applied state', async () => {
