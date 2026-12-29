@@ -22,6 +22,7 @@ describe('Saved topics of a connection', () => {
   let context: any
   let subList: any
   let asked: string[]
+  let whileSaving: () => void
 
   const sub = (topic: string, disabled = false) =>
     ({ id: topic, topic, qos: 0, disabled, color: '#34c388', createAt: '2026' } as SubscriptionModel)
@@ -91,11 +92,13 @@ describe('Saved topics of a connection', () => {
     saved = { a: [sub('a/1'), sub('a/off', true), sub('a/2')], b: [sub('b/1'), sub('a/1')] }
     clients = {}
     asked = []
+    whileSaving = () => {}
     const state = Vue.observable({ ...app.state, activeConnection: {}, showClientInfo: {} } as App)
     const services: Record<string, unknown> = {
       ConnectionService: { get: async (id: string) => load(id) },
       SubscriptionService: {
         updateSubscriptions: async (id: string, subscriptions: SubscriptionModel[]) => {
+          whileSaving()
           saved[id] = subscriptions.map((item) => ({ ...item }))
         },
       },
@@ -251,5 +254,17 @@ describe('Saved topics of a connection', () => {
     await answerAll(a)
     expect(subList.subsList.map(({ topic }: SubscriptionModel) => topic)).to.include('a/new')
     expect(savedTopics('a')).to.include('a/new')
+  })
+
+  it('keep a topic that is added while the connection is loaded again', async () => {
+    const a = await establish('a')
+    const loadedBefore = load('a')
+    whileSaving = () => (context.record = loadedBefore)
+    context.createConnectionView().subscribe({ topic: 'a/new', qos: 0 })
+    await answerAll(a)
+    whileSaving = () => {}
+    context.createConnectionView().subscribe({ topic: 'a/next', qos: 0 })
+    await answerAll(a)
+    expect(savedTopics('a')).to.deep.equal(['a/1', 'a/off', 'a/2', 'a/new', 'a/next'])
   })
 })

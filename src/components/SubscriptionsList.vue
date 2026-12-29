@@ -546,6 +546,9 @@ export default class SubscriptionsList extends Vue {
     if (record.id) {
       const { subscriptionService } = useServices()
       await subscriptionService.updateSubscriptions(record.id, subscriptions)
+      // The connection can be loaded again while its topics are saved, and still have the old ones
+      const latest = this.latestRecord(record)
+      if (latest !== record) latest.subscriptions = subscriptions
       this.changeSubs({ id: record.id, subscriptions })
     }
     if (closeDialog) {
