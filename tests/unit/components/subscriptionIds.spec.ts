@@ -13,13 +13,13 @@ describe('Automatic subscriptions', () => {
   const createContext = () => {
     const context: any = {
       subRecord: { id: 'shared-record', topic: '', qos: 0, disabled: false, color: '#00B572' },
-      subsList: [],
       multiTopics: false,
-      record: { mqttVersion: '5.0' },
+      record: { mqttVersion: '5.0', subscriptions: [] },
       subLoading: false,
       $log: { info: () => {}, error: () => {} },
       $emit: () => {},
       saveTopicToSubList: methods.saveTopicToSubList,
+      latestRecord: methods.latestRecord,
       syncSubscriptions: async () => undefined,
       client: {
         subscribe: (topics: string | string[], _options: unknown, callback: (error: null, granted: any[]) => void) => {
@@ -41,8 +41,12 @@ describe('Automatic subscriptions', () => {
       await methods.subscribe.call(context, { topic, qos: 0, disabled: false }, true)
     }
 
-    expect(context.subsList.map((sub: any) => sub.topic)).to.deep.equal(['e2e/c02/a', 'e2e/c02/b', 'e2e/c02/c'])
-    expect(new Set(context.subsList.map((sub: any) => sub.id)).size).to.equal(3)
+    expect(context.record.subscriptions.map((sub: any) => sub.topic)).to.deep.equal([
+      'e2e/c02/a',
+      'e2e/c02/b',
+      'e2e/c02/c',
+    ])
+    expect(new Set(context.record.subscriptions.map((sub: any) => sub.id)).size).to.equal(3)
   })
 
   it('keeps an id the caller passes, used by the system topic shortcut', async () => {
@@ -50,18 +54,18 @@ describe('Automatic subscriptions', () => {
 
     await methods.subscribe.call(context, { topic: '$SYS/#', id: 'system-topic', qos: 0, disabled: false }, true)
 
-    expect(context.subsList[0].id).to.equal('system-topic')
+    expect(context.record.subscriptions[0].id).to.equal('system-topic')
   })
 
   it('updates the existing record instead of adding a duplicate for the same topic', async () => {
     const context = createContext()
 
     await methods.subscribe.call(context, { topic: 'e2e/c02/a', qos: 0, disabled: false }, true)
-    const firstId = context.subsList[0].id
+    const firstId = context.record.subscriptions[0].id
     await methods.subscribe.call(context, { topic: 'e2e/c02/a', qos: 1, disabled: false }, true)
 
-    expect(context.subsList).to.have.length(1)
-    expect(context.subsList[0].id).to.equal(firstId)
-    expect(context.subsList[0].qos).to.equal(1)
+    expect(context.record.subscriptions).to.have.length(1)
+    expect(context.record.subscriptions[0].id).to.equal(firstId)
+    expect(context.record.subscriptions[0].qos).to.equal(1)
   })
 })

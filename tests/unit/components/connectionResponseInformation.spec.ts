@@ -68,6 +68,7 @@ function createContext(client: Partial<MqttClient> = { connected: true }) {
     $notify: () => {},
     $tc: (key: string) => key,
     setShowClientInfo: () => {},
+    resubscribe: async () => {},
     $emit: () => {},
     $log: { info: () => {} },
   })

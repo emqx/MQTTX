@@ -15,11 +15,13 @@ const a = sub('a/#'),
   b = sub('b/#')
 const popover = { template: '<div><slot/><slot name="reference"/></div>' }
 
+const recordWith = (...subscriptions: ReturnType<typeof sub>[]) => ({ subscriptions, mqttVersion: '5.0' })
+
 const mount = (activeTopic = '') =>
   shallowMount(SubscriptionsList, {
     localVue,
     sync: false,
-    propsData: { connectionId: 'test', record: { subscriptions: [a, b], mqttVersion: '5.0' }, activeTopic },
+    propsData: { record: recordWith(a, b), activeTopic },
     store: new Vuex.Store({
       getters: {
         multiTopics: () => false,
@@ -39,7 +41,6 @@ const mount = (activeTopic = '') =>
 describe('Subscription filter state', () => {
   it('renders the selected topic and clears its highlight when the parent clears', async () => {
     const wrapper = mount('a/#')
-    await wrapper.setData({ subsList: [a, b] })
     expect(wrapper.findAll('.topics-item.active').length).to.equal(1)
     await wrapper.setProps({ activeTopic: '' })
     expect(wrapper.find('.topics-item.active').exists()).to.be.false
@@ -48,15 +49,13 @@ describe('Subscription filter state', () => {
 
   it('keeps the selected topic highlighted when earlier subscriptions are removed', async () => {
     const wrapper = mount('b/#')
-    await wrapper.setData({ subsList: [a, b] })
-    await wrapper.setData({ subsList: [b] })
+    await wrapper.setProps({ record: recordWith(b) })
     expect(wrapper.find('.topics-item.active').text()).to.include('b/#')
     wrapper.destroy()
   })
 
   it('clicking a row emits its subscription', async () => {
     const wrapper = mount()
-    await wrapper.setData({ subsList: [a, b] })
     await wrapper.find('.topics-item').trigger('click')
     expect(wrapper.emitted('onClickTopic')![0]).to.deep.equal([a])
     wrapper.destroy()
@@ -64,7 +63,6 @@ describe('Subscription filter state', () => {
 
   it('clicking topic text keeps the clipboard action and does not filter', async () => {
     const wrapper = mount()
-    await wrapper.setData({ subsList: [a, b] })
     await wrapper.find('.topic').trigger('click')
     expect(wrapper.emitted('onClickTopic')).to.be.undefined
     wrapper.destroy()

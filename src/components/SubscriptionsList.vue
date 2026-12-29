@@ -252,8 +252,8 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
-import { MqttClient, IClientSubscribeOptions } from 'mqtt'
+import { Component, Vue, Prop } from 'vue-property-decorator'
+import { MqttClient } from 'mqtt'
 import { Getter, Action } from 'vuex-class'
 import VueI18n from 'vue-i18n'
 import _ from 'lodash'
@@ -267,8 +267,8 @@ import time from '@/utils/time'
 import { getSubscriptionId } from '@/utils/idGenerator'
 import getContextmenuPosition from '@/utils/getContextmenuPosition'
 import { LeftValues } from '@/utils/styles'
-import getErrorReason from '@/utils/mqttErrorReason'
-import { hasPersistentSession, setSubscribeMQTT5Properties } from '@/utils/subscriptionUtils'
+import { hasPersistentSession, subscribeTopics } from '@/utils/subscriptionUtils'
+import type { OpenedConnection } from '@/utils/ai/agent/connectionBridge'
 
 @Component({
   components: {
@@ -279,7 +279,6 @@ import { hasPersistentSession, setSubscribeMQTT5Properties } from '@/utils/subsc
   },
 })
 export default class SubscriptionsList extends Vue {
-  @Prop({ required: true }) public connectionId!: string
   @Prop({ required: true }) public record!: ConnectionModel
   @Prop({ type: String, default: '' }) public activeTopic!: string
   @Prop({ type: String, default: '40px' }) public top!: string
@@ -297,7 +296,8 @@ export default class SubscriptionsList extends Vue {
   private TOPIC_TINT_ALPHA = TOPIC_TINT_ALPHA
   private topicColor = ''
   get client(): Partial<MqttClient> {
-    return this.activeConnection[this.connectionId]?.client || { connected: false }
+    const { id } = this.record
+    return (id && this.activeConnection[id]?.client) || { connected: false }
   }
   public showDialog = false
   private subRecord: SubscriptionModel = {
@@ -315,7 +315,6 @@ export default class SubscriptionsList extends Vue {
   }
   private retainHandling: RetainHandlingList = [0, 1, 2]
   private qosOption: QoSList = [0, 1, 2]
-  private subsList: SubscriptionModel[] = []
   private copySuccess = false
   private subLoading = false
   private unsubLoading = false
@@ -364,11 +363,13 @@ export default class SubscriptionsList extends Vue {
     return this.showConnectionList ? LeftValues.Show : LeftValues.Hide
   }
 
-  @Watch('record')
-  private handleRecordChanged(val: ConnectionModel) {
-    if (val.id) {
-      this.subsList = val.subscriptions
-    }
+  get subsList(): SubscriptionModel[] {
+    return this.record.subscriptions
+  }
+
+  /** The record to change once the broker has answered: another connection can be shown by then, or this one reloaded */
+  private latestRecord(record: ConnectionModel): ConnectionModel {
+    return this.record.id === record.id ? this.record : record
   }
 
   private setColor() {
@@ -435,22 +436,19 @@ export default class SubscriptionsList extends Vue {
     })
   }
 
-  public async resubscribe() {
-    for (let sub of this.subsList) {
-      this.$log.info(`Resubscription in progress for topic: ${sub.topic}`)
-      this.subRecord = { ...sub }
-      if (this.subRecord.disabled === false) {
-        await this.subscribe(this.subRecord)
-      }
-    }
-  }
-
-  private saveTopicToSubList(topic: string, qos: QoS, index?: number, aliasArr?: string[], id?: string): void {
-    const existTopicIndex: number = this.subsList.findIndex((item: SubscriptionModel) => item.topic === topic)
+  private saveTopicToSubList(
+    subscriptions: SubscriptionModel[],
+    topic: string,
+    qos: QoS,
+    index?: number,
+    aliasArr?: string[],
+    id?: string,
+  ): void {
+    const existTopicIndex: number = subscriptions.findIndex((item: SubscriptionModel) => item.topic === topic)
     if (existTopicIndex !== -1) {
       // Re-subscribing an existing topic: sync the record with the options just sent to the broker
       const { nl, rap, rh, subscriptionIdentifier, userProperties } = this.subRecord
-      Object.assign(this.subsList[existTopicIndex], { qos, nl, rap, rh, subscriptionIdentifier, userProperties })
+      Object.assign(subscriptions[existTopicIndex], { qos, nl, rap, rh, subscriptionIdentifier, userProperties })
     } else {
       let { topic: unuseTopic, id: recordID, color, alias, ...others } = this.subRecord
       if (index !== undefined && aliasArr !== undefined) {
@@ -460,7 +458,7 @@ export default class SubscriptionsList extends Vue {
           id = getSubscriptionId()
         }
       }
-      this.subsList.push({
+      subscriptions.push({
         topic,
         id: id ?? recordID,
         color,
@@ -470,27 +468,11 @@ export default class SubscriptionsList extends Vue {
     }
   }
 
-  private handleSubError(topic: string, qos: number) {
-    const isAclSubFailed = (qos: number) => {
-      return [128, 135].includes(qos)
-    }
-
-    const aclSubFailed = isAclSubFailed(qos)
-    const errorReasonMsg = aclSubFailed ? `. ${this.$t('connections.aclSubFailed')}` : ''
-    const errorReason = getErrorReason(this.record.mqttVersion as '3.1' | '3.1.1' | '5.0', qos)
-    const errorMsg: string = this.$t('connections.subFailed', [topic, errorReason, qos]) + errorReasonMsg
-    this.$emit('onSubError', errorMsg, `Topics: ${topic}`)
-    this.$log.error(
-      `Failed to subscribe: ${topic}, Error: ${errorReason} (Code: ${qos})${
-        aclSubFailed ? '. Make sure the permissions are correct, and check MQTT broker ACL configuration' : ''
-      }`,
-    )
-  }
-
   public async subscribe(
     { topic, alias, qos, nl, rap, rh, subscriptionIdentifier, userProperties, disabled, id }: SubscriptionModel,
     isAuto?: boolean,
     enable?: boolean,
+    { client, record }: OpenedConnection = this,
   ) {
     if (isAuto) {
       Object.assign(this.subRecord, {
@@ -508,86 +490,59 @@ export default class SubscriptionsList extends Vue {
         id: id ?? getSubscriptionId(),
       })
     }
-    let finish!: () => void
-    const finished = new Promise<void>((resolve) => (finish = resolve))
+    if (!client.subscribe) return
 
-    if (this.client.subscribe) {
-      const topicsArr = this.multiTopics ? [...new Set(topic.split(','))].filter(Boolean) : topic
-      const aliasArr = this.multiTopics ? alias?.split(',') : alias
-      let properties: IClientSubscribeOptions['properties'] = undefined
-      if (this.record.mqttVersion === '5.0') {
-        properties = setSubscribeMQTT5Properties({ subscriptionIdentifier, userProperties })
-      } else {
-        nl = undefined
-        rap = undefined
-        rh = undefined
-      }
-      this.client.subscribe(topicsArr, { qos, nl, rap, rh, properties }, async (error, granted, packet) => {
-        this.subLoading = false
-        // MQTT.js leaves requested QoS in granted when any topic is rejected.
-        if (error && (!packet || packet.granted.length !== granted?.length)) {
-          this.$emit('onSubError', error.toString(), `Topics: ${JSON.stringify(topicsArr)}`)
-          this.$log.error(`Error subscribing to topic: ${error}`)
-          finish()
-          return false
-        }
-        const successSubscriptions: string[] = []
-        if (!granted) {
-          this.$log.error('Error subscribing to topic: granted empty')
-        } else {
-          granted.forEach((grant, index) => {
-            const code = packet?.granted[index] ?? grant.qos
-            if (typeof code !== 'number') return
-            if ([0, 1, 2].includes(code)) {
-              successSubscriptions.push(grant.topic)
-            } else {
-              setTimeout(() => {
-                this.handleSubError(grant.topic, code)
-              }, 0)
-            }
-          })
-        }
-        if (!successSubscriptions.length) {
-          // Rejected grants report their error on a timer; callers expect the error before subscribe() resolves
-          if (granted?.length) {
-            setTimeout(finish, 0)
-          } else {
-            finish()
-          }
-          return false
-        }
-        if (enable) {
-          this.subsList = this.setSubsDisable(topic, disabled)
-          this.$log.info(`Enabled topic: ${topic}`)
-        } else {
-          if (!Array.isArray(topicsArr)) {
-            this.saveTopicToSubList(topic, qos, undefined, undefined, id)
-          } else {
-            topicsArr.forEach((topic, index) => {
-              if (successSubscriptions.includes(topic)) {
-                this.saveTopicToSubList(topic, qos, index, aliasArr as string[], id)
-              }
-            })
-          }
-          this.$log.info(`Saved topic: ${successSubscriptions}`)
-        }
-        await this.syncSubscriptions(this.subsList, true)
-        successSubscriptions.length && this.$log.info(`Successfully subscribed to topic: ${successSubscriptions}`)
-        finish()
-      })
+    const topicsArr = this.multiTopics ? [...new Set(topic.split(','))].filter(Boolean) : topic
+    const aliasArr = this.multiTopics ? alias?.split(',') : alias
+    const { error, accepted, rejected } = await subscribeTopics(
+      client as MqttClient,
+      topicsArr,
+      { qos, nl, rap, rh, subscriptionIdentifier, userProperties },
+      record.mqttVersion,
+    )
+    this.subLoading = false
+    if (error) {
+      this.$emit('onSubError', error.toString(), `Topics: ${JSON.stringify(topicsArr)}`, record)
+      this.$log.error(`Error subscribing to topic: ${error}`)
+      return
+    }
+    for (const { topic, code } of rejected) {
+      setTimeout(() => this.$emit('onSubRejected', topic, code, record), 0)
+    }
+    if (!accepted.length) {
+      // Rejected topics report their error on a timer; callers expect the error before subscribe() resolves
+      if (rejected.length) await new Promise((resolve) => setTimeout(resolve, 0))
+      return
     }
 
-    await finished
+    const latest = this.latestRecord(record)
+    let { subscriptions } = latest
+    if (enable) {
+      subscriptions = this.setSubsDisable(subscriptions, topic, disabled)
+      this.$log.info(`Enabled topic: ${topic}`)
+    } else {
+      if (!Array.isArray(topicsArr)) {
+        this.saveTopicToSubList(subscriptions, topic, qos, undefined, undefined, id)
+      } else {
+        topicsArr.forEach((topic, index) => {
+          if (accepted.includes(topic)) {
+            this.saveTopicToSubList(subscriptions, topic, qos, index, aliasArr as string[], id)
+          }
+        })
+      }
+      this.$log.info(`Saved topic: ${accepted}`)
+    }
+    await this.syncSubscriptions(latest, subscriptions, true)
+    this.$log.info(`Successfully subscribed to topic: ${accepted}`)
   }
 
   // Sync subscriptions list with persistent storage.
-  private async syncSubscriptions(subscriptions: SubscriptionModel[], closeDialog = false) {
-    this.subsList = subscriptions
-    this.record.subscriptions = subscriptions
-    if (this.record.id) {
+  private async syncSubscriptions(record: ConnectionModel, subscriptions: SubscriptionModel[], closeDialog = false) {
+    record.subscriptions = subscriptions
+    if (record.id) {
       const { subscriptionService } = useServices()
-      await subscriptionService.updateSubscriptions(this.record.id, this.record.subscriptions)
-      this.changeSubs({ id: this.connectionId, subscriptions })
+      await subscriptionService.updateSubscriptions(record.id, subscriptions)
+      this.changeSubs({ id: record.id, subscriptions })
     }
     if (closeDialog) {
       this.showDialog = false
@@ -600,6 +555,7 @@ export default class SubscriptionsList extends Vue {
       return
     }
     const selectedTopic = this.selectedTopic
+    const connection: OpenedConnection = { client: this.client, record: this.record }
     const disabled = this.subRecord.disabled
     const res = await this.unsubscribe({ ...selectedTopic, disabled }, disabled)
     if (!res) {
@@ -607,12 +563,13 @@ export default class SubscriptionsList extends Vue {
       return
     }
     if (!disabled) {
-      // subLoading is reset in the subscribe callback
-      this.subscribe(this.subRecord)
+      // subLoading is reset once the broker has answered
+      this.subscribe(this.subRecord, false, false, connection)
       return
     }
-    const updatedSubs = this.subsList.map((sub) => (sub.id === selectedTopic.id ? { ...this.subRecord } : sub))
-    await this.syncSubscriptions(updatedSubs, true)
+    const record = this.latestRecord(connection.record)
+    const updatedSubs = record.subscriptions.map((sub) => (sub.id === selectedTopic.id ? { ...this.subRecord } : sub))
+    await this.syncSubscriptions(record, updatedSubs, true)
     this.subLoading = false
   }
 
@@ -631,16 +588,17 @@ export default class SubscriptionsList extends Vue {
       }
       this.unsubLoading = true
       const { topic } = row
-      if (this.client.unsubscribe) {
-        this.client.unsubscribe(topic, async (error) => {
+      const { client, record } = this
+      if (client.unsubscribe) {
+        client.unsubscribe(topic, async (error) => {
           this.unsubLoading = false
           if (error) {
-            this.$emit('onSubError', error.toString(), `Topic: ${topic}`)
+            this.$emit('onSubError', error.toString(), `Topic: ${topic}`, record)
             resolve(false)
             return false
           }
-          if (this.record.id) {
-            await this.removeLocalSubscription(row, disable)
+          if (record.id) {
+            await this.removeLocalSubscription(this.latestRecord(record), row, disable)
             this.$log.info(`Unsubscribe topic: ${topic}`)
             resolve(true)
             return true
@@ -673,16 +631,24 @@ export default class SubscriptionsList extends Vue {
     if (this.client?.reconnecting && !this.client.disconnecting) {
       this.client.unsubscribe?.(row.topic)
     }
-    await this.removeLocalSubscription(row, disable)
+    await this.removeLocalSubscription(this.record, row, disable)
     return true
   }
 
-  private async removeLocalSubscription({ topic, disabled }: SubscriptionModel, disable?: boolean) {
+  private async removeLocalSubscription(
+    record: ConnectionModel,
+    { topic, disabled }: SubscriptionModel,
+    disable?: boolean,
+  ) {
+    const { subscriptions } = record
     if (disable) {
-      await this.syncSubscriptions(this.setSubsDisable(topic, disabled))
+      await this.syncSubscriptions(record, this.setSubsDisable(subscriptions, topic, disabled))
       this.$log.info(`Disabled topic: ${topic}`)
     } else {
-      await this.syncSubscriptions(this.subsList.filter((sub: SubscriptionModel) => sub.topic !== topic))
+      await this.syncSubscriptions(
+        record,
+        subscriptions.filter((sub: SubscriptionModel) => sub.topic !== topic),
+      )
       this.$log.info(`Removed topic: ${topic}`)
     }
   }
@@ -704,8 +670,8 @@ export default class SubscriptionsList extends Vue {
     this.selectedTopic = null
   }
 
-  private setSubsDisable(topic: string, disabled: boolean) {
-    return this.subsList.map((sub: SubscriptionModel) => {
+  private setSubsDisable(subscriptions: SubscriptionModel[], topic: string, disabled: boolean) {
+    return subscriptions.map((sub: SubscriptionModel) => {
       if (sub.topic === topic) {
         sub.disabled = disabled
       }

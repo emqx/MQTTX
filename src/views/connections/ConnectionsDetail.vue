@@ -302,12 +302,12 @@
         <SubscriptionsList
           v-if="$route.params.id"
           ref="subList"
-          :connectionId="$route.params.id"
           :record="record"
           :activeTopic="activeTopic"
           :top="bodyTopValue"
           @onClickTopic="handleTopicClick"
           @onSubError="handleSubTopicError"
+          @onSubRejected="handleSubRejected"
         />
         <MessageList
           ref="msgList"
@@ -439,6 +439,7 @@ import { deserializeBufferToProtobuf, printObjectAsString, serializeProtobufToBu
 import { jsonStringify } from '@/utils/jsonUtils'
 import { LeftValues, BodyTopValues, MsgTopValues, DetailLeftValues } from '@/utils/styles'
 import getErrorReason from '@/utils/mqttErrorReason'
+import { subscribeTopics } from '@/utils/subscriptionUtils'
 import { isLargeData } from '@/utils/data'
 import { gunzipIfCompressed } from '@/utils/gzip'
 import { serializeAvroToBuffer, deserializeBufferToAvro } from '@/utils/avro'
@@ -1325,13 +1326,29 @@ export default class ConnectionsDetail extends Vue {
     this.loadMessages()
   }
 
-  private handleSubTopicError(errMsg: string, info?: string) {
+  private handleSubTopicError(errMsg: string, info: string, connection: ConnectionModel) {
     this.notifyMsgWithAgent(errMsg, {
-      prompt: info ? `${info}\n${errMsg}` : errMsg,
+      prompt: `${info}\n${errMsg}`,
+      connection,
       callback: () => {
-        this.subListRef.showDialog = false
+        // The page can be closed by now
+        if (this.subListRef) this.subListRef.showDialog = false
       },
     })
+  }
+
+  // The broker rejected a topic
+  private handleSubRejected(topic: string, code: number, connection: ConnectionModel) {
+    const aclSubFailed = [128, 135].includes(code)
+    const errorReasonMsg = aclSubFailed ? `. ${this.$t('connections.aclSubFailed')}` : ''
+    const errorReason = getErrorReason(connection.mqttVersion as '3.1' | '3.1.1' | '5.0', code)
+    const errorMsg: string = this.$t('connections.subFailed', [topic, errorReason, code]) + errorReasonMsg
+    this.handleSubTopicError(errorMsg, `Topics: ${topic}`, connection)
+    this.$log.error(
+      `Failed to subscribe: ${topic}, Error: ${errorReason} (Code: ${code})${
+        aclSubFailed ? '. Make sure the permissions are correct, and check MQTT broker ACL configuration' : ''
+      }`,
+    )
   }
 
   private handleSearchOpen() {
@@ -1388,7 +1405,8 @@ export default class ConnectionsDetail extends Vue {
   }
 
   // Connect callback
-  private onConnect(conBack: IConnackPacket, { client, record }: OpenedConnection) {
+  private onConnect(conBack: IConnackPacket, connection: OpenedConnection) {
+    const { client, record } = connection
     if (client.disconnecting) return
     const { mqttVersion } = record
     const id = record.id!
@@ -1419,8 +1437,8 @@ export default class ConnectionsDetail extends Vue {
     })
     this.$log.info(`Successful connection for ${record.name}@${record.host}, MQTT.js onConnect trigger`)
     this.setShowClientInfo(false, id)
-    // The topics on the page are those of the shown connection
-    if (this.record.id === id) this.$emit('reload', false, false, this.handleReSubTopics)
+    if (this.record.id === id) this.$emit('reload')
+    this.resubscribe(connection).catch((error: Error) => this.$log.error(`Failed to resubscribe: ${error}`))
   }
 
   // Error callback
@@ -2473,15 +2491,18 @@ export default class ConnectionsDetail extends Vue {
     this.$router.push({ name: 'TrafficMonitor', query: { connectionId: this.record.id } })
   }
 
-  // Re-subscribe topic
-  private handleReSubTopics() {
-    if (this.client.options) {
-      const { resubscribe } = this.client.options
-      const { subscriptions } = this.record
-      const needResub = resubscribe && subscriptions.length
-      if (needResub) {
-        this.subListRef.resubscribe()
-      }
+  // Subscribe the saved topics of a connection that has just connected, also when another one is shown
+  private async resubscribe({ client, record }: OpenedConnection) {
+    if (!client.options?.resubscribe) return
+    const { connectionService } = useServices()
+    // The topics can have changed since the client was created
+    const saved = await connectionService.get(record.id!, { remember: false })
+    for (const sub of saved?.subscriptions ?? []) {
+      if (sub.disabled) continue
+      this.$log.info(`Resubscription in progress for topic: ${sub.topic}`)
+      const { error, rejected } = await subscribeTopics(client as MqttClient, sub.topic, sub, record.mqttVersion)
+      if (error) this.handleSubTopicError(error.toString(), `Topics: ${sub.topic}`, record)
+      for (const { topic, code } of rejected) this.handleSubRejected(topic, code, record)
     }
   }
 

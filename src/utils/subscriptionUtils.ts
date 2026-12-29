@@ -1,4 +1,4 @@
-import type { IClientSubscribeOptions } from 'mqtt'
+import type { IClientSubscribeOptions, MqttClient } from 'mqtt'
 import { setMQTT5Properties } from './mqtt5Properties'
 
 /**
@@ -18,6 +18,48 @@ export const setSubscribeMQTT5Properties = (
   }
   return Object.keys(properties).length > 0 ? properties : undefined
 }
+
+type SubscribeOptions = Pick<
+  SubscriptionModel,
+  'qos' | 'nl' | 'rap' | 'rh' | 'subscriptionIdentifier' | 'userProperties'
+>
+
+export interface SubscribeResult {
+  /** Set when nothing was subscribed because the request itself failed */
+  error?: Error
+  accepted: string[]
+  /** The topics that the broker rejected, with their reason codes */
+  rejected: { topic: string; code: number }[]
+}
+
+/** Send a SUBSCRIBE and wait for the answer of the broker */
+export const subscribeTopics = (
+  client: Pick<MqttClient, 'subscribe'>,
+  topics: string | string[],
+  { qos, nl, rap, rh, subscriptionIdentifier, userProperties }: SubscribeOptions,
+  mqttVersion: string,
+): Promise<SubscribeResult> =>
+  new Promise((resolve) => {
+    const options: IClientSubscribeOptions =
+      mqttVersion === '5.0'
+        ? { qos, nl, rap, rh, properties: setSubscribeMQTT5Properties({ subscriptionIdentifier, userProperties }) }
+        : { qos }
+    client.subscribe(topics, options, (error, granted, packet) => {
+      const result: SubscribeResult = { accepted: [], rejected: [] }
+      // MQTT.js leaves requested QoS in granted when any topic is rejected.
+      if (error && (!packet || packet.granted.length !== granted?.length)) {
+        resolve({ ...result, error })
+        return
+      }
+      granted?.forEach((grant, index) => {
+        const code = packet?.granted[index] ?? grant.qos
+        if (typeof code !== 'number') return
+        if ([0, 1, 2].includes(code)) result.accepted.push(grant.topic)
+        else result.rejected.push({ topic: grant.topic, code })
+      })
+      resolve(result)
+    })
+  })
 
 /**
  * Whether subscriptions survive a reconnect: the broker keeps the session after the client

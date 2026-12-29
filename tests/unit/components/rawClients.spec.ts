@@ -141,6 +141,7 @@ describe('pending and established client lifecycle', () => {
         removeActiveConnection: ({ id }: { id: string }) => app.mutations.REMOVE_ACTIVE_CONNECTION(state, id),
         stopTimedSend() {},
         setShowClientInfo() {},
+        resubscribe: async () => {},
         onPacketSent() {},
         onPacketReceived() {},
         notifyMsgWithAgent: (message: string) => errors.push(message),
@@ -298,8 +299,8 @@ describe('pending and established client lifecycle', () => {
       touched = []
       context.notifyMsgWithAgent = (_: string, { connection }: any) => asked.push(connection.id)
       context.setShowClientInfo = (_: boolean, id: string) => touched.push(`panel ${id}`)
-      context.handleReSubTopics = () => touched.push(`topics ${context.record.id}`)
-      context.$on('reload', (_dir: boolean, _open: boolean, reloaded?: () => void) => reloaded?.())
+      context.resubscribe = async ({ record }: any) => touched.push(`topics ${record.id}`)
+      context.$on('reload', () => touched.push(`reload ${context.record.id}`))
       a = await establish('a')
       b = await establish('b')
       touched.length = 0
@@ -321,16 +322,16 @@ describe('pending and established client lifecycle', () => {
       expect(asked).to.deep.equal(['a', 'b', 'b'])
     })
 
-    it('subscribes the topics of the shown connection only after its own reconnect', () => {
+    it('closes the info panel and subscribes the topics of the connection that reconnected', () => {
       interrupt(a)
       a.connected = true
       a.emit('connect', { properties: {} })
-      expect(touched).to.deep.equal(['panel a'])
+      expect(touched).to.deep.equal(['panel a', 'topics a'])
       expect(state.activeConnection.a.connected).to.equal(true)
       interrupt(b)
       b.connected = true
       b.emit('connect', { properties: {} })
-      expect(touched).to.deep.equal(['panel a', 'panel b', 'topics b'])
+      expect(touched).to.deep.equal(['panel a', 'topics a', 'panel b', 'reload b', 'topics b'])
     })
 
     it('closes the info panel of the connection that connected, and opens that of the one that disconnected', async () => {

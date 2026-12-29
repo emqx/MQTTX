@@ -827,6 +827,7 @@ describe('Desktop batch message pipeline', () => {
       $message: { warning: (message: string) => warnings.push(message) },
       setConnecting: () => undefined,
       setShowClientInfo: () => undefined,
+      resubscribe: async () => undefined,
       $emit: () => undefined,
       $log: { info: () => undefined },
       record: {},
