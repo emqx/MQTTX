@@ -43,6 +43,7 @@ for EOF and also tests input without a final newline.
 | Protobuf integer IDs | Numeric `uint64` maximum and maximum plus one both encode as zero. `9007199254740993.0` loses one. | Rust preserves exact integers including integral decimal and exponent forms and rejects overflow and fractional IDs. Keep large IDs out of JavaScript floating-point conversions. |
 | Quoted Protobuf IDs | The tag rejects quoted decimal and exponent forms after CONNECT. | Rust accepts exact integral forms such as `"9.007199254740993e15"` for integer fields. Ordinary strings are unchanged. |
 | Avro integer limits | The largest signed `long` rounds on input and is rejected in both directions. | Rust round-trips `9223372036854775807`. Use an integer-preserving JSON reader. Both editions reject values beyond `int` and `long`. |
+| Avro float overflow | A `float` input of `1e40` publishes positive infinity. | Rust rejects the value before CONNECT. Use `double` for this range. |
 | Malformed payload | A Protobuf string declaring six bytes with only `hi` available is saved as `hi`. Both decoders reject trailing Avro data. | Rust refuses both without writing a decoded file. Fix the producer's field length or frame boundary. |
 | Required proto2 fields | A missing required field inside a repeated message fails after publisher CONNECT. Both receivers reject the invalid message. | Rust validates every element before connecting. Populate the required field in each nested record. |
 

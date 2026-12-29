@@ -62,14 +62,20 @@ impl Schema {
                 check_required(&message)?;
                 Ok(message.encode_to_vec())
             }
-            Self::Avro(schema) => AvroValue::try_from(json()?)
-                .and_then(|value| value.resolve(schema))
-                .and_then(|value| {
-                    GenericDatumWriter::builder(schema)
-                        .build()?
-                        .write_value_to_vec(value)
-                })
-                .map_err(|e| format!("Cannot encode Avro message: {e}")),
+            Self::Avro(schema) => {
+                let error = |e| format!("Cannot encode Avro message: {e}");
+                let value = AvroValue::try_from(json()?)
+                    .and_then(|value| value.resolve(schema))
+                    .map_err(error)?;
+                // Resolving a JSON double to an Avro float can silently produce infinity.
+                if !finite_numbers(&value) {
+                    return Err("Cannot encode Avro message: number out of range".into());
+                }
+                GenericDatumWriter::builder(schema)
+                    .build()
+                    .and_then(|writer| writer.write_value_to_vec(value))
+                    .map_err(error)
+            }
         }
     }
 
@@ -98,6 +104,18 @@ impl Schema {
         };
         json.map(Some)
             .map_err(|e| format!("Cannot convert decoded message to JSON: {e}"))
+    }
+}
+
+fn finite_numbers(value: &AvroValue) -> bool {
+    match value {
+        AvroValue::Float(n) => n.is_finite(),
+        AvroValue::Double(n) => n.is_finite(),
+        AvroValue::Union(_, inner) => finite_numbers(inner),
+        AvroValue::Array(items) => items.iter().all(finite_numbers),
+        AvroValue::Map(items) => items.values().all(finite_numbers),
+        AvroValue::Record(fields) => fields.iter().all(|(_, v)| finite_numbers(v)),
+        _ => true,
     }
 }
 
@@ -273,6 +291,18 @@ fn normalize_decimals(value: &mut Value, kind: &Kind) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn avro_checks_float_range_inside_containers() {
+        let schema = Schema::Avro(Box::new(AvroSchema::parse_str(r#"{
+            "type":"record","name":"Sample","fields":[
+                {"name":"values","type":{"type":"array","items":{"type":"map","values":["null","float"]}}}
+            ]
+        }"#).unwrap()));
+        let encode = |v| schema.encode(format!(r#"{{"values":[{{"k":{v}}}]}}"#).into_bytes(), None);
+        assert!(encode("1.25").is_ok());
+        assert!(encode("-1e40").unwrap_err().contains("out of range"));
+    }
 
     #[test]
     fn protobuf_any_uses_the_embedded_message_for_integer_fields() {

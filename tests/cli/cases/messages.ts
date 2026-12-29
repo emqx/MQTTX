@@ -442,6 +442,35 @@ test('Avro never wraps integers on overflow or rounds 64-bit IDs', async (t) => 
   assert.equal(connections, 1)
 })
 
+test('Avro rejects float overflow before publishing and round-trips an in-range float', async (t) => {
+  const path = join(directory(t), 'float.avsc')
+  writeFileSync(path, '"float"')
+  const flags = ['-Ap', path]
+  const { args, sent, packets } = await publisher(t)
+  const valid = run(t, [...args, ...flags, '-m', '1.25'])
+  assert.equal((await valid.exit()).code, 0, valid.output())
+  const wire = Buffer.from('0000a03f', 'hex')
+  assert.deepEqual(sent(), [wire])
+  const sub = await subscriber(t, [wire], flags)
+  await sub.waitFor(() => sub.stdout.trimEnd().endsWith('}'))
+  assert.equal(JSON.parse(sub.stdout).payload, target === 'node' ? wire.toString() : '1.25')
+  const overflow = run(t, [...args, ...flags, '-m', '1e40'])
+  const result = await overflow.exit()
+  const connects = packets.filter((p) => p.cmd === 'connect').length
+  if (
+    knownNode(
+      t,
+      result.code === 0 && connects === 2 && isDeepStrictEqual(sent(), [wire, Buffer.from('0000807f', 'hex')]),
+      'Avro float overflow publishes positive infinity',
+    )
+  )
+    return
+  assert.equal(result.code, 1, overflow.output())
+  assert.match(result.stderr, /Avro.*out of range/)
+  assert.equal(connects, 1)
+  assert.deepEqual(sent(), [wire])
+})
+
 test('sub rejects a truncated Protobuf message and trailing Avro data before writing', async (t) => {
   const dir = directory(t)
   const path = join(dir, 'schema')
