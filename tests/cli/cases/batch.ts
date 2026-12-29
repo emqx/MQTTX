@@ -403,6 +403,34 @@ test('bench pub --split can still reach a global limit after losing a client', a
   assert.deepEqual(records('demo/1'), ['A', 'B', 'C', 'D'])
 })
 
+test('bench pub --split reports an unacknowledged record as unknown', async (t) => {
+  const file = tempFile(t)
+  writeFileSync(file, 'one')
+  const { args, packets } = await broker(t, 5, (p, peer) => {
+    if (p.cmd === 'connect') peer.accept()
+    if (p.cmd === 'publish') {
+      if (peer.connection === 1) peer.socket.end()
+      else peer.send({ cmd: 'puback', messageId: p.messageId })
+    }
+  })
+  const flags = ['-c', '1', '-t', 'demo', '-q', '1', '-im', '1', '-rp', '20']
+  const cli = run(t, ['bench', 'pub', ...args, ...flags, '--file-read', file, '--split'])
+  const { code } = await cli.exit()
+  const sent = packets.filter((p) => p.cmd === 'publish').map((p) => p.payload.toString())
+  if (
+    knownNode(
+      t,
+      code === 0 && sent.length === 2 && sent.every((value) => value === 'one'),
+      'clean reconnect resends an unconfirmed record',
+    )
+  )
+    return
+  assert.deepEqual(sent, ['one'])
+  assert.equal(code, 1, cli.output())
+  assert.match(cli.output(), /Published total: 0, failed: 0, unknown: 1/)
+  assert.doesNotMatch(cli.output(), /0 of 1 messages failed to publish/)
+})
+
 test('bench pub --split rejects a zero-width match before starting clients', async (t) => {
   const file = tempFile(t)
   writeFileSync(file, 'alpha beta')

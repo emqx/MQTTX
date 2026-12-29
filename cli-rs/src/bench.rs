@@ -801,9 +801,6 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
             _ = stats.finished.notified() => {
                 stats.line(stats.summary(batch_items));
                 if stats.total.load(Relaxed) != limit {
-                    if records.is_some() {
-                        log::fail(&format!("{} of {limit} messages failed to publish.", stats.failed.load(Relaxed)));
-                    }
                     return 1;
                 }
                 if records.is_some() && c.limit != limit {
