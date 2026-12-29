@@ -9,7 +9,7 @@ import { getDefaultRecord } from '@/utils/mqttUtils'
 import { Container } from 'typedi'
 import ConnectionSelect from '@/components/ConnectionSelect.vue'
 import ConnectionsList from '@/views/connections/ConnectionsList.vue'
-import { tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
+import { bindMessagePipeline, tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
 import { createConnectionTools } from '@/utils/ai/agent/tools/connections'
 import { isConnectionConnected } from '@/utils/ai/agent/mentions'
 import AgentPanel from '@/components/agent/AgentPanel.vue'
@@ -101,7 +101,7 @@ describe('pending and established client lifecycle', () => {
       type.name === 'ConnectionService' ? connectionService : type.name === 'TopicNodeService' ? topicNodeService : {}
     context = new Vue({
       data: () => ({
-        clientReference: Object.freeze({ client: { connected: false, options: {} } }),
+        pendingClients: Object.freeze({}),
         activeConnection: state.activeConnection,
         curConnectionId: 'a',
         record,
@@ -115,6 +115,7 @@ describe('pending and established client lifecycle', () => {
       methods: {
         ...Object.fromEntries(
           [
+            'setPendingClient',
             'connect',
             'onConnect',
             'onError',
@@ -209,6 +210,53 @@ describe('pending and established client lifecycle', () => {
     expect(context.connectLoading).to.equal(false)
     expect(context.clientConnected).to.equal(false)
     expect(state.activeConnection).not.to.have.property('a')
+  })
+
+  it('finds the pending client of a connection again after another one was shown', async () => {
+    await context.connect()
+    const shown = context.record
+    context.record = { ...shown, id: 'b' }
+    expect(context.client.connected).to.equal(false)
+    expect(context.client).not.to.equal(fake)
+    context.record = shown
+    expect(context.client).to.equal(fake)
+  })
+
+  it('takes the client from the store once it connected, also on a page that was opened meanwhile', async () => {
+    await context.connect()
+    const page: any = new Vue({
+      data: () => ({ pendingClients: {}, activeConnection: state.activeConnection, record: context.record }),
+      computed: { client: options.computed.client },
+    })
+    try {
+      expect(page.client).not.to.equal(fake)
+      fake.connected = true
+      fake.emit('connect', { properties: {} })
+      expect(page.client).to.equal(fake)
+      expect(context.pendingClients.a).to.equal(undefined)
+      expect(context.client).to.equal(fake)
+    } finally {
+      page.$destroy()
+    }
+  })
+
+  it('closes only its own connection when another one is shown before the disconnect is complete', async () => {
+    await establish()
+    let closed!: () => void
+    fake.end = (_force: boolean, callback: () => void) => (closed = callback)
+    const other = Object.assign(client(), { connected: true, options: {} })
+    const stopped: string[] = []
+    bindMessagePipeline(fake, () => stopped.push('a'))
+    bindMessagePipeline(other as any, () => stopped.push('b'))
+    context.disconnect()
+    app.mutations.CHANGE_ACTIVE_CONNECTION(state, { id: 'b', client: other as any })
+    context.record = { ...context.record, id: 'b' }
+    context.curConnectionId = 'b'
+    fake.connected = false
+    closed()
+    expect(stopped).to.deep.equal(['a'])
+    expect(state.activeConnection.a).to.include({ client: fake, connected: false })
+    expect(state.activeConnection.b).to.include({ client: other, connected: true })
   })
 
   it('shows a failed connection as disconnected, allows editing/deletion, and reports it disconnected to Agent tools', async () => {

@@ -469,6 +469,8 @@ interface PublishOptions {
   onResult?: (error?: Error) => void
 }
 
+const NO_CLIENT: Partial<MqttClient> = Object.freeze({ connected: false, options: {} as MqttClient['options'] })
+
 type CommandType =
   | 'searchContent'
   | 'disconnect'
@@ -596,14 +598,17 @@ export default class ConnectionsDetail extends Vue {
   private receivedMsgType: PayloadType = this.getReceivedMsgType()
   private msgType: MessageType = 'all'
 
-  private clientReference = Object.freeze({ client: { connected: false, options: {} } as Partial<MqttClient> })
+  /** The clients that are not in the store yet, because they never connected. Frozen, so Vue does not observe them */
+  private pendingClients: Readonly<Record<string, MqttClient | undefined>> = Object.freeze({})
 
-  get client(): Partial<MqttClient> {
-    return this.clientReference.client
+  private setPendingClient(id: string, client?: MqttClient) {
+    this.pendingClients = Object.freeze({ ...this.pendingClients, [id]: client })
   }
 
-  set client(client: Partial<MqttClient>) {
-    this.clientReference = Object.freeze({ client })
+  /** The client of the connection in `record`. It follows the record and not the route, which changes first */
+  get client(): Partial<MqttClient> {
+    const { id } = this.record
+    return (id && (this.pendingClients[id] ?? this.activeConnection[id]?.client)) || NO_CLIENT
   }
 
   get clientConnected(): boolean {
@@ -814,8 +819,8 @@ export default class ConnectionsDetail extends Vue {
       }
       const { id, name, host, protocol, port, path, clientId, mqttVersion } = this.record
       const { curConnectClient } = await createClient(this.record)
-      this.client = curConnectClient
       if (id) {
+        this.setPendingClient(id, curConnectClient)
         createBatchSessionGuard(
           curConnectClient,
           () => this.$tc('connections.batchDeliveryUnknown'),
@@ -835,6 +840,12 @@ export default class ConnectionsDetail extends Vue {
         curConnectClient.on('connect', (conBack) =>
           this.onConnect(conBack, { id, client: curConnectClient, mqttVersion }),
         )
+        // The store has it now, or it was given up
+        for (const event of ['connect', 'end'] as const) {
+          curConnectClient.once(event, () => {
+            if (this.pendingClients[id] === curConnectClient) this.setPendingClient(id)
+          })
+        }
         curConnectClient.on('error', (error) => {
           // A rejected batch resume is already closing this transport. A second
           // end(true) would reset the reconnect counter in forceCloseTheConnection.
@@ -1020,19 +1031,13 @@ export default class ConnectionsDetail extends Vue {
 
   // Get current connection
   private getConnectionValue(id: string) {
-    const currentActiveConnection = this.activeConnection[id]
     const $clientInfoVisible: boolean | undefined = this.clientInfoVisibles[id]
     if ($clientInfoVisible === undefined) {
       this.showClientInfo = true
     } else {
       this.showClientInfo = $clientInfoVisible
     }
-    if (currentActiveConnection) {
-      this.client = currentActiveConnection.client
-      this.setClientsMessageListener()
-    } else {
-      this.client = { connected: false, options: {} }
-    }
+    if (this.activeConnection[id]) this.setClientsMessageListener()
   }
 
   // Collapse top client info
@@ -1340,15 +1345,14 @@ export default class ConnectionsDetail extends Vue {
     }
     this.stopTimedSend()
     this.disconnectLoding = true
-    this.client.end!(false, () => {
-      tearDownMessagePipeline(this.client)
+    // The page can show another connection before this one is closed
+    const { client, record } = this
+    client.end!(false, () => {
+      tearDownMessagePipeline(client)
       this.disconnectLoding = false
       this.reTryConnectTimes = 0
 
-      this.changeActiveConnection({
-        id: this.curConnectionId,
-        client: this.client,
-      })
+      this.changeActiveConnection({ id: record.id!, client })
       this.$notify({
         title: this.$tc('connections.disconnected'),
         message: '',
@@ -1360,7 +1364,7 @@ export default class ConnectionsDetail extends Vue {
         this.setShowClientInfo(true)
       }
       this.$emit('reload')
-      this.$log.info(`MQTTX client named ${this.record.name} with client ID ${this.record.clientId} disconnected`)
+      this.$log.info(`MQTTX client named ${record.name} with client ID ${record.clientId} disconnected`)
     })
   }
 
@@ -2078,16 +2082,12 @@ export default class ConnectionsDetail extends Vue {
       )
       return false
     }
-    // Read only now, because a reconnect while the history was saved replaces the client
-    const { client } = this
-    // The record and the client follow the route only after the page has loaded them
-    if (
-      this.curConnectionId !== connectionId ||
-      this.record.id !== connectionId ||
-      this.activeConnection[connectionId]?.client !== client
-    ) {
+    // The record follows the route only after the page has loaded it
+    if (this.curConnectionId !== connectionId || this.record.id !== connectionId) {
       return fail(new Error(String(this.$t('connections.publishConnectionChanged'))))
     }
+    // Read only now, because a reconnect while the history was saved replaces the client
+    const { client } = this
 
     let wireTopic = topic
     let convertedPayload = ''
@@ -2584,10 +2584,6 @@ export default class ConnectionsDetail extends Vue {
     this.recordMsgs.publishedTotal = 0
     this.recordMsgs.receivedTotal = 0
     this.recordMsgs.page = 1
-    this.changeActiveConnection({
-      id: this.curConnectionId,
-      client: this.client,
-    })
   }
 
   /**

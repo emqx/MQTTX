@@ -148,6 +148,8 @@ describe('Desktop CONNACK response information', () => {
     context.connectLoading = false
     context.record.id = 'A'
     Object.assign(context, {
+      pendingClients: {},
+      setPendingClient: options.methods.setPendingClient.bind(context),
       onConnect: options.methods.onConnect.bind(context),
       onError: () => {},
       onReConnect: options.methods.onReConnect.bind(context),
