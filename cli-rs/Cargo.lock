@@ -422,9 +422,9 @@ checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
 
 [[package]]
 name = "flowsdk"
-version = "0.8.5"
+version = "0.8.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "35ef995345e7ac23aad99a3f906ce0d9833c77cdab27197bdf8c312fb71de8e8"
+checksum = "35d7f4c7bffaa8980a41f9263e1bbba2cb08af9fcee3933779a3563b95607876"
 dependencies = [
  "async-trait",
  "bytes",

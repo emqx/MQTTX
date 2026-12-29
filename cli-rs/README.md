@@ -253,7 +253,7 @@ mqttx bench pub -c 3 -t 'demo/%i' --file-read messages.txt --split -im 10
 - `bench pub -b` repeats one template, including the entire file or a generated payload, 100 times per packet by default. Use `-bi, --batch-items` to choose 1 to 65,535 items. `-L` counts packets across all clients. Benchmark batches use MQTT protocol limits. A smaller broker limit fails the fixed-size workload. `bench sub -b` counts valid items, invalid packets and ordinary packets separately.
 - `bench pub --file-read PATH --split [REGEX]` replays every record once in order on each client, including a final empty record. The default separator is LF. A positive `-L` caps the total across clients. If one client exhausts retries, the others continue when they can still reach the cap using their own records. Omit `-b` for this mode.
 - Both file modes split raw bytes with Rust byte regexes. Common separators include `'::'`, `'\|'`, `'\t'` and `'\r?\n'`. Use a nonempty delimiter. JavaScript lookaround, backreferences and captured separator fields are unavailable.
-- `--batch-negotiate` on either publisher requires exactly one MQTT 5 CONNACK user property `batch-publish=v1`. FlowSDK 0.8.5 may replay a pending QoS 1 packet before the CLI can check a resumed session's reply. The CLI rejects the negotiated `-q 1 --no-clean` combination when automatic reconnect is enabled, including manual offers via `-Cup 'batch-publish: v1'`. Disable reconnect with `-rp 0`, keep the default clean session, or omit the offer.
+- `--batch-negotiate` on either publisher requires exactly one MQTT 5 CONNACK user property `batch-publish=v1`. FlowSDK may replay a pending QoS 1 packet before the CLI can check a resumed session's reply. The CLI rejects the negotiated `-q 1 --no-clean` combination when automatic reconnect is enabled, including manual offers via `-Cup 'batch-publish: v1'`. Disable reconnect with `-rp 0`, keep the default clean session, or omit the offer.
 
 ## Migrating from Node v1.14.1
 
@@ -325,7 +325,7 @@ for the exact packets, saved values and exit behavior of both editions.
 
 For the build matrix and release checks, see [Releasing a preview](RELEASING.md).
 
-The preview pins FlowSDK 0.8.5. The SDK's Tokio client owns TCP, Rustls, the
+The preview pins FlowSDK 0.8.6. The SDK's Tokio client owns TCP, Rustls, the
 reconnect timer, session state, protocol replay, topic aliases and operation
 receipts. MQTTX maps configuration and SDK events, controls when a command
 stops, and owns scheduling, statistics, exit status and presentation. The
