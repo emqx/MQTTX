@@ -12,23 +12,24 @@ import { setupScramAuth, setupAuthHandler } from './scramUtils'
  */
 export const createMqttClient = (connOpts: ClientOptions): mqtt.MqttClient => {
   // Initialize SCRAM authentication for MQTT 5.0 enhanced auth
+  const { proxy, ...options } = connOpts
   let scramAuth = undefined
   const authMethod = connOpts.properties?.authenticationMethod
-  if (connOpts.protocolVersion === 5 && authMethod && connOpts.username && connOpts.password) {
-    scramAuth = setupScramAuth(connOpts.username, connOpts.password.toString(), authMethod, connOpts)
+  if (connOpts.protocolVersion === 5 && authMethod) {
+    scramAuth = setupScramAuth(connOpts.username, connOpts.password?.toString(), authMethod, options)
   }
 
   let client: mqtt.MqttClient
-  if (connOpts.proxy) {
-    const { proxy, ...options } = connOpts
+  if (proxy) {
     client = connectViaProxy(brokerUrl(options), options, proxy.endpoint, proxy.password, proxy.ca)
   } else {
-    client = mqtt.connect(connOpts)
+    client = mqtt.connect(options)
   }
 
   // Register authentication handler for SCRAM handshake
   if (scramAuth && authMethod) {
     setupAuthHandler(client, scramAuth, authMethod)
+    client.connect()
   }
 
   return client

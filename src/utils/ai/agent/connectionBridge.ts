@@ -27,6 +27,7 @@ const WEBSOCKET_STATUS_ERROR = /^Unexpected server response: \d{3}$/
  * a refused WebSocket connection, with the Agent.
  */
 export const connectionErrorSummary = (error: unknown): string => {
+  if (error instanceof Error && 'scramVerificationFailed' in error) return 'SCRAM_SERVER_PROOF_INVALID'
   const code = (error as { code?: unknown })?.code ?? (error instanceof Error ? error.message : undefined)
   if (typeof code === 'number' && Number.isInteger(code) && code >= 0 && code <= 255) return `MQTT reason code ${code}`
   if (typeof code !== 'string') return 'Connection failed'

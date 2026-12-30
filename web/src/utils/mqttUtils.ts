@@ -144,6 +144,7 @@ export const createClient = async (
   // Setup SCRAM auth handler if we have SCRAM auth configured
   if (scramAuth && record.properties?.authenticationMethod) {
     setupAuthHandler(curConnectClient, scramAuth, record.properties.authenticationMethod)
+    curConnectClient.connect()
   }
 
   return { curConnectClient, connectUrl: url, scramAuth }

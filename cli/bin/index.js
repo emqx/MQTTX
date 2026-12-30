@@ -6,5 +6,6 @@ try {
   commander.init()
   commander.program.parse(process.argv)
 } catch (e) {
-  console.log(e)
+  process.exitCode = 1
+  console.error(e instanceof Error ? e.message : e)
 }
