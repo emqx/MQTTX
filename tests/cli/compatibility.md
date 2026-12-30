@@ -69,6 +69,23 @@ See the [batch](cases/batch.ts), [cross-command](cases/cross.ts) and
 | `bench pub` without an outgoing alias allowance | The same missing allowance leaves the benchmark at zero until the connection closes. | Rust fails explicitly. `--topic-alias-maximum` advertises the incoming limit and cannot increase the broker's allowance. |
 | MQTT 3.1.1 aliases | Explicit aliases including zero and 65536 are ignored and the publication succeeds. | Rust rejects the option before CONNECT. Remove `-ta` for 3.1.1 or use MQTT 5 with an allowed alias. |
 
+## Device simulation
+
+The [simulation tests](cases/simulate.ts) run the four built-ins in both
+editions and verify stable IDs, default topics and binary CommonJS output.
+Rust also loads the original [example scripts](../../scripts-example/IoT-data-scenarios)
+and compares their payload fields and types with its native scenarios. Generated
+values and time formatting can differ.
+
+Keep `generator(faker, options)` and return `{ message, topic? }`. Rust embeds
+the English Faker locale and accepts the old `number.float({ precision })`
+option. Both editions use returned topics literally and respect byte ranges
+in `Buffer.from(arrayBuffer, offset, length)` and `buffer.toString(encoding, start, end)`.
+If a script depends on Node-specific APIs, check it offline with
+`mqttx simulate -f script.js --preview --json` before publishing. See the
+[script host and device options](../../cli-rs/README.md#write-a-scenario) for
+state, clocks, per-message properties and supported modules.
+
 ## Other regression checks
 
 - The [argument cases](cases/arguments.ts) show the tag sending DUP on

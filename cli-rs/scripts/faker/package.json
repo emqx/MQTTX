@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@faker-js/faker": "10.6.0",
+    "esbuild": "0.28.2"
+  }
+}

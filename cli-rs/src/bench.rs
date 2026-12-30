@@ -717,6 +717,7 @@ async fn publish(
                 if remaining == Some(0) && inflight == 0 { return; }
                 let can_send = started && state.online && inflight < window && remaining != Some(0)
                     && (limit == 0 || stats.reserved.load(Relaxed) < limit);
+                let sampling = device.as_ref().is_some_and(|d| d.sampling());
                 tokio::select! {
                     biased;
                     Some(result) = pending.next(), if inflight > 0 => {
@@ -730,6 +731,9 @@ async fn publish(
                             if has_alias {
                                 if state.seen_connack {
                                     Arc::make_mut(&mut opts).clear_alias();
+                                    if let Some(device) = &mut device {
+                                        device.clear_alias();
+                                    }
                                 } else if let Err(e) = opts.check_alias(&properties) {
                                     log::fail(&format!("Client ID: {id}, {e}"));
                                     stats.stop();
@@ -783,17 +787,18 @@ async fn publish(
                         started = true;
                         tick.reset_after(first_delay(period, connected_at.elapsed()));
                     }
-                    _ = tick.tick(), if can_send => {
-                        let generated = match device.as_mut().map(|d| d.sample(&opts)).transpose() {
-                            Ok(message) => message,
-                            Err(e) => {
-                                let _ = stats.generation_error.set(e);
-                                stats.stop();
-                                return;
-                            }
-                        };
+                    result = simulate::prepare(&mut device, &mut tick, &opts), if can_send || sampling => {
+                        if let Err(e) = result {
+                            let _ = stats.generation_error.set(e);
+                            stats.stop();
+                            return;
+                        }
+                        if !can_send { continue; }
+                        let generated = device.as_mut().and_then(|d| d.pop_message());
+                        if device.is_some() && generated.is_none() { continue; }
                         if stats.reserve(limit) {
                             let operation = if let Some(message) = generated {
+                                // Generated messages may have different topics and QoS levels.
                                 client.publish(&message.topic, message.body, &message.options)
                             } else {
                                 let payload = match (&mut replay, &mut remaining) {
@@ -824,6 +829,15 @@ async fn publish(
         return 1;
     }
     let ready_at = stats.start();
+    let failure = simulate::worker_failure(scenario.as_ref());
+    tokio::pin!(failure);
+    let mut progress_visible = false;
+    let report_summary = |progress_visible: bool| {
+        if progress_visible {
+            stats.line("");
+        }
+        stats.line(stats.summary(batch_items));
+    };
     let mut tick = interval(Duration::from_secs(1));
     tick.tick().await;
     let mut rate = Rate {
@@ -833,8 +847,17 @@ async fn publish(
     loop {
         tokio::select! {
             biased;
+            error = &mut failure => {
+                report_summary(progress_visible);
+                return exit_err(&error);
+            }
             _ = stats.finished.notified() => {
-                stats.line(stats.summary(batch_items));
+                report_summary(progress_visible);
+                if let Some(sc) = &scenario {
+                    if let Err(error) = sc.finish().await {
+                        return exit_err(&error);
+                    }
+                }
                 if let Some(error) = stats.generation_error.get() {
                     return exit_err(error);
                 }
@@ -850,7 +873,7 @@ async fn publish(
                 return 0;
             }
             _ = stats.stopped.notified() => {
-                stats.line(stats.summary(batch_items));
+                report_summary(progress_visible);
                 if let Some(error) = stats.generation_error.get() {
                     return exit_err(error);
                 }
@@ -864,7 +887,12 @@ async fn publish(
                 } else {
                     format!("Published total: {total}, message rate: {speed}/s")
                 };
-                if c.schedule.verbose { stats.line(&line) } else { stats.progress(&line) }
+                if c.schedule.verbose {
+                    stats.line(&line);
+                } else {
+                    stats.progress(&line);
+                    progress_visible = log::interactive_enabled();
+                }
             }
         }
     }

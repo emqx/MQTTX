@@ -182,6 +182,19 @@ fn defaults(
         ) {
             return Err(format!("Invalid field in {name} options"));
         }
+        if name == "simulate"
+            && matches!(
+                (
+                    key.as_str(),
+                    cli.value_source("scenario"),
+                    cli.value_source("file")
+                ),
+                ("file", Some(ValueSource::CommandLine), _)
+                    | ("scenario", _, Some(ValueSource::CommandLine))
+            )
+        {
+            continue;
+        }
         if cli.value_source(arg.get_id().as_str()) != Some(ValueSource::CommandLine) {
             tokens(arg, value, &mut args)?;
         }

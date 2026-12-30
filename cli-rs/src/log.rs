@@ -71,9 +71,13 @@ pub fn info(msg: &str) {
     status(format_args!("ℹ {msg}"));
 }
 
+pub fn interactive_enabled() -> bool {
+    tty() && !LOG.load(Relaxed)
+}
+
 /// A line that is rewritten in place on a terminal (signale "interactive" mode).
 pub fn interactive(msg: &str) -> io::Result<()> {
-    if tty() && !LOG.load(Relaxed) {
+    if interactive_enabled() {
         let mut out = io::stdout().lock();
         write!(out, "\r\x1b[2K{msg}")?;
         out.flush()

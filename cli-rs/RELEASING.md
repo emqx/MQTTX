@@ -76,6 +76,10 @@ published versions support the command.
   run `simulate` and check the topic and payload at a subscriber. Verify
   `ls --scenarios` and offline previews using each packaged executable.
   Keep the test home separate from personal broker credentials.
+- With Node.js off the executable search path, preview a built-in scenario,
+  [the ES module example](examples/sensor.mjs) and a CommonJS generator.
+  Check local imports and a preinstalled package. Verify the embedded Faker
+  license and record binary sizes alongside the previous preview.
 - On an idle test broker, record the PUBLISH counter before and after a bounded
   `bench pub` run for each QoS. For example, use 16 clients, `-im 0.5 -L 10003`
   and `-rp 0`. Record the broker version, transport, CPU time, peak RSS and elapsed
