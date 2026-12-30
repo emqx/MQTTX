@@ -831,6 +831,13 @@ async fn publish(
     let ready_at = stats.start();
     let failure = simulate::worker_failure(scenario.as_ref());
     tokio::pin!(failure);
+    let mut progress_visible = false;
+    let report_summary = |progress_visible: bool| {
+        if progress_visible {
+            stats.line("");
+        }
+        stats.line(stats.summary(batch_items));
+    };
     let mut tick = interval(Duration::from_secs(1));
     tick.tick().await;
     let mut rate = Rate {
@@ -841,11 +848,11 @@ async fn publish(
         tokio::select! {
             biased;
             error = &mut failure => {
-                stats.line(stats.summary(batch_items));
+                report_summary(progress_visible);
                 return exit_err(&error);
             }
             _ = stats.finished.notified() => {
-                stats.line(stats.summary(batch_items));
+                report_summary(progress_visible);
                 if let Some(sc) = &scenario {
                     if let Err(error) = sc.finish().await {
                         return exit_err(&error);
@@ -866,7 +873,7 @@ async fn publish(
                 return 0;
             }
             _ = stats.stopped.notified() => {
-                stats.line(stats.summary(batch_items));
+                report_summary(progress_visible);
                 if let Some(error) = stats.generation_error.get() {
                     return exit_err(error);
                 }
@@ -880,7 +887,12 @@ async fn publish(
                 } else {
                     format!("Published total: {total}, message rate: {speed}/s")
                 };
-                if c.schedule.verbose { stats.line(&line) } else { stats.progress(&line) }
+                if c.schedule.verbose {
+                    stats.line(&line);
+                } else {
+                    stats.progress(&line);
+                    progress_visible = log::interactive_enabled();
+                }
             }
         }
     }

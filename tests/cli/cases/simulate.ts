@@ -96,6 +96,29 @@ test('simulate preserves Buffer ranges and literal topics returned by scripts', 
 })
 
 if (target === 'rust') {
+  test(
+    'simulate separates the final total from the interactive message rate',
+    { skip: process.platform === 'win32' && 'Python pty requires Unix' },
+    async (t) => {
+      let ack: (() => void) | undefined
+      const { args } = await broker(t, 5, (p, peer) => {
+        if (p.cmd === 'connect') peer.accept()
+        if (p.cmd === 'publish') ack = () => peer.send({ cmd: 'puback', messageId: p.messageId })
+      })
+      const cli = run(
+        t,
+        ['simulate', ...args, ...flags, '-sc', 'weather', '-q', '1', '-L', '1'],
+        undefined,
+        undefined,
+        'xterm',
+      )
+      await cli.waitFor((out) => !!ack && out.includes('message rate:'))
+      ack!()
+      assert.equal((await cli.exit()).code, 0, cli.output())
+      assert.match(cli.output(), /\nPublished total: 1, failed: 0, unknown: 0/)
+    },
+  )
+
   for (const field of ['qos: NaN', 'properties: {messageExpiryInterval: Infinity}', 'topic: null']) {
     test('simulate rejects the entire sample before publishing invalid ' + field, async (t) => {
       const file = script(t, `exports.generator = () => [{message: 'first'}, {message: 'second', ${field}}]`)
