@@ -89,7 +89,7 @@ brew install --cask mqttx
 ```
 
 1. Open MQTTX, click `+` at the top of the connection list, choose **New Connection**, and fill in the required fields.
-2. Enter your broker address and click `Connect`. Use your own broker or the free [public MQTT 5.0 broker](https://www.emqx.com/en/mqtt/public-mqtt5-broker) provided by [EMQX Cloud](https://www.emqx.com/en/cloud) at `broker.emqx.io` (TCP port `1883`, TLS port `8883`).
+2. Enter your broker address and click `Connect`. Use your own broker or the free [public MQTT 5.0 broker](https://www.emqx.com/en/mqtt/public-mqtt5-broker) provided by [EMQX Cloud](https://www.emqx.com/en/cloud) at `broker.emqx.io` (TCP port `1883`, TLS port `8883`). For `broker.emqx.io`, also fill in **Username** before you connect: use a unique, hard-to-guess username, for example a long random string, and use the same username in all clients that need to exchange messages.
 3. Subscribe to a topic, then publish a JSON message to the same topic. The received message appears in the message list.
 
 ![mqttx-gif](./assets/mqttx-gif.gif)
@@ -112,14 +112,14 @@ irm https://emqx.sh/mqttx.ps1 | iex
 
 Homebrew, npm, Docker and standalone binaries: see the [installation docs](https://mqttx.app/docs/cli/downloading-and-installation).
 
-After installation, subscribe in one terminal and publish in another. The subscriber receives the JSON message:
+After installation, subscribe in one terminal and publish in another. The subscriber receives the JSON message. Replace `<your-username>` with a unique, hard-to-guess username, for example a long random string, and use the same username in both terminals and in any other client that needs to exchange messages with them:
 
 ```shell
 # Terminal 1: subscribe
-mqttx sub -h broker.emqx.io -t 'mqttx/quickstart'
+mqttx sub -h broker.emqx.io -u <your-username> -t 'mqttx/quickstart'
 
 # Terminal 2: publish
-mqttx pub -h broker.emqx.io -t 'mqttx/quickstart' -m '{"temperature":23.5}'
+mqttx pub -h broker.emqx.io -u <your-username> -t 'mqttx/quickstart' -m '{"temperature":23.5}'
 ```
 
 See the [CLI documentation](https://mqttx.app/docs/cli) for more commands, benchmarks, and data simulation.

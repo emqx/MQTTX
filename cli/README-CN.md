@@ -111,26 +111,28 @@ npx skills add emqx/MQTTX --skill mqttx-cli
 
 ### 快速使用
 
+请将 `<your-username>` 替换为唯一且难以猜测的用户名（例如一个较长的随机字符串），并在所有需要互相收发消息的客户端中使用同一个用户名，例如下面的订阅端和发布端。
+
 Connect
 
 ```shell
-mqttx conn -h 'broker.emqx.io' -p 1883 -u 'admin' -P 'public'
+mqttx conn -h 'broker.emqx.io' -p 1883 -u '<your-username>'
 ```
 
 Subscribe
 
 ```shell
-mqttx sub -t 'hello' -h 'broker.emqx.io' -p 1883
+mqttx sub -t 'hello' -h 'broker.emqx.io' -p 1883 -u '<your-username>'
 ```
 
 Publish
 
 ```shell
 # Publish a single message
-mqttx pub -t 'hello' -h 'broker.emqx.io' -p 1883 -m 'from MQTTX CLI'
+mqttx pub -t 'hello' -h 'broker.emqx.io' -p 1883 -u '<your-username>' -m 'from MQTTX CLI'
 
 # Publish multiple messages (multiline)
-mqttx pub -t 'hello' -h 'broker.emqx.io' -p 1883 -s -M
+mqttx pub -t 'hello' -h 'broker.emqx.io' -p 1883 -u '<your-username>' -s -M
 ```
 
 Benchmark

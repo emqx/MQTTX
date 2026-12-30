@@ -16,6 +16,8 @@ Broker TCP port: 1883
 Broker SSL port: 8883
 ```
 
+When you connect to `broker.emqx.io`, fill in **Username**. Use a unique, hard-to-guess username, for example a long random string, and use the same username in all clients that need to exchange messages.
+
 ### Fully-Managed MQTT Cloud
 
 You can also try the EMQX Cloud which is a fully managed, cloud-native MQTT Messaging Service for IoT. The EMQX Cloud allows you to create an MQTT Broker instantly in just a few minutes.
@@ -51,7 +53,7 @@ Follow these steps to connect to the public broker. For all options, see [Genera
 When no connections are saved, the welcome page offers three shortcuts:
 
 - **New Connection**: Open the connection form, or press `Cmd/Ctrl + N`.
-- **Try public broker**: Create a connection named `broker.emqx.io` to `broker.emqx.io:1883` and connect immediately.
+- **Try public broker**: Create a connection named `broker.emqx.io` to `broker.emqx.io:1883` and connect immediately. To use your own username, edit this connection and fill in **Username**.
 - **Import Data**: Import JSON, YAML, CSV, XML, or Excel files. The app reloads after a successful import.
 
 1. Start your MQTT Broker and MQTTX Desktop. You can create a new client connection in either of the following 2 ways:
@@ -62,7 +64,7 @@ When no connections are saved, the welcome page offers three shortcuts:
 
 ![MQTTX empty connection page](/images/mqttx-empty-page.png)
 
-2. Enter the connection information of the MQTT broker in the **General** pane. To try a quick connection, you can just enter the name of the new connection, for example, `emqx_test,` and leave other options as default.
+2. Enter the connection information of the MQTT broker in the **General** pane. To try a quick connection to the public broker, enter the name of the new connection, for example `emqx_test`, and a unique, hard-to-guess **Username**, for example a long random string. Leave the other options as default.
 
    - If you are using a self-managed MQTT broker, you can replace the hostname with the actual IP, such as `127.0.0.1`.
 
@@ -92,7 +94,7 @@ This section demonstrates how to use the MQTTX Desktop to publish and subscribe 
 
    <img src="./assets/new-subscribe.png" alt="new-subscribe" style="zoom:40%;" />
 
-2. Create a new MQTT client connection with the name as `Publisher` by following the steps in [Connect to MQTT Broker](#connect-to-mqtt-broker).
+2. Create a new MQTT client connection with the name as `Publisher` by following the steps in [Connect to MQTT Broker](#connect-to-mqtt-broker). Enter the same **Username** as for `emqx_test`, so that the two connections can exchange messages.
 
 3. In the **Connections** pane, make sure that the client connection `Publisher` is selected. In the publishing area at the lower right corner, enter `test` as the topic and leave the message payload and other options as default.
 

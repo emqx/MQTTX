@@ -84,24 +84,24 @@ Once installed, try a task such as:
 
 ## Quickstart
 
-Once you've installed MQTTX CLI, you can immediately begin exploring its capabilities. Start with these basic commands:
+Once you've installed MQTTX CLI, you can immediately begin exploring its capabilities. Start with these basic commands. Replace `<your-username>` with a unique, hard-to-guess username, for example a long random string, and use the same username in all clients that need to exchange messages, such as the subscriber and the publisher below.
 
 - **Connect to a Broker**
 
   ```shell
-  mqttx conn -h 'broker.emqx.io' -p 1883 -u 'admin' -P 'public'
+  mqttx conn -h 'broker.emqx.io' -p 1883 -u '<your-username>'
   ```
 
 - **Subscribe to a Topic**
 
   ```shell
-  mqttx sub -t 'hello' -h 'broker.emqx.io' -p 1883
+  mqttx sub -t 'hello' -h 'broker.emqx.io' -p 1883 -u '<your-username>'
   ```
 
 - **Publish a Message**
 
   ```shell
-  mqttx pub -t 'hello' -h 'broker.emqx.io' -p 1883 -m 'from MQTTX CLI'
+  mqttx pub -t 'hello' -h 'broker.emqx.io' -p 1883 -u '<your-username>' -m 'from MQTTX CLI'
   ```
 
 For additional information on usage and advanced features, please consult our [Getting Started Guide](https://mqttx.app/docs/cli/get-started).

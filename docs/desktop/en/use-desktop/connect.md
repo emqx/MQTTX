@@ -25,6 +25,8 @@ Use **General** on the **New** connection page to set broker details, user authe
 
 If the broker requires user authentication, enter **Username** and **Password**.
 
+For the public broker `broker.emqx.io`, enter a **Username**. Use a unique, hard-to-guess username, for example a long random string, and use the same username in all clients that need to exchange messages.
+
 <img src="./assets/mqttx-user.png" alt="mqttx-user" style="zoom:40%;" />
 
 ## SSL/TLS

@@ -96,6 +96,8 @@ sudo snap install mqttx
   SSL/TLS port: 8883
   ```
 
+  When you connect to `broker.emqx.io`, fill in **Username**. Use a unique, hard-to-guess username, for example a long random string, and use the same username in all clients that need to exchange messages.
+
 - If you plan to run an MQTT broker locally, we recommend [EMQX](https://www.emqx.com/en/products/emqx), an open-source, cloud-native, distributed MQTT broker for IoT.
 
   Install EMQX by using Docker:
@@ -111,7 +113,7 @@ Once your broker is ready, click `+` at the top of the connection list and choos
 When no connections are saved, the welcome page offers three shortcuts:
 
 - **New Connection**: Open the connection form, or press `Cmd/Ctrl + N`.
-- **Try public broker**: Create a connection named `broker.emqx.io` to `broker.emqx.io:1883` and connect immediately.
+- **Try public broker**: Create a connection named `broker.emqx.io` to `broker.emqx.io:1883` and connect immediately. To use your own username, edit this connection and fill in **Username**.
 - **Import Data**: Import JSON, YAML, CSV, XML, or Excel files. The app reloads after a successful import.
 
 ![mqttx-create](../assets/mqttx-create.png)
@@ -142,6 +144,8 @@ Configure the following fields on the connection form.
 2. User Authentication Information
 
    If the broker requires user authentication, enter **Username** and **Password**.
+
+   For the public broker `broker.emqx.io`, enter a **Username**. Use a unique, hard-to-guess username, for example a long random string, and use the same username in all clients that need to exchange messages.
 
    ![mqttx-user](../assets/mqttx-user.png)
 
