@@ -84,7 +84,7 @@ brew install --cask mqttx
 ```
 
 1. 打开 MQTTX，点击连接列表顶部的 `+`，选择**新建连接**，并填写表单中的必填项。
-2. 填写 Broker 地址并点击 `Connect`。可以使用自己的 Broker，或 [EMQX Cloud](https://www.emqx.com/zh/cloud) 提供的免费[公共 MQTT 5.0 服务器](https://www.emqx.com/zh/mqtt/public-mqtt5-broker) `broker.emqx.io`（TCP 端口 `1883`，TLS 端口 `8883`）。
+2. 填写 Broker 地址并点击 `Connect`。可以使用自己的 Broker，或 [EMQX Cloud](https://www.emqx.com/zh/cloud) 提供的免费[公共 MQTT 5.0 服务器](https://www.emqx.com/zh/mqtt/public-mqtt5-broker) `broker.emqx.io`（TCP 端口 `1883`，TLS 端口 `8883`）。使用 `broker.emqx.io` 时，请在连接前填写**用户名**：使用唯一且难以猜测的用户名（例如一个较长的随机字符串），并在所有需要互相收发消息的客户端中使用同一个用户名。
 3. 订阅一个主题，再向同一主题发布 JSON 消息，即可在消息区查看收到的内容。
 
 ![mqttx-gif](./assets/mqttx-gif.gif)
@@ -107,14 +107,14 @@ irm https://emqx.sh/mqttx.ps1 | iex
 
 Homebrew、npm、Docker 和独立二进制文件的安装方式见[安装文档](https://mqttx.app/zh/docs/cli/downloading-and-installation)。
 
-安装后，在两个终端中分别订阅和发布，订阅端即可收到 JSON 消息：
+安装后，在两个终端中分别订阅和发布，订阅端即可收到 JSON 消息。请将 `<your-username>` 替换为唯一且难以猜测的用户名（例如一个较长的随机字符串），并在两个终端以及其他需要与之互相收发消息的客户端中使用同一个用户名：
 
 ```shell
 # 终端 1：订阅
-mqttx sub -h broker.emqx.io -t 'mqttx/quickstart'
+mqttx sub -h broker.emqx.io -u <your-username> -t 'mqttx/quickstart'
 
 # 终端 2：发布
-mqttx pub -h broker.emqx.io -t 'mqttx/quickstart' -m '{"temperature":23.5}'
+mqttx pub -h broker.emqx.io -u <your-username> -t 'mqttx/quickstart' -m '{"temperature":23.5}'
 ```
 
 更多命令、压测和数据模拟用法见 [CLI 文档](https://mqttx.app/zh/docs/cli)。

@@ -25,6 +25,8 @@
 
 如果 Broker 开启了用户认证，请填写**用户名**和**密码**。
 
+连接公共 Broker `broker.emqx.io` 时，请填写**用户名**：使用唯一且难以猜测的用户名（例如一个较长的随机字符串），并在所有需要互相收发消息的客户端中使用同一个用户名。
+
 <img src="./assets/mqttx-user.png" alt="用户认证设置" style="zoom:40%;" />
 
 ## SSL/TLS

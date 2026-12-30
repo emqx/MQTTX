@@ -96,6 +96,8 @@ sudo snap install mqttx
   SSL/TLS 端口: 8883
   ```
 
+  连接 `broker.emqx.io` 时，请填写**用户名**：使用唯一且难以猜测的用户名（例如一个较长的随机字符串），并在所有需要互相收发消息的客户端中使用同一个用户名。
+
 - 如果您打算在本地运行 MQTT Broker，推荐使用 [EMQX](https://www.emqx.com/zh/products/emqx)，一款开源、云原生、分布式的物联网 MQTT 消息服务器。
 
   使用 Docker 快速安装 EMQX：
@@ -111,7 +113,7 @@ sudo snap install mqttx
 没有保存的连接时，欢迎页提供三个入口：
 
 - **新建连接**：打开连接表单，也可以按 `Cmd/Ctrl + N`。
-- **连接公共 Broker**：创建名为 `broker.emqx.io` 的连接，并立即连接到 `broker.emqx.io:1883`。
+- **连接公共 Broker**：创建名为 `broker.emqx.io` 的连接，并立即连接到 `broker.emqx.io:1883`。如需使用自己的用户名，可编辑该连接并填写**用户名**。
 - **导入数据**：导入 JSON、YAML、CSV、XML 或 Excel 文件，成功后应用会重新加载。
 
 ![mqttx-create](../assets/mqttx-create.png)
@@ -142,6 +144,8 @@ sudo snap install mqttx
 2. 用户认证信息
 
    如果 Broker 开启了用户认证，请填写**用户名**和**密码**。
+
+   连接公共 Broker `broker.emqx.io` 时，请填写**用户名**：使用唯一且难以猜测的用户名（例如一个较长的随机字符串），并在所有需要互相收发消息的客户端中使用同一个用户名。
 
    ![mqttx-user](../assets/mqttx-user.png)
 

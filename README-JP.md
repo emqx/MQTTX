@@ -84,7 +84,7 @@ brew install --cask mqttx
 ```
 
 1. MQTTX を開き、接続リスト上部の `+` から**新しい接続**を選び、フォームの必須項目を入力します。
-2. ブローカーのアドレスを入力し、`Connect` をクリックします。独自のブローカー、または [EMQX Cloud](https://www.emqx.com/en/cloud) が提供する無料の[パブリック MQTT 5.0 ブローカー](https://www.emqx.com/en/mqtt/public-mqtt5-broker) `broker.emqx.io`（TCP ポート `1883`、TLS ポート `8883`）を使用できます。
+2. ブローカーのアドレスを入力し、`Connect` をクリックします。独自のブローカー、または [EMQX Cloud](https://www.emqx.com/en/cloud) が提供する無料の[パブリック MQTT 5.0 ブローカー](https://www.emqx.com/en/mqtt/public-mqtt5-broker) `broker.emqx.io`（TCP ポート `1883`、TLS ポート `8883`）を使用できます。`broker.emqx.io` を使う場合は、接続する前に**ユーザー名**も入力してください。推測されにくい一意のユーザー名（長いランダムな文字列など）を使い、メッセージをやり取りするすべてのクライアントで同じユーザー名を使用します。
 3. トピックをサブスクライブし、同じトピックに JSON メッセージをパブリッシュします。受信した内容がメッセージ一覧に表示されます。
 
 ![mqttx-gif](./assets/mqttx-gif.gif)
@@ -107,14 +107,14 @@ irm https://emqx.sh/mqttx.ps1 | iex
 
 Homebrew、npm、Docker、スタンドアロンバイナリについては[インストールドキュメント](https://mqttx.app/docs/cli/downloading-and-installation)を参照してください。
 
-インストール後、2 つのターミナルでそれぞれサブスクライブとパブリッシュを実行すると、サブスクライブ側で JSON メッセージを受信できます。
+インストール後、2 つのターミナルでそれぞれサブスクライブとパブリッシュを実行すると、サブスクライブ側で JSON メッセージを受信できます。`<your-username>` は推測されにくい一意のユーザー名（長いランダムな文字列など）に置き換え、両方のターミナルと、メッセージをやり取りする他のクライアントで同じユーザー名を使用してください。
 
 ```shell
 # ターミナル 1：サブスクライブ
-mqttx sub -h broker.emqx.io -t 'mqttx/quickstart'
+mqttx sub -h broker.emqx.io -u <your-username> -t 'mqttx/quickstart'
 
 # ターミナル 2：パブリッシュ
-mqttx pub -h broker.emqx.io -t 'mqttx/quickstart' -m '{"temperature":23.5}'
+mqttx pub -h broker.emqx.io -u <your-username> -t 'mqttx/quickstart' -m '{"temperature":23.5}'
 ```
 
 その他のコマンド、負荷テスト、データのシミュレーションについては [CLI ドキュメント](https://mqttx.app/docs/cli)を参照してください。
