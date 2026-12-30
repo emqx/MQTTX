@@ -6,8 +6,9 @@ use crate::commands::{
     exit_err, publish_body, publish_options, resolve, subscribe_properties, subscriptions,
 };
 use crate::connection_error::PollError;
-use crate::{batch, log, payload};
+use crate::{batch, log, payload, simulate};
 use bytes::Bytes;
+use flowsdk::mqtt_serde::mqttv5::Property;
 use futures_util::{stream::FuturesUnordered, FutureExt, StreamExt};
 use std::io;
 use std::sync::atomic::{
@@ -42,6 +43,7 @@ struct Stats {
     ready: Notify,
     aborted: AtomicBool,
     stopped: Notify,
+    generation_error: OnceLock<String>,
     stdout_error: OnceLock<io::Error>,
     output_closed: Notify,
     shutdown: watch::Sender<()>,
@@ -212,7 +214,7 @@ impl Stats {
     }
 }
 
-fn publish_interval(ms: f64) -> Result<Duration, String> {
+pub(crate) fn publish_interval(ms: f64) -> Result<Duration, String> {
     // Keep the existing minimum delay for an explicit zero. Positive fractions
     // are real durations, even on platforms where timer wakeups are coarser.
     if ms == 0.0 {
@@ -285,7 +287,7 @@ impl Rate {
 }
 
 /// getBenchClientId: replace %i, or append _index when there are several clients.
-fn bench_client_id(base: &str, i: u32, count: u32) -> String {
+pub(crate) fn bench_client_id(base: &str, i: u32, count: u32) -> String {
     if base.contains("%i") {
         base.replace("%i", &i.to_string())
     } else if count > 1 {
@@ -295,7 +297,7 @@ fn bench_client_id(base: &str, i: u32, count: u32) -> String {
     }
 }
 
-fn topic_for(t: &str, i: u32, client_id: &str, username: Option<&str>) -> String {
+pub(crate) fn topic_for(t: &str, i: u32, client_id: &str, username: Option<&str>) -> String {
     let t = t.replace("%i", &i.to_string()).replace("%c", client_id);
     match username {
         Some(u) => t.replace("%u", u),
@@ -477,7 +479,7 @@ async fn interruptible(
     }
 }
 
-pub async fn run(cmd: BenchCmd) -> i32 {
+pub async fn run(cmd: BenchCmd, scenario: Option<simulate::Scenario>) -> i32 {
     let stats = Arc::new(Stats::default());
     // A finite publish run still owes the caller an outcome. Do not leave an
     // unlimited workload running after its progress reader has exited.
@@ -485,7 +487,7 @@ pub async fn run(cmd: BenchCmd) -> i32 {
         matches!(&cmd, BenchCmd::Pub(c) if c.schedule.limit > 0 || c.props.split.is_some());
     let code = tokio::select! {
         biased;
-        code = benchmark(cmd, &stats) => code,
+        code = benchmark(cmd, &stats, scenario) => code,
         _ = stats.output_closed.notified(), if !bounded => 0,
     };
     if let Some(e) = stats.stdout_error.get() {
@@ -499,7 +501,7 @@ pub async fn run(cmd: BenchCmd) -> i32 {
     code
 }
 
-async fn benchmark(cmd: BenchCmd, stats: &Arc<Stats>) -> i32 {
+async fn benchmark(cmd: BenchCmd, stats: &Arc<Stats>, scenario: Option<simulate::Scenario>) -> i32 {
     match cmd {
         BenchCmd::Conn(c) => {
             let count = c.bench.count;
@@ -510,7 +512,7 @@ async fn benchmark(cmd: BenchCmd, stats: &Arc<Stats>) -> i32 {
         }
         BenchCmd::Pub(c) => {
             let batch_items = c.props.batch.then_some(c.batch_items.unwrap_or(100));
-            interruptible(publish(c, stats, batch_items), || {
+            interruptible(publish(c, stats, batch_items, scenario), || {
                 format!(
                     "{}, elapsed: {:.2}s",
                     stats.summary(batch_items),
@@ -585,7 +587,12 @@ async fn conn(c: BenchConnCmd, stats: &Arc<Stats>) -> i32 {
     1
 }
 
-async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -> i32 {
+async fn publish(
+    c: BenchPubCmd,
+    stats: &Arc<Stats>,
+    batch_items: Option<u16>,
+    scenario: Option<simulate::Scenario>,
+) -> i32 {
     if c.batch_items.is_some() && !c.props.batch {
         return exit_err("-bi requires -b.");
     }
@@ -665,8 +672,13 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
     }
     let v5 = p.conn.v5;
     let has_alias = c.props.delivery.topic_alias.is_some();
+    let action = if scenario.is_some() {
+        "simulation"
+    } else {
+        "publish benchmark"
+    };
     stats.line(format_args!(
-        "❯  Starting publish benchmark, connections: {count}, req interval: {}ms, message interval: {}ms",
+        "❯  Starting {action}, connections: {count}, req interval: {}ms, message interval: {}ms",
         p.opts.interval, c.schedule.message_interval
     ));
     let common = Arc::new(p.common.clone());
@@ -675,6 +687,7 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
         let (stats, common, opts, body) = (stats.clone(), common.clone(), opts.clone(), body.clone());
         let topic = topic_for(&c.topic, i, &id, username.as_deref());
         let separator = separator.clone();
+        let device = scenario.as_ref().map(|sc| sc.device(i, &id, username.as_deref()));
         async move {
             let (topic, mut opts) = if let Some(n) = batch_items {
                 match batch::publish::wire(&topic, v5, &opts, n) {
@@ -686,6 +699,7 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
                     }
                 }
             } else { (topic, opts) };
+            let mut device = device;
             let mut selection = selection;
             let mut remaining = records;
             let mut replay = separator.as_ref().map(|re| re.split(&body));
@@ -701,6 +715,8 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
             loop {
                 let inflight = pending.len();
                 if remaining == Some(0) && inflight == 0 { return; }
+                let can_send = started && state.online && inflight < window && remaining != Some(0)
+                    && (limit == 0 || stats.reserved.load(Relaxed) < limit);
                 tokio::select! {
                     biased;
                     Some(result) = pending.next(), if inflight > 0 => {
@@ -719,6 +735,12 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
                                     stats.stop();
                                     return;
                                 }
+                            }
+                            if device.is_some() {
+                                window = properties.iter().find_map(|p| match p {
+                                    Property::ReceiveMaximum(n) => Some(max_inflight.min(*n as usize)),
+                                    _ => None,
+                                }).unwrap_or(max_inflight);
                             }
                             if batch_items.is_some() {
                                 let check = selection.check(session_present, &properties, &opts).and_then(|broker| {
@@ -761,17 +783,29 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
                         started = true;
                         tick.reset_after(first_delay(period, connected_at.elapsed()));
                     }
-                    _ = tick.tick(), if started && state.online && inflight < window && remaining != Some(0)
-                        && (limit == 0 || stats.reserved.load(Relaxed) < limit) => {
+                    _ = tick.tick(), if can_send => {
+                        let generated = match device.as_mut().map(|d| d.sample(&opts)).transpose() {
+                            Ok(message) => message,
+                            Err(e) => {
+                                let _ = stats.generation_error.set(e);
+                                stats.stop();
+                                return;
+                            }
+                        };
                         if stats.reserve(limit) {
-                            let payload = match (&mut replay, &mut remaining) {
-                                (Some(items), Some(left)) => {
-                                    *left -= 1;
-                                    body.slice_ref(items.next().expect("counted file record"))
-                                }
-                                _ => body.clone(),
+                            let operation = if let Some(message) = generated {
+                                client.publish(&message.topic, message.body, &message.options)
+                            } else {
+                                let payload = match (&mut replay, &mut remaining) {
+                                    (Some(items), Some(left)) => {
+                                        *left -= 1;
+                                        body.slice_ref(items.next().expect("counted file record"))
+                                    }
+                                    _ => body.clone(),
+                                };
+                                publish(payload, &opts)
                             };
-                            match publish(payload, &opts) {
+                            match operation {
                                 Ok(operation) => pending.push(operation.finish()),
                                 Err(e) => stats.settle(Err(PublishFailure::Failed(e)), limit),
                             }
@@ -801,6 +835,9 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
             biased;
             _ = stats.finished.notified() => {
                 stats.line(stats.summary(batch_items));
+                if let Some(error) = stats.generation_error.get() {
+                    return exit_err(error);
+                }
                 if stats.total.load(Relaxed) != limit {
                     return 1;
                 }
@@ -814,6 +851,9 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
             }
             _ = stats.stopped.notified() => {
                 stats.line(stats.summary(batch_items));
+                if let Some(error) = stats.generation_error.get() {
+                    return exit_err(error);
+                }
                 return 1;
             }
             _ = tick.tick() => {

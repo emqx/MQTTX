@@ -58,6 +58,7 @@ fn section<'a>(
         ("bench", "conn") => "benchConn",
         ("bench", "pub") => "benchPub",
         ("bench", "sub") => "benchSub",
+        ("simulate", _) => "simulate",
         ("conn", _) => "conn",
         ("pub", _) => "pub",
         ("sub", _) => "sub",
@@ -85,6 +86,13 @@ fn tokens(arg: &Arg, value: &Value, args: &mut Vec<String>) -> Result<(), String
         if value.as_bool().ok_or_else(invalid)? == matches!(arg.get_action(), ArgAction::SetTrue) {
             args.push(format!("--{long}"));
         }
+        return Ok(());
+    }
+    if long == "params" {
+        if !value.is_object() {
+            return Err(invalid());
+        }
+        args.push(format!("--params={value}"));
         return Ok(());
     }
     if long.ends_with("user-properties") {
@@ -241,6 +249,9 @@ fn encode(arg: &Arg, mut raw: Vec<String>, batch: bool) -> Result<Value, String>
         }
         return Ok(Value::Object(fields));
     }
+    if long == "params" {
+        return serde_json::from_str(&raw[0]).map_err(|_| "Invalid --params JSON object".into());
+    }
     if long == "mqtt-version" {
         return Ok(json!(if raw[0] == "3.1.1" { 4 } else { 5 }));
     }
@@ -296,7 +307,15 @@ pub fn snapshot(cmd: &Command, parsed: &ArgMatches, id: &str) -> Result<Snapshot
     for arg in leaf.get_arguments() {
         if matches!(
             arg.get_long(),
-            None | Some("load-options" | "save-options" | "help" | "version")
+            None | Some(
+                "load-options"
+                    | "save-options"
+                    | "help"
+                    | "version"
+                    | "preview"
+                    | "describe"
+                    | "json"
+            )
         ) {
             continue;
         }

@@ -72,7 +72,9 @@ published versions support the command.
   (use `x64` on Intel). Restore the execute bit and run `--version` and `--help`
   from Terminal. Stop if Gatekeeper blocks launch. Test the installer separately.
 - Run the live tests on an isolated EMQX broker over TCP and TLS with MQTT 3.1.1
-  and 5.0. Check all six MQTT commands and match a published marker in a subscriber.
+  and 5.0. Exercise the six connection, publish and subscribe commands, then
+  run `simulate` and check the topic and payload at a subscriber. Verify
+  `ls --scenarios` and offline previews using each packaged executable.
   Keep the test home separate from personal broker credentials.
 - On an idle test broker, record the PUBLISH counter before and after a bounded
   `bench pub` run for each QoS. For example, use 16 clients, `-im 0.5 -L 10003`

@@ -109,6 +109,8 @@ before it connects. Use both `--cert` and `--key` for mutual TLS. Use
 | `bench conn` | Connection count, start interval, client ID templates |
 | `bench pub` | Per-client in-flight limit, global message limit, fractional publish intervals |
 | `bench sub` | Subscription acknowledgments, incoming message counts and rates |
+| `ls --scenarios` | List built-in scenarios and their defaults with `--json` |
+| `simulate` | Preview or publish data from built-in devices |
 
 Common aliases include `-rp` for reconnect period, `-se` for session expiry,
 `-im` for message interval, `-up` and `-Cup` for user properties, `-si` for a
@@ -123,7 +125,7 @@ disables retries. In `[default]`, `output = log` adds UTC timestamps.
 `--debug` prints MQTT event names, reason codes and message sizes to stderr.
 The version line and `sub --output-mode clean` JSON stay machine-readable.
 
-All six connection and benchmark commands can save and load a separate
+All seven commands that connect to a broker can save and load a separate
 JSON or YAML file. **The saved options and INI file can contain plaintext
 MQTT passwords.** Keep these files private and out of version control.
 A save runs the requested command, so both lines below publish a message.
@@ -146,7 +148,7 @@ mqttx pub -lo ./local.yaml -m goodbye
 - Saved user properties use Node's object format. Repeated keys are grouped.
   To retain an interleaved order such as `a, b, a`, pass `-up` flags directly.
 - Saving replaces just the current section (`conn`, `pub`, `sub`, `benchConn`,
-  `benchPub` or `benchSub`) and preserves unrelated sections. Validation
+  `benchPub`, `benchSub` or `simulate`) and preserves unrelated sections. Validation
   happens before the save. A later broker refusal still leaves the saved
   options available for the next run. Concurrent saves use an empty sibling
   lock file named `.<filename>.mqttx-lock`. Leave it in place while saving.
@@ -255,6 +257,45 @@ mqttx bench pub -c 3 -t 'demo/%i' --file-read messages.txt --split -im 10
 - Both file modes split raw bytes with Rust byte regexes. Common separators include `'::'`, `'\|'`, `'\t'` and `'\r?\n'`. Use a nonempty delimiter. JavaScript lookaround, backreferences and captured separator fields are unavailable.
 - `--batch-negotiate` on either publisher requires exactly one MQTT 5 CONNACK user property `batch-publish=v1`. FlowSDK may replay a pending QoS 1 packet before the CLI can check a resumed session's reply. The CLI rejects the negotiated `-q 1 --no-clean` combination when automatic reconnect is enabled, including manual offers via `-Cup 'batch-publish: v1'`. Disable reconnect with `-rp 0`, keep the default clean session, or omit the offer.
 
+## Simulate devices
+
+Use `simulate` for evolving device data and `bench pub` to measure publishing
+performance. The four built-ins run in Rust.
+
+From `cli-rs/`, try these offline commands first.
+
+```sh
+mqttx ls --scenarios
+mqttx simulate -sc weather --describe --json
+mqttx simulate -sc weather --params '{"min":16,"max":23}' --preview 2
+```
+
+For a fleet, try
+`mqttx simulate -sc smart_home -h 127.0.0.1 -c 10 -I 'home-%i' -im 1000 -L 100`.
+
+| Built-in | Parameters | Output |
+| --- | --- | --- |
+| `weather` | `min`, `max` in °C | Station identity, current conditions and air quality |
+| `smart_home` | `min`, `max` in °C | Household identity and four rooms |
+| `tesla` | `maxSpeed` in km/h | Vehicle identity, motion and battery state |
+| `IEM` | `minLoad`, `maxLoad` between 0 and 1 | Factory identity and per-machine energy in Wh for one second |
+
+- `--describe` reports its name, description and defaults.
+  `--preview [N]` also calls the generator and validates N samples per device
+  (default 1). Neither connects to MQTT. Preview defaults to **one** device.
+  Online runs default to **1000**. Set `-c` explicitly to match them.
+- `--json` prints a JSON object for a description or an array for the catalog
+  and preview.
+  The JSON preview is buffered up to 32 MiB so a failed run emits no partial array.
+- `-i` spaces connections and `-im` sets the sampling interval in milliseconds.
+  `-L` counts individual messages across all devices. Zero means unlimited.
+  The default fixed clock starts at `--start-time` (Unix milliseconds or
+  RFC 3339) or the current time. Pin the clock origin, `-I` and `--seed`
+  to replay a device stream. Use `--time-mode real` for wall time.
+- `--params` supplies a JSON object. It replaces `simulate.params` from `-lo`.
+  Supplied keys override top-level defaults. Saving a preview stores the effective
+  device count and omits `--preview`, `--describe` and `--json`.
+
 ## Migrating from Node v1.14.1
 
 See the [tested differences and migration examples](../tests/cli/compatibility.md)
@@ -280,8 +321,8 @@ for the exact packets, saved values and exit behavior of both editions.
   64-bit integer. Quote larger identifiers as strings to preserve every digit.
   Decimal and exponent notation use floating point. JSON output keeps large integers.
 - Recognized unsupported features exit with status 2 and a Node CLI hint. These
-  include WebSocket, MQTT 3.1, SCRAM, `simulate` and `ls`. The preview has no
-  JavaScript runtime. Invalid client PUBLISH flags fail with status 1.
+  include WebSocket, MQTT 3.1 and SCRAM. Invalid client PUBLISH flags fail
+  with status 1.
 - In default mode, wait for `Subscribed to <topic>` before publishing. With
   `sub --output-mode clean`, stdout contains only JSON messages, including
   `topic`, `payload`, `packet.qos`, `packet.retain` and MQTT 5 properties.

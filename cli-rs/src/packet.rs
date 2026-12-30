@@ -39,7 +39,7 @@ pub fn user_properties(properties: &[Property]) -> Option<Value> {
     (!users.is_empty()).then_some(Value::Object(users))
 }
 
-fn properties(props: &[Property]) -> Value {
+pub(crate) fn properties(props: &[Property]) -> Value {
     let mut fields = Map::new();
     for prop in props {
         let (name, value) = match prop {

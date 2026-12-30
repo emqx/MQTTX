@@ -5,6 +5,8 @@ They check MQTT packets, exit status, readiness and the JSON fields used by
 scripts. The [file cases](cases/files.ts) compare published and appended bytes
 using temporary files. Terminal layout, colors and help wording can evolve
 independently. Each child gets its own temporary home directory.
+The [simulation cases](cases/simulate.ts) compare the built-in catalog,
+per-device identities and default topics in both editions.
 
 ## Run locally
 
@@ -95,7 +97,7 @@ and four at QoS 2. Timing and peak throughput are machine dependent.
 
 From `tests/cli`, point the package suite at a staged binary and supply the
 expected version from Cargo. This runs the controlled scenarios plus version,
-help for nine commands, a disposable `init` profile, rejected update requests
+help for eleven commands, a disposable `init` profile, rejected update requests
 and four-client publishes at QoS 0, 1 and 2. The peer counts packets independently
 of the benchmark summary. Leave `MQTTX_EXPECT_SELF_UPDATE` unset for a local,
 manual or PR build. Set it to `1` for a validated tag build. A local proxy
