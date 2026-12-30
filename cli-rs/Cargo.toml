@@ -40,6 +40,11 @@ regex = { version = "1", default-features = false, features = ["std", "perf"] }
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }
 
+# Updater tests copy and execute the test harness as the installed binary.
+# Full Linux debug info can exceed the same 128 MiB cap used for releases.
+[profile.test]
+debug = "line-tables-only"
+
 [profile.release]
 opt-level = 3
 lto = true
