@@ -61,6 +61,32 @@ for (const version of ['3.1.1', '5.0']) {
       assert.match(pub.output(), /Published 3 items in 1 batch\b/)
     })
 
+    test(
+      version + ' ' + transport + ' simulate delivers only the selected bytes on a literal script topic',
+      async (t) => {
+        const dir = directory(t)
+        const file = join(dir, 'scenario.js')
+        const output = join(dir, 'telemetry.bin')
+        const dest = topic + '/device/%c2%b0C'
+        const id = 'device-' + randomUUID().slice(0, 8)
+        writeFileSync(
+          file,
+          `
+        let i = 0
+        exports.generator = (faker, options) => ({
+          topic: ${JSON.stringify(dest + '/')} + options.clientId,
+          message: Buffer.from(Uint8Array.of(0xa1, 0, ++i, 255, 0xb2).buffer, 1, 3)
+        })
+      `,
+        )
+        const delivered = await capture(t, dest + '/' + id, [...args, '--file-write', output, '--delimiter', '|'])
+        const pub = run(t, ['simulate', ...args, '-f', file, '-I', id, '-c', '1', '-q', '1', '-im', '10', '-L', '2'])
+        assert.equal((await pub.exit()).code, 0, pub.output())
+        await delivered(2)
+        assert.deepEqual(readFileSync(output), Buffer.from([0, 1, 255, 124, 0, 2, 255, 124]))
+      },
+    )
+
     test(version + ' ' + transport + ' line mode delivers separate files', async (t) => {
       const dir = directory(t)
       const first = join(dir, 'line.bin')

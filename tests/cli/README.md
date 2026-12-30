@@ -5,8 +5,10 @@ They check MQTT packets, exit status, readiness and the JSON fields used by
 scripts. The [file cases](cases/files.ts) compare published and appended bytes
 using temporary files. Terminal layout, colors and help wording can evolve
 independently. Each child gets its own temporary home directory.
-The [simulation cases](cases/simulate.ts) compare the built-in catalog,
-per-device identities and default topics in both editions.
+The [simulation cases](cases/simulate.ts) cover the same four built-ins and
+CommonJS entry point, Buffer ranges and literal script topics in both editions.
+Rust also checks preview equivalence,
+multi-message backpressure, reconnects and generator failures.
 
 ## Run locally
 
@@ -57,8 +59,8 @@ Use `MQTTX_BIN` for the development CLI. Only the tagged run accepts the
 password-only TCP stall, replay after MQTT 5 session loss and the older
 handling of subscription identifiers and aliases. A TODO means the test
 executed and matched a specific known Node outcome. A skip means it did
-not execute. On Unix the only Rust-specific behavior case is the hint for
-unsupported features. Binary installation and upgrade checks live separately.
+not execute. Rust-specific checks include the hint for unsupported features
+and extended simulation behavior. Binary installation and upgrade checks live separately.
 
 ### Test with EMQX
 
@@ -83,14 +85,14 @@ checks `conn`, `pub` and `sub` with a QoS 2 delivery. It then checks
 `bench conn`, `bench pub` and `bench sub` with two clients and a global
 limit of 12 QoS 1 messages. These two checks always use the target edition.
 
-Five more cases per combination use `MQTTX_PEER_BIN` for the subscriber
+Six more cases per combination use `MQTTX_PEER_BIN` for the subscriber
 when set. They check a QoS 1 batch containing an empty item, line input with
-numbered files, Protobuf, Avro and six benchmark packets carrying eighteen
+numbered files, two binary simulation messages, Protobuf, Avro and six benchmark packets carrying eighteen
 items. They compare publisher results with the subscriber's files or counters.
 The file cases also wait for MQTT.js to write PUBACK before stopping a Node
 subscriber. A file can already exist while its message handler is running.
 For an isolated run, compare `emqx ctl broker metrics` before and after.
-Expect 96 PUBLISH packets received, delivered and acknowledged, 92 at QoS 1
+Expect 104 PUBLISH packets received, delivered and acknowledged, 100 at QoS 1
 and four at QoS 2. Timing and peak throughput are machine dependent.
 
 ### Test a release binary

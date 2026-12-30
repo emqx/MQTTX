@@ -45,7 +45,7 @@ pub enum Cmd {
         #[arg(long, help = "output machine-readable JSON")]
         json: bool,
     },
-    /// Publish simulated device data from a built-in scenario.
+    /// Publish simulated device data from a built-in scenario or a trusted JavaScript module.
     Simulate(Box<SimulateCmd>),
     /// MQTT Benchmark in performance testing.
     #[command(subcommand)]
@@ -574,8 +574,19 @@ pub struct PublishSchedule {
 #[derive(Args, Debug)]
 #[command(mut_arg("count", |a| a.default_value_if("preview", clap::builder::ArgPredicate::IsPresent, "1")))]
 pub struct SimulateCmd {
-    #[arg(long, help = "built-in name (-sc), see ls --scenarios")]
-    pub scenario: String,
+    #[arg(
+        long,
+        conflicts_with = "file",
+        help = "built-in name (-sc), see ls --scenarios"
+    )]
+    pub scenario: Option<String>,
+    #[arg(
+        short,
+        long,
+        value_name = "PATH",
+        help = "trusted .js, .mjs or .cjs scenario, including its dependencies"
+    )]
+    pub file: Option<PathBuf>,
     #[arg(short, long, value_parser = crate::arguments::publish_topic, default_value = "mqttx/simulate/%sc/%c", help = "topic template with %sc, %c, %i and %u")]
     pub topic: String,
     #[arg(

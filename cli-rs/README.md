@@ -110,7 +110,7 @@ before it connects. Use both `--cert` and `--key` for mutual TLS. Use
 | `bench pub` | Per-client in-flight limit, global message limit, fractional publish intervals |
 | `bench sub` | Subscription acknowledgments, incoming message counts and rates |
 | `ls --scenarios` | List built-in scenarios and their defaults with `--json` |
-| `simulate` | Preview or publish data from built-in devices |
+| `simulate` | Preview or publish data from built-in devices and trusted JavaScript scenarios |
 
 Common aliases include `-rp` for reconnect period, `-se` for session expiry,
 `-im` for message interval, `-up` and `-Cup` for user properties, `-si` for a
@@ -260,7 +260,8 @@ mqttx bench pub -c 3 -t 'demo/%i' --file-read messages.txt --split -im 10
 ## Simulate devices
 
 Use `simulate` for evolving device data and `bench pub` to measure publishing
-performance. The four built-ins run in Rust.
+performance. The four built-ins run in Rust. JavaScript scenarios run in a
+single embedded QuickJS-NG instance with English Faker.js 10.6.0.
 
 From `cli-rs/`, try these offline commands first.
 
@@ -268,9 +269,13 @@ From `cli-rs/`, try these offline commands first.
 mqttx ls --scenarios
 mqttx simulate -sc weather --describe --json
 mqttx simulate -sc weather --params '{"min":16,"max":23}' --preview 2
+mqttx simulate -f examples/sensor.mjs -I sensor_1 --seed 1 --start-time 0 \
+  --params '{"min":28}' --preview 3 --json
 ```
 
-For a fleet, try
+The [sensor example](examples/sensor.mjs) emits three temperature readings and
+one retained alarm. To send those four messages to a local broker, replace
+`--preview 3 --json` with `-h 127.0.0.1 -c 1 -L 4`. For a fleet, try
 `mqttx simulate -sc smart_home -h 127.0.0.1 -c 10 -I 'home-%i' -im 1000 -L 100`.
 
 | Built-in | Parameters | Output |
@@ -280,21 +285,70 @@ For a fleet, try
 | `tesla` | `maxSpeed` in km/h | Vehicle identity, motion and battery state |
 | `IEM` | `minLoad`, `maxLoad` between 0 and 1 | Factory identity and per-machine energy in Wh for one second |
 
-- `--describe` reports its name, description and defaults.
+- `--describe` loads a module and reports its name, description and defaults.
   `--preview [N]` also calls the generator and validates N samples per device
   (default 1). Neither connects to MQTT. Preview defaults to **one** device.
   Online runs default to **1000**. Set `-c` explicitly to match them.
 - `--json` prints a JSON object for a description or an array for the catalog
-  and preview.
+  and preview. Binary messages use base64 with `"encoding":"base64"`.
   The JSON preview is buffered up to 32 MiB so a failed run emits no partial array.
 - `-i` spaces connections and `-im` sets the sampling interval in milliseconds.
-  `-L` counts individual messages across all devices. Zero means unlimited.
-  The default fixed clock starts at `--start-time` (Unix milliseconds or
-  RFC 3339) or the current time. Pin the clock origin, `-I` and `--seed`
-  to replay a device stream. Use `--time-mode real` for wall time.
+  `-L` counts individual messages across all devices, including part of a returned
+  array if necessary. Zero means unlimited. A skipped sample consumes no slots.
+  When a client is offline or its in-flight window is full, the CLI pauses
+  generation for that client and keeps any unsent messages from its current sample.
 - `--params` supplies a JSON object. It replaces `simulate.params` from `-lo`.
   Supplied keys override top-level defaults. Saving a preview stores the effective
   device count and omits `--preview`, `--describe` and `--json`.
+
+### Write a scenario
+
+Export a synchronous `generator(faker, options)` in an ES module. CommonJS
+`module.exports = { generator }` works too. Optional exports are `name`,
+`description`, `defaults` and `shared`. The name defaults to the file stem.
+
+- `options.clientId` is the expanded ID. `index` and `seq` are the one-based
+  client and sample numbers. `state` starts as an empty object per device and
+  survives reconnects. `params` and `shared` are read-only JSON data. Use
+  plain objects, arrays and JSON scalars. Loading rejects mutable containers
+  such as `Map` and `Set`, accessors and circular references.
+- `options.now` is Unix time in milliseconds. The default fixed clock starts
+  at `--start-time` (Unix milliseconds or RFC 3339, default current time) and
+  advances by `-im` per sample. Use `--time-mode real` for wall time.
+  For repeatable streams, pin `-I`, `--seed`, `--start-time`, inputs and CLI
+  version. Use the injected Faker and `options.now`. Native JS time and randomness
+  retain their usual behavior. Devices can publish in different orders.
+- Return `null` to skip, `{ message, topic? }` for one publication or an array
+  of up to 1024 such objects. A message can be a string, JSON object or array,
+  `Uint8Array` or `Buffer`. The default topic is `mqttx/simulate/%sc/%c`.
+  Only the CLI topic template expands `%sc`, `%c`, `%i` and `%u`.
+  `options.topic` contains the expanded value. A returned topic is sent
+  literally, including percent-encoded characters.
+- Each object may override `qos`, `retain` and MQTT 5 `properties`. Supported
+  fields are `payloadFormatIndicator` (boolean), `messageExpiryInterval` (seconds),
+  `responseTopic`, `correlationData` (UTF-8 string), `contentType` and
+  `userProperties` (string or string array per key). Omit a field to inherit
+  its default. Invalid overrides such as `null`, `NaN` or `Infinity` reject
+  the entire sample before any of its messages are published.
+
+Run only trusted scripts and dependencies. The host supports relative files,
+compatible packages already in local `node_modules`, JSON, common `path`
+methods, `fs.readFileSync`, `fs.existsSync`, basic `Buffer` operations and
+console output on stderr. Use `.mjs` for ESM, `.cjs` for CommonJS or `.js` for
+either. Import CommonJS from ESM with a default import. The CLI does not
+install packages or provide the full Node API. The legacy
+`faker.number.float({ precision })` maps to `multipleOf`.
+
+The engine limits its heap to 128 MiB and each file read to 16 MiB. It checks
+execution deadlines of 10 seconds for initialization and 2 seconds per call.
+These limits do not isolate untrusted code. Uncaught errors stop all devices
+and exit with status 1. At the global limit the CLI waits for a running
+generator call and validates its entire result before reporting success.
+No additional messages are sent beyond the limit.
+
+To refresh the embedded locale, run `npm ci && npm run build` in
+[`scripts/faker`](scripts/faker). Check in the lockfile, compressed bundle
+and license together. Ordinary builds only need Cargo and a C compiler.
 
 ## Migrating from Node v1.14.1
 
