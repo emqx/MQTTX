@@ -1037,7 +1037,7 @@ export default class MsgPublish extends Vue {
       margin-right: 0px;
     }
     .payload-select {
-      width: 88px;
+      width: 110px;
       flex-shrink: 0;
       margin-right: 4px;
     }

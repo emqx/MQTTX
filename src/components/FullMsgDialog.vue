@@ -145,7 +145,7 @@ export default class FullMsgDialog extends Vue {
   }
 
   get format() {
-    return this.exportFormat ?? (['JSON', 'CBOR'].includes(this.msgType) ? 'json' : 'txt')
+    return this.exportFormat ?? (['JSON', 'CBOR', 'Sparkplug B'].includes(this.msgType) ? 'json' : 'txt')
   }
 
   private fullMsg = ''
