@@ -149,7 +149,9 @@ pub(crate) fn network(cmd: &mut Cmd) -> Option<(&mut Common, &mut Option<String>
         Cmd::Pub(c) => Some((&mut c.common, &mut c.client_id)),
         Cmd::Sub(c) => Some((&mut c.common, &mut c.client_id)),
         Cmd::Bench(BenchCmd::Conn(c)) => Some((&mut c.common, &mut c.bench.client_id)),
-        Cmd::Bench(BenchCmd::Pub(c)) => Some((&mut c.common, &mut c.bench.client_id)),
+        Cmd::Bench(BenchCmd::Pub(c)) => {
+            Some((&mut c.schedule.common, &mut c.schedule.bench.client_id))
+        }
         Cmd::Bench(BenchCmd::Sub(c)) => Some((&mut c.common, &mut c.bench.client_id)),
         _ => None,
     }
@@ -227,9 +229,9 @@ mod tests {
         let Cmd::Bench(BenchCmd::Pub(c)) = cli.cmd else {
             panic!()
         };
-        assert_eq!(c.message_interval, 0.1);
-        assert_eq!(c.props.user_properties, ["a: b"]);
-        assert_eq!(c.conn_user_properties, ["c: d"]);
+        assert_eq!(c.schedule.message_interval, 0.1);
+        assert_eq!(c.props.delivery.user_properties, ["a: b"]);
+        assert_eq!(c.schedule.conn_user_properties, ["c: d"]);
     }
 
     #[test]

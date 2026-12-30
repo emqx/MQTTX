@@ -1,6 +1,6 @@
 // conn, pub and sub.
 use crate::batch::publish::{Connection, Outgoing};
-use crate::cli::{Common, ConnCmd, PubCmd, PublishProps, Session, SubCmd, SubscribeOpts};
+use crate::cli::{Common, ConnCmd, Delivery, PubCmd, PublishProps, Session, SubCmd, SubscribeOpts};
 use crate::client::{self, Client, Conn, Event, EventLoop, PublishOptions};
 use crate::connection_error::PollError;
 use crate::schema::Schema;
@@ -99,7 +99,7 @@ fn exit_hint() -> tokio::task::JoinHandle<()> {
     })
 }
 
-pub fn publish_options(props: &PublishProps, v5: bool) -> Result<PublishOptions, String> {
+pub fn publish_options(props: &Delivery, v5: bool) -> Result<PublishOptions, String> {
     if !v5 && props.topic_alias.is_some() {
         return Err("--topic-alias requires MQTT 5.0.".into());
     }
@@ -349,7 +349,7 @@ pub async fn publish(mut c: PubCmd) -> i32 {
         Ok(v) => v,
         Err(e) => return exit_err(&e),
     };
-    let mut opts = match publish_options(&c.props, conn.v5) {
+    let mut opts = match publish_options(&c.props.delivery, conn.v5) {
         Ok(v) => v,
         Err(e) => return exit_err(&e),
     };

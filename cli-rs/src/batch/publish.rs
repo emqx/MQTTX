@@ -46,7 +46,7 @@ impl Connection {
         if !props.batch {
             return Ok(Self::default());
         }
-        validate(common, &[props.qos])?;
+        validate(common, &[props.delivery.qos])?;
         if topic.starts_with("$batch/") {
             let hint = parse_topic(topic)
                 .ok()
@@ -62,13 +62,13 @@ impl Connection {
                 "Invalid topic for -b: {topic} (INVALID_BATCH_TOPIC)."
             ));
         }
-        if !v5 && props.retain {
+        if !v5 && props.delivery.retain {
             return Err("MQTT 3.1.1 batches cannot be retained.".into());
         }
-        if props.payload_format_indicator {
+        if props.delivery.payload_format_indicator {
             return Err("Batch publishing requires Payload Format Indicator to be off.".into());
         }
-        if markers(&client::user_properties(&props.user_properties)?) {
+        if markers(&client::user_properties(&props.delivery.user_properties)?) {
             return Err("-b sets batch-format and batch-size. Remove them from -up.".into());
         }
         let users = client::user_properties(connect_users)?;
@@ -83,7 +83,7 @@ impl Connection {
         // FlowSDK checks MQTT limits on replay, but its engine replays before our
         // CONNACK callback can verify the application-level user property again.
         if offered
-            && props.qos == 1
+            && props.delivery.qos == 1
             && !common.clean
             && common.reconnect_period > 0
             && common.maximum_reconnect_times.unwrap_or(10.0) >= 1.0
@@ -267,7 +267,7 @@ impl Outgoing {
             if size > limit {
                 return Err(format!("Item {count} needs {size} B including its VBI prefix, above --batch-max-bytes {limit}."));
             }
-            if c.props.retain
+            if c.props.delivery.retain
                 && (count > c.limits.batch_max_items as usize || data.len() + size > limit)
             {
                 return Err("A retained snapshot must fit in one batch. Check --batch-max-items and --batch-max-bytes.".into());
@@ -284,7 +284,7 @@ impl Outgoing {
         if !c.common.mqtt_version.starts_with('5')
             && c.topic.len() + "$batch/65535/".len() > u16::MAX as usize
         {
-            let opts = commands::publish_options(&c.props, false)?;
+            let opts = commands::publish_options(&c.props.delivery, false)?;
             for packet in outgoing.packets(c, &opts, None) {
                 wire(&c.topic, false, &opts, packet?.0)?;
             }
@@ -352,7 +352,7 @@ impl Outgoing {
                         )
                     });
                     if let Err(e) = check_remaining(*header + bytes, maximum) {
-                        if count == 0 || c.props.retain {
+                        if count == 0 || c.props.delivery.retain {
                             rest = &[];
                             return Some(Err(e));
                         }

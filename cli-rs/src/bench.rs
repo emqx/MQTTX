@@ -228,7 +228,7 @@ fn publish_interval(ms: f64) -> Result<Duration, String> {
 // keeping the publisher and its SDK worker together avoids cross-thread wakes.
 // These are scheduling hints, never a limit on the actual rate or payload.
 pub fn use_current_thread(c: &BenchPubCmd) -> bool {
-    let Ok(period) = publish_interval(c.message_interval) else {
+    let Ok(period) = publish_interval(c.schedule.message_interval) else {
         return false;
     };
     if c.props.batch {
@@ -236,7 +236,7 @@ pub fn use_current_thread(c: &BenchPubCmd) -> bool {
     }
     const MAX_RATE: f64 = 100_000.0;
     const MAX_PAYLOAD: usize = 4096;
-    if f64::from(c.bench.count) > MAX_RATE * period.as_secs_f64() {
+    if f64::from(c.schedule.bench.count) > MAX_RATE * period.as_secs_f64() {
         return false;
     }
     // File input overrides -m and -S. Never open a pipe to estimate its size.
@@ -481,7 +481,8 @@ pub async fn run(cmd: BenchCmd) -> i32 {
     let stats = Arc::new(Stats::default());
     // A finite publish run still owes the caller an outcome. Do not leave an
     // unlimited workload running after its progress reader has exited.
-    let bounded = matches!(&cmd, BenchCmd::Pub(c) if c.limit > 0 || c.props.split.is_some());
+    let bounded =
+        matches!(&cmd, BenchCmd::Pub(c) if c.schedule.limit > 0 || c.props.split.is_some());
     let code = tokio::select! {
         biased;
         code = benchmark(cmd, &stats) => code,
@@ -592,18 +593,18 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
         Ok(s) => s,
         Err(e) => return exit_err(&e),
     };
-    let period = match publish_interval(c.message_interval) {
+    let period = match publish_interval(c.schedule.message_interval) {
         Ok(period) => period,
         Err(e) => return exit_err(&e),
     };
     let session = Session {
-        keepalive: c.keepalive,
-        connect_user_properties: c.conn_user_properties,
-        req_response_info: c.bench.req_response_info,
-        inflight: c.max_inflight.min(u16::MAX as u32) as u16,
+        keepalive: c.schedule.keepalive,
+        connect_user_properties: c.schedule.conn_user_properties,
+        req_response_info: c.schedule.bench.req_response_info,
+        inflight: c.schedule.max_inflight.min(u16::MAX as u32) as u16,
         compact: true,
     };
-    let mut p = match plan(c.common, c.bench, session) {
+    let mut p = match plan(c.schedule.common, c.schedule.bench, session) {
         Ok(p) => p,
         Err(e) => return exit_err(&e),
     };
@@ -618,7 +619,7 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
         Ok(s) => s,
         Err(e) => return exit_err(&e),
     };
-    let opts = match publish_options(&c.props, p.conn.v5) {
+    let opts = match publish_options(&c.props.delivery, p.conn.v5) {
         Ok(o) => Arc::new(o),
         Err(e) => return exit_err(&e),
     };
@@ -643,7 +644,7 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
     } else {
         body
     };
-    let (count, max_inflight) = (p.opts.count, c.max_inflight as usize);
+    let (count, max_inflight) = (p.opts.count, c.schedule.max_inflight as usize);
     // Each client has its own cursor into one shared byte buffer. Keep trailing
     // empty records, and count the total once to bound the global reservation.
     let records = match separator
@@ -654,7 +655,7 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
         Ok(n) => n,
         Err(e) => return exit_err(&e),
     };
-    let mut limit = c.limit;
+    let mut limit = c.schedule.limit;
     if let Some(n) = records {
         let capacity = n * u64::from(count);
         stats.replay_capacity.store(capacity, Relaxed);
@@ -663,10 +664,10 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
         }
     }
     let v5 = p.conn.v5;
-    let has_alias = c.props.topic_alias.is_some();
+    let has_alias = c.props.delivery.topic_alias.is_some();
     stats.line(format_args!(
         "❯  Starting publish benchmark, connections: {count}, req interval: {}ms, message interval: {}ms",
-        p.opts.interval, c.message_interval
+        p.opts.interval, c.schedule.message_interval
     ));
     let common = Arc::new(p.common.clone());
     let username = p.common.username.clone();
@@ -803,7 +804,7 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
                 if stats.total.load(Relaxed) != limit {
                     return 1;
                 }
-                if records.is_some() && c.limit != limit {
+                if records.is_some() && c.schedule.limit != limit {
                     let file = c.props.file_read.as_ref().expect("split file").display();
                     log::success(&format!("All {limit} messages from the {file} have been successfully sent."));
                 } else if batch_items.is_none() {
@@ -823,7 +824,7 @@ async fn publish(c: BenchPubCmd, stats: &Arc<Stats>, batch_items: Option<u16>) -
                 } else {
                     format!("Published total: {total}, message rate: {speed}/s")
                 };
-                if c.verbose { stats.line(&line) } else { stats.progress(&line) }
+                if c.schedule.verbose { stats.line(&line) } else { stats.progress(&line) }
             }
         }
     }
@@ -1043,12 +1044,12 @@ mod tests {
         let Cmd::Bench(BenchCmd::Pub(mut c)) = cli.cmd else {
             unreachable!()
         };
-        c.bench.count = 100;
-        c.message_interval = 0.0; // The CLI treats zero as one millisecond.
+        c.schedule.bench.count = 100;
+        c.schedule.message_interval = 0.0; // The CLI treats zero as one millisecond.
         assert!(use_current_thread(&c));
-        c.message_interval = 0.5;
+        c.schedule.message_interval = 0.5;
         assert!(!use_current_thread(&c));
-        c.bench.count = 50;
+        c.schedule.bench.count = 50;
         assert!(use_current_thread(&c));
         c.props.payload_size = Some("8KB".into());
         assert!(!use_current_thread(&c));
