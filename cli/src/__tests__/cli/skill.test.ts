@@ -17,7 +17,7 @@ const documents = [
 })
 const skill = documents[0]
 // The skill names these flags as unsupported.
-const unsupported = ['--timeout', '--max-messages', '--json', '--output', '--yes']
+const unsupported = ['--timeout', '--max-messages', '--output', '--yes']
 
 function documentLines(text: string) {
   let fence: string | undefined

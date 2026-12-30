@@ -1,6 +1,11 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
 import Vue from 'vue'
+import { createLocalVue, mount, Wrapper } from '@vue/test-utils'
+import Vuex from 'vuex'
+import { ipcRenderer } from 'electron'
+import ConnectionDiagnostics from '@/components/ConnectionDiagnostics.vue'
+import type { OutgoingMessage } from '@/utils/ai/agent/attachments'
 import { Notification } from 'element-ui'
 import type { ElNotificationOptions, ElNotificationComponent } from 'element-ui/types/notification'
 import ConnectionsDetail from '@/views/connections/ConnectionsDetail.vue'
@@ -28,7 +33,9 @@ describe('Connection diagnostics', () => {
     let prompt = ''
     let log = ''
     const context = {
-      record: { name: 'Test', host: 'broker.example' },
+      record: { id: 'a', name: 'Test', host: 'broker.example' },
+      client: { options: {} },
+      curConnectionId: 'a',
       enableAgent: true,
       forceCloseTheConnection: () => {},
       notifyMsgWithAgent: methods.notifyMsgWithAgent,
@@ -37,12 +44,17 @@ describe('Connection diagnostics', () => {
       $emit: () => {},
       $log: { error: (line: string) => (log = line) },
       $createElement: vm.$createElement,
+      showDiagnostics: false,
       $notify: notify,
     }
-    methods.onError.call(context, failure)
+    methods.onError.call(context, failure, { ...context.record, client: context.client })
     const { $el } = notifications[0]
     expect($el.textContent).to.include('/private/key.pem')
-    $el.querySelector('button')!.click()
+    const buttons = $el.querySelectorAll('button')
+    expect(buttons).to.have.length(2)
+    buttons[0].click()
+    expect(context.showDiagnostics).to.equal(true)
+    buttons[1].click()
     for (const message of [prompt, log]) {
       expect(message).to.include('ENOENT')
       expect(message).not.to.include('/private/key.pem')
@@ -75,6 +87,58 @@ describe('Connection diagnostics', () => {
     expect(sent).to.have.length(2)
     expect(sent[1].content).to.include('Unexpected server response: 503')
     expect(sent[1].connections[0].id).to.equal('first')
+  })
+
+  it('diagnoses a 3.1.1 draft with an inactive MQTT 5 auth method and sends only the report to Agent', async () => {
+    const localVue = createLocalVue()
+    localVue.use(Vuex)
+    const sent: OutgoingMessage[] = []
+    const invoke = ipcRenderer.invoke
+    const record = {
+      id: 'saved-id',
+      host: 'edited.example',
+      port: 1883,
+      protocol: 'mqtt',
+      mqttVersion: '3.1.1',
+      properties: { authenticationMethod: 'SCRAM-SHA-256' },
+    }
+    ipcRenderer.invoke = async () => ({
+      report: {
+        mqttVersion: '3.1.1',
+        target: 'mqtt://edited.example:1883',
+        checks: [{ stage: 'TCP', status: 'fail', ms: 8, evidence: ['private text'] }],
+      },
+    })
+    let wrapper: Wrapper<Vue> | undefined
+    try {
+      wrapper = mount(ConnectionDiagnostics, {
+        localVue,
+        store: new Vuex.Store({ getters: { enableAgent: () => true } }),
+        propsData: { record, unsaved: true },
+        parentComponent: {
+          created() {
+            Object.assign(this.$refs, { agent: { open() {}, sendMessage: (msg: OutgoingMessage) => sent.push(msg) } })
+          },
+        },
+        stubs: {
+          'el-dialog': { template: '<div><slot /><slot name="footer" /></div>' },
+          'el-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' },
+        },
+        mocks: { $tc: (key: string) => key, $t: (key: string) => key },
+      })
+      await Vue.nextTick()
+      const ask = wrapper.find('.diagnostic-actions button')
+      expect(ask.text()).to.equal('connections.askAgent')
+      ask.trigger('click')
+      expect(sent).to.have.length(1)
+      expect(sent[0].connections).to.deep.equal([])
+      expect(sent[0].content).to.include('TCP')
+      expect(sent[0].content).not.to.include('edited.example')
+      expect(sent[0].content).not.to.include('private text')
+    } finally {
+      ipcRenderer.invoke = invoke
+      wrapper?.destroy()
+    }
   })
 
   it('limits handshake logs to protocol diagnostics without changing the original packets', () => {

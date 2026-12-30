@@ -1,5 +1,17 @@
 # Troubleshooting MQTTX CLI
 
+## Diagnose a single MQTT endpoint
+
+Check `mqttx doctor --help` first. Run on the affected host using the requested endpoint only.
+
+```sh
+mqttx doctor -h 127.0.0.1 -p 1883 -l mqtt -V 5.0 --json
+```
+
+This command uses the local EMQX Toolkit CLI and a temporary client ID. Supply the host and credentials explicitly. It ignores saved connection defaults. Use `-u` and `--password-env` with an existing environment variable name for password authentication. TLS always verifies the server certificate. WebSockets and enhanced authentication are unsupported.
+
+Read stdout on both exit 0 (verified) and 1 (failed check). Report the failed stage, evidence and next check. Exit 2 indicates a setup or invocation problem. On `TOOLKIT_NOT_FOUND`, explain the installation guidance and wait for the user to approve installation. JSON mode never prompts or installs software. A successful PING does not test delivery or topic permissions.
+
 ## Configuration and credentials
 
 The CLI reads defaults from `~/.mqttx-cli/config`. `mqttx init` is interactive and writes that configuration, so it is unnecessary for a one-off automated invocation.

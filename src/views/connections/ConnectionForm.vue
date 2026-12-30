@@ -22,11 +22,12 @@
         </h2>
       </div>
       <div class="tail">
+        <el-button size="small" @click="showDiagnostics = true">{{ $t('connections.diagnose') }}</el-button>
         <div class="connect-btn-group">
           <a href="javascript:;" @click="handleSave('connect')" class="connect-btn">
             <span class="label-gap">{{ $t('connections.connectBtn') }}</span>
           </a>
-          <el-dropdown trigger="click" @command="handleActionCommand">
+          <el-dropdown trigger="click" @command="handleSave('save')">
             <a href="javascript:;" class="dropdown-btn">
               <i class="el-icon-arrow-down"></i>
             </a>
@@ -755,12 +756,14 @@
         </el-collapse-transition>
       </div>
     </el-form>
+    <ConnectionDiagnostics v-if="showDiagnostics" :record="record" :unsaved="true" @close="showDiagnostics = false" />
   </div>
 </template>
 
 <script lang="ts">
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import { Getter, Action } from 'vuex-class'
+import ConnectionDiagnostics from '@/components/ConnectionDiagnostics.vue'
 import { dialog } from '@electron/remote'
 import { ipcRenderer } from 'electron'
 import { validateProxy } from '../../../cli/src/shared/proxyConfig'
@@ -778,11 +781,13 @@ import { sortConnectionTree } from '@/utils/connections'
 
 @Component({
   components: {
+    ConnectionDiagnostics,
     Editor: () => import(/* webpackChunkName: "editor" */ '@/components/Editor.vue'),
     KeyValueEditor,
   },
 })
 export default class ConnectionForm extends Vue {
+  private showDiagnostics = false
   @Prop({ required: true }) public oper!: 'edit' | 'create' | undefined
 
   @Getter('advancedVisible') private getterAdvancedVisible!: boolean
@@ -1016,12 +1021,6 @@ export default class ConnectionForm extends Vue {
     }
   }
 
-  private handleActionCommand(command: 'save') {
-    if (command === 'save') {
-      this.handleSave('save')
-    }
-  }
-
   private setClientID() {
     this.record.clientId = getClientId()
   }
@@ -1222,10 +1221,15 @@ export default class ConnectionForm extends Vue {
     min-height: 60px;
     padding: 0 16px;
     -webkit-app-region: drag;
-    a {
+    a,
+    button {
       -webkit-app-region: no-drag;
     }
     .tail {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+
       .connect-btn-group {
         display: flex;
         align-items: center;

@@ -25,11 +25,13 @@ export interface AppContext {
 /** Describes what the user is looking at right now; injected into the instructions, never stored */
 export const buildAppContext = (deps: AgentToolDeps): AppContext => {
   const route = deps.router.currentRoute
-  const view = deps.bridge.current()
+  // The detail view remains mounted behind the form and still contains the saved endpoint.
+  const editing = route.query?.oper === 'edit' || route.query?.oper === 'create'
+  const view = editing ? null : deps.bridge.current()
   const record = view?.record
   const applied = (deps.store.getters.currentScript as ScriptState | null) ?? null
   return {
-    page: route.path,
+    page: editing ? 'Connection editor' : route.path,
     currentConnection:
       view && record?.id
         ? {

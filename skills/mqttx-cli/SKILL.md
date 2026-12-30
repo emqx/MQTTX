@@ -14,7 +14,7 @@ description: Use MQTTX CLI for MQTT connections, publishing and subscriptions, M
 
 The `preview-rs` marker in versions such as `0.1.0-preview-rs.1` identifies the Rust preview. It reads the same config and supports `conn`, `pub`, `sub` and the three `bench` commands over TCP and TLS. Check installed help for `init`, option files, batch publishing, schema codecs and update support. The first release, `0.1.0-preview-rs.1`, lacks these features. In newer builds `check` queries only the Rust preview feed and `update` replaces only an official Rust preview in place. Saving options includes the plaintext MQTT password. WebSockets, SCRAM and simulation remain unavailable. Exit code 2 indicates a recognized unsupported feature. Explain the limitation and keep the selected edition unless the user requests a switch. Never retry a publication automatically after an unknown outcome.
 
-The CLI command registration in this repository does not offer general `--timeout`, `--max-messages`, `--json` or `--output jsonl` flags. Do not invent them. Recheck help for other versions. `--reconnect-period 0` disables reconnection; it is not an overall deadline. `conn` stays connected after success and `sub` keeps listening until stopped.
+For single-endpoint diagnostics, see [troubleshooting](references/troubleshooting.md) and use `mqttx doctor --json` if available. Only `doctor` supports `--json`. The CLI does not offer general `--timeout`, `--max-messages` or `--output jsonl` flags. Do not invent them. Recheck help for other versions. `--reconnect-period 0` disables reconnection; it is not an overall deadline. `conn` stays connected after success and `sub` keeps listening until stopped.
 
 ## Choose a workflow
 

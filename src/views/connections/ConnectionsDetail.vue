@@ -186,6 +186,9 @@
                   <el-dropdown-item command="syncToTopicTree">
                     <i class="iconfont icon-tree-view"></i>{{ $t('connections.syncToTopicTree') }}
                   </el-dropdown-item>
+                  <el-dropdown-item command="doctor">
+                    <i class="el-icon-first-aid-kit"></i>{{ $t('connections.diagnose') }}
+                  </el-dropdown-item>
                   <el-dropdown-item command="trafficMonitor" :disabled="!clientConnected">
                     <i class="iconfont icon-bytes-statistics"></i>{{ $t('viewer.trafficMonitor') }}
                   </el-dropdown-item>
@@ -368,12 +371,14 @@
       :sync-connection-id="curConnectionId"
       @success="handleSyncTopicTreeSuccess"
     />
+    <ConnectionDiagnostics v-if="showDiagnostics" :record="record" @close="showDiagnostics = false" />
   </div>
 </template>
 
 <script lang="ts">
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import { Getter, Action } from 'vuex-class'
+import ConnectionDiagnostics from '@/components/ConnectionDiagnostics.vue'
 import { ipcRenderer } from 'electron'
 import { MqttClient, IConnackPacket, IPublishPacket, IClientPublishOptions, IDisconnectPacket, Packet } from 'mqtt'
 import _ from 'lodash'
@@ -423,7 +428,7 @@ import TimedMessage from '@/components/TimedMessage.vue'
 import UseScript from '@/components/UseScript.vue'
 import MsgTypeTabs from '@/components/MsgTypeTabs.vue'
 import MsgTip from '@/components/MsgTip.vue'
-import type AgentPanel from '@/components/agent/AgentPanel.vue'
+import { openAgentPanel } from '@/utils/ai/agent/openAgentPanel'
 import AgentIcon from '@/components/agent/AgentIcon.vue'
 
 import sandbox from '@/utils/sandbox'
@@ -465,9 +470,15 @@ type CommandType =
   | 'importData'
   | 'timedMessage'
   | 'syncToTopicTree'
+  | 'doctor'
   | 'trafficMonitor'
   | 'useScript'
   | 'newWindow'
+
+type ConnectionSource = Pick<ConnectionModel, 'name' | 'host' | 'clientId' | 'reconnect'> & {
+  id: string
+  client: MqttClient
+}
 
 const retryableSocketErrors = [
   'ECONNREFUSED',
@@ -486,6 +497,7 @@ const retryableSocketErrors = [
 
 @Component({
   components: {
+    ConnectionDiagnostics,
     AgentIcon,
     ConnectionInfo,
     ResponseInformation,
@@ -505,6 +517,7 @@ const retryableSocketErrors = [
   },
 })
 export default class ConnectionsDetail extends Vue {
+  private showDiagnostics = false
   @Prop({ required: true }) public record!: ConnectionModel
 
   @Action('CHANGE_ACTIVE_CONNECTION') private changeActiveConnection!: (payload: Client) => void
@@ -552,6 +565,9 @@ export default class ConnectionsDetail extends Vue {
   private handleIdChanged(to: string, from: string) {
     // Stop reconnection attempts if the page changes, as reconnection only works on the current connection page
     this.forceStopToReconnect()
+    this.connectLoading = false
+    this.disconnectLoding = false
+    this.showDiagnostics = false
     // When route jump order by `other page` -> `creation page`
     if (!from && to && to === '/recent_connections/0') {
       // Destroy the MsgPublish/editor
@@ -611,7 +627,6 @@ export default class ConnectionsDetail extends Vue {
     payload: '',
   }
 
-  private reTryConnectTimes = 0
   private inputHeight = 180
   private msgBottom = 166
   private messageListHeight = 284
@@ -779,7 +794,8 @@ export default class ConnectionsDetail extends Vue {
 
   // Connect
   public async connect(): Promise<boolean | void> {
-    if (this.client.connected || this.connectLoading) {
+    const { id, name, host, protocol, port, path, clientId, mqttVersion, reconnect } = this.record
+    if (id !== this.curConnectionId || this.client.connected || this.connectLoading) {
       return false
     }
     this.connectLoading = true
@@ -788,17 +804,23 @@ export default class ConnectionsDetail extends Vue {
       if (this.client.reconnecting && !this.client.disconnecting) {
         tearDownMessagePipeline(this.client)
         this.client.end?.(true)
-        this.reTryConnectTimes = 0
       }
-      const { id, name, host, protocol, port, path, clientId, mqttVersion } = this.record
       const { curConnectClient } = await createClient(this.record)
+      // Proxy password decryption can finish after navigation.
+      if (id !== this.curConnectionId) {
+        curConnectClient.end(true)
+        return
+      }
       this.client = curConnectClient
       if (id) {
+        const source = { id, name, host, clientId, reconnect, client: curConnectClient }
+        const isCurrent = () => this.curConnectionId === id && this.client === curConnectClient
+        let retries = 0
         createBatchSessionGuard(
           curConnectClient,
           () => this.$tc('connections.batchDeliveryUnknown'),
           () => {
-            this.connectLoading = false
+            if (isCurrent()) this.connectLoading = false
             this.$message.error(this.$tc('connections.batchResumeRejected'))
           },
         )
@@ -813,15 +835,23 @@ export default class ConnectionsDetail extends Vue {
         curConnectClient.on('connect', (conBack) =>
           this.onConnect(conBack, { id, client: curConnectClient, mqttVersion }),
         )
-        curConnectClient.on('error', (error) => {
-          // A rejected batch resume is already closing this transport. A second
-          // end(true) would reset the reconnect counter in forceCloseTheConnection.
-          if (!curConnectClient.disconnecting) this.onError(error)
+        curConnectClient.on('error', (error: Error) => {
+          // A rejected batch resume is already closing this transport.
+          if (!curConnectClient.disconnecting) this.onError(error, source)
         })
-        onWebSocketRefused(curConnectClient, this.onWebSocketRefused)
-        curConnectClient.on('reconnect', this.onReConnect)
-        curConnectClient.on('disconnect', this.onDisconnect)
-        curConnectClient.on('offline', this.onOffline)
+        onWebSocketRefused(curConnectClient, (reason) => {
+          if (isCurrent()) this.onWebSocketRefused(reason)
+        })
+        curConnectClient.on('reconnect', () => {
+          retries += 1
+          this.onReConnect(source, retries)
+        })
+        curConnectClient.on('disconnect', (packet) => {
+          if (isCurrent()) this.onDisconnect(packet)
+        })
+        curConnectClient.on('offline', () => {
+          if (isCurrent()) this.onOffline()
+        })
         this.onMessageArrived(curConnectClient as MqttClient, id)
         // Debug MQTT Packet Log
         curConnectClient.on('packetsend', (packet) => this.onPacketSent(packet, name))
@@ -839,9 +869,10 @@ export default class ConnectionsDetail extends Vue {
       const curOptionsProtocol: Protocol = (curConnectClient as MqttClient).options.protocol as Protocol
       this.$log.info(`Client ${name} connected using ${protocolLogMap[curOptionsProtocol]} at ${host}:${port}`)
     } catch (error) {
+      if (id !== this.curConnectionId) return
       const err = error as Error
       this.connectLoading = false
-      this.notifyMsgWithAgent(err.toString(), { prompt: connectionErrorSummary(err) })
+      this.notifyMsgWithAgent(err.toString(), { prompt: connectionErrorSummary(err), diagnose: true })
     }
   }
 
@@ -1044,6 +1075,9 @@ export default class ConnectionsDetail extends Vue {
         break
       case 'syncToTopicTree':
         this.showSyncTopicTreeDialog = true
+        break
+      case 'doctor':
+        this.showDiagnostics = true
         break
       case 'trafficMonitor':
         this.handleSubSystemTopic()
@@ -1312,15 +1346,13 @@ export default class ConnectionsDetail extends Vue {
     }
     this.stopTimedSend()
     this.disconnectLoding = true
-    this.client.end!(false, () => {
-      tearDownMessagePipeline(this.client)
+    const client = this.client
+    const id = this.curConnectionId
+    client.end!(false, () => {
+      tearDownMessagePipeline(client)
+      if (this.client !== client || this.curConnectionId !== id) return
       this.disconnectLoding = false
-      this.reTryConnectTimes = 0
-
-      this.changeActiveConnection({
-        id: this.curConnectionId,
-        client: this.client,
-      })
+      this.changeActiveConnection({ id, client })
       this.$notify({
         title: this.$tc('connections.disconnected'),
         message: '',
@@ -1342,7 +1374,6 @@ export default class ConnectionsDetail extends Vue {
     { id, client, mqttVersion }: { id: string; client: MqttClient; mqttVersion: string },
   ) {
     if (client.disconnecting) return
-    this.connectLoading = false
 
     const batchRequested = client.options?.properties?.userProperties?.['batch-publish'] !== undefined
     const batchSelected = validateBatchSelection(
@@ -1357,6 +1388,8 @@ export default class ConnectionsDetail extends Vue {
       batchRequested,
       batchSelected,
     })
+    if (this.client !== client || this.curConnectionId !== id) return
+    this.connectLoading = false
     if (mqttVersion === '5.0' && batchRequested && !batchSelected) {
       this.$message.warning(this.$t('connections.batchNegotiationRejected') as string)
     }
@@ -1368,23 +1401,25 @@ export default class ConnectionsDetail extends Vue {
       offset: 30,
     })
     this.setShowClientInfo(false)
-    this.$emit('reload', false, false, this.handleReSubTopics)
+    this.$emit('reload', false, false, () => {
+      if (this.client === client && this.curConnectionId === id) this.handleReSubTopics()
+    })
     this.$log.info(`Successful connection for ${this.record.name}@${this.record.host}, MQTT.js onConnect trigger`)
   }
 
   // Error callback
-  private onError(error: Error) {
+  private onError(error: Error, source: ConnectionSource) {
+    const { client, name, host, id } = source
     const summary = connectionErrorSummary(error)
-    const code = (error as NodeJS.ErrnoException)?.code
-    if (code && retryableSocketErrors.includes(code) && (this.client.options?.reconnectPeriod ?? 0) > 0) {
-      this.$log.warn(`Connection for ${this.record.name} interrupted: ${summary}`)
+    const code = (error as NodeJS.ErrnoException).code
+    if (code && retryableSocketErrors.includes(code) && (client.options.reconnectPeriod ?? 0) > 0) {
+      this.$log.warn(`Connection for ${name} interrupted: ${summary}`)
       return
     }
-    this.forceCloseTheConnection()
-    this.notifyMsgWithAgent(error?.toString() || this.$tc('connections.connectFailed'), { prompt: summary })
-    this.$log.error(
-      `Connection for ${this.record.name}@${this.record.host} failed, MQTT.js onError trigger, Error: ${summary}`,
-    )
+    this.forceCloseTheConnection(client, source)
+    this.$log.error(`Connection for ${name}@${host} failed, MQTT.js onError trigger, Error: ${summary}`)
+    if (this.client !== client || this.curConnectionId !== id) return
+    this.notifyMsgWithAgent(error.toString(), { prompt: summary, diagnose: true })
     this.$emit('reload')
   }
 
@@ -1395,36 +1430,35 @@ export default class ConnectionsDetail extends Vue {
   }
 
   // Reconnect callback
-  private onReConnect() {
-    if (!this.record.reconnect) {
-      this.forceCloseTheConnection()
-      this.$notify({
-        title: this.$tc('connections.connectFailed'),
-        message: '',
-        type: 'error',
-        duration: 3000,
-        offset: 30,
-      })
-      this.$emit('reload')
-    } else {
-      this.reTryConnectTimes += 1
-      if (this.reTryConnectTimes > this.maxReconnectTimes) {
-        this.$log.warn('Max reconnect limit reached, stopping retries')
-        this.forceCloseTheConnection()
-      } else {
-        this.$log.info(
-          `Retrying connection for ${this.record.name}@${this.record.host}, attempt: [${this.reTryConnectTimes}/${this.maxReconnectTimes}]`,
-        )
-        this.connectLoading = true
+  private onReConnect(source: ConnectionSource, retries: number) {
+    const { client, id, name, host, reconnect } = source
+    const current = this.client === client && this.curConnectionId === id
+    if (!reconnect || retries > this.maxReconnectTimes) {
+      this.forceCloseTheConnection(client, source)
+      if (reconnect) {
+        this.$log.warn(`Max reconnect limit reached for ${name}@${host}, stopping retries`)
+      } else if (current) {
         this.$notify({
-          title: this.$tc('connections.reconnect'),
+          title: this.$tc('connections.connectFailed'),
           message: '',
-          type: 'warning',
+          type: 'error',
           duration: 3000,
           offset: 30,
         })
+        this.$emit('reload')
       }
+      return
     }
+    this.$log.info(`Retrying connection for ${name}@${host}, attempt: [${retries}/${this.maxReconnectTimes}]`)
+    if (!current) return
+    this.connectLoading = true
+    this.$notify({
+      title: this.$tc('connections.reconnect'),
+      message: '',
+      type: 'warning',
+      duration: 3000,
+      offset: 30,
+    })
   }
 
   // Close connection callback
@@ -1500,14 +1534,14 @@ export default class ConnectionsDetail extends Vue {
     }
   }
 
-  private forceCloseTheConnection() {
-    if (this.client.end) {
-      this.client.end(true, () => {
-        this.reTryConnectTimes = 0
-        this.connectLoading = false
-        this.$log.warn(`MQTTX force closed the connection ${this.record.name} (Client ID: ${this.record.clientId})`)
-      })
-    }
+  private forceCloseTheConnection(
+    client: Partial<MqttClient> = this.client,
+    meta: Pick<ConnectionModel, 'name' | 'clientId'> = this.record,
+  ) {
+    client.end?.(true, () => {
+      if (this.client === client) this.connectLoading = false
+      this.$log.warn(`MQTTX force closed the connection ${meta.name} (Client ID: ${meta.clientId})`)
+    })
   }
 
   public forceStopToReconnect() {
@@ -1860,7 +1894,7 @@ export default class ConnectionsDetail extends Vue {
       fromEvent(client, 'close').subscribe(() => {
         // MQTT.js reconnects the same client. No page may be mounted to rebind it, so keep receiving.
         if (client.disconnecting || !client.options?.reconnectPeriod) stopReceiving()
-        this.onClose()
+        if (this.client === client && this.curConnectionId === id) this.onClose()
       }),
     )
     // Giving up while waiting to reconnect ends the client without another close event
@@ -2465,20 +2499,42 @@ export default class ConnectionsDetail extends Vue {
   /** Use a separate prompt when the local notification contains private diagnostic details. */
   private notifyMsgWithAgent(
     msgTitle: string,
-    options: { prompt?: string; callback?: () => void; type?: 'error' | 'warning' } = {},
+    options: { prompt?: string; callback?: () => void; type?: 'error' | 'warning'; diagnose?: boolean } = {},
   ) {
     const { prompt = msgTitle, callback, type = 'error' } = options
     const connection = this.record
-    const click = () => {
-      this.askAgent(`${this.$tc('agent.promptError')}\n\`\`\`${prompt}\`\`\``, connection)
-      notify.close()
-      callback?.()
-    }
+    const actions = []
+    const action = (label: string, click: () => void) =>
+      this.$createElement(
+        'button',
+        {
+          class: 'notify-action',
+          on: {
+            click: () => {
+              notify.close()
+              click()
+              callback?.()
+            },
+          },
+        },
+        label,
+      )
+    if (options.diagnose)
+      actions.push(
+        action(this.$tc('connections.diagnose'), () => {
+          if (this.curConnectionId !== connection.id || this.record.id !== connection.id) return
+          this.showDiagnostics = true
+        }),
+      )
+    if (this.enableAgent)
+      actions.push(
+        action(this.$tc('connections.askAgent'), () => {
+          this.askAgent(`${this.$tc('agent.promptError')}\n\`\`\`${prompt}\`\`\``, connection)
+        }),
+      )
     const notify = this.$notify({
       title: msgTitle,
-      message: this.enableAgent
-        ? this.$createElement('button', { class: 'notify-agent-button', on: { click } }, 'Ask Agent')
-        : '',
+      message: actions.length ? this.$createElement('div', actions) : '',
       type,
       duration: 4000,
       offset: 30,
@@ -2500,22 +2556,8 @@ export default class ConnectionsDetail extends Vue {
     })
   }
 
-  private getAncestorRef(refName: string) {
-    let parent = this.$parent
-    while (parent) {
-      if (parent.$refs[refName]) {
-        return parent.$refs[refName]
-      }
-      parent = parent.$parent
-    }
-    return null
-  }
-
   private toggleAgent() {
-    const agentRef = this.getAncestorRef('agent') as AgentPanel | null
-    if (!agentRef) return null
-    agentRef.open('float')
-    return agentRef
+    return openAgentPanel(this)
   }
 
   private handleConnectionSelect(connectionId: string) {

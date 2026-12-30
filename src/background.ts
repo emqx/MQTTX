@@ -22,7 +22,8 @@ import { initialize } from '@electron/remote/main'
 import { initMCPHandlers, cleanupMCPConnections } from './main/ai/mcp/MCPManager'
 import { getEnableHardwareAccelerationSetting } from '@/utils/settings'
 import { canUseSafeStorage, decryptAPIKey, encryptAPIKey, migrateAPIKey } from '@/utils/apiKey'
-import './main/pathReady'
+import { pathReady } from './main/pathReady'
+import { DiagnosticError, diagnose, installToolkit, type DoctorOptions } from '../cli/src/lib/toolkit'
 
 console.log('[ENV] Node.js version:', process.versions.node)
 console.log('[ENV] Electron version:', process.versions.electron)
@@ -60,6 +61,31 @@ let win: BrowserWindow | null
 let menu: Menu | null
 let dbReady: Promise<void>
 ipcMain.handle('db-ready', () => dbReady)
+ipcMain.handle('diagnose-connection', async (_, options: DoctorOptions) => {
+  await pathReady
+  try {
+    return await diagnose(options)
+  } catch (error) {
+    if (error instanceof DiagnosticError) {
+      return { error: error.code, message: error.message, exitCode: error.exitCode }
+    }
+    throw error
+  }
+})
+ipcMain.handle('install-toolkit', async ({ sender }) => {
+  await pathReady
+  try {
+    await installToolkit((percent) => {
+      if (!sender.isDestroyed()) sender.send('toolkit-progress', percent)
+    })
+    return null
+  } catch (error) {
+    if (error instanceof DiagnosticError) {
+      return { error: error.code, message: error.message }
+    }
+    throw error
+  }
+})
 ipcMain.on('get-shared-data', (event) => {
   // @ts-ignore - global.sharedData is attached during database initialization.
   event.returnValue = { ...global.sharedData }

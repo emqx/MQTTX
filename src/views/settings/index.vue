@@ -240,6 +240,21 @@
         </el-col>
       </el-row>
       <el-divider></el-divider>
+      <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+        <el-col :span="20"><label>EMQX Toolkit</label></el-col>
+        <el-col :span="4">
+          <el-button
+            class="settings-btn"
+            type="primary"
+            size="mini"
+            icon="el-icon-download"
+            :title="$t('connections.installToolkit')"
+            @click="showToolkitInstall = true"
+          />
+        </el-col>
+      </el-row>
+      <ToolkitInstall v-if="showToolkitInstall" @close="showToolkitInstall = false" @installed="toolkitInstalled" />
+      <el-divider></el-divider>
       <el-dialog
         width="50%"
         :title="$t('settings.downloadingCLI')"
@@ -682,6 +697,7 @@ import { Component, Vue } from 'vue-property-decorator'
 import { Getter, Action } from 'vuex-class'
 import { ipcRenderer } from 'electron'
 import { app as remoteApp } from '@electron/remote'
+import ToolkitInstall from '@/components/ToolkitInstall.vue'
 import ImportData from '@/components/ImportData.vue'
 import ExportData from '@/components/ExportData.vue'
 import ClearUpHistoryData from '@/components/ClearUpHistoryData.vue'
@@ -718,6 +734,7 @@ import AiProviderIcon from '@/components/AiProviderIcon.vue'
 
 @Component({
   components: {
+    ToolkitInstall,
     ImportData,
     ExportData,
     ClearUpHistoryData,
@@ -1115,6 +1132,12 @@ export default class Settings extends Vue {
   }
 
   private progressVisible = false
+  private showToolkitInstall = false
+  private toolkitInstalled() {
+    this.showToolkitInstall = false
+    this.$message.success(this.$tc('connections.toolkitInstalled'))
+  }
+
   private installing = false
   private progressValue = 0
 
