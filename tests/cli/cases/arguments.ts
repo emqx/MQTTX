@@ -51,7 +51,11 @@ for (const args of [
 }
 
 test('Rust preview gives a Node hint for unsupported features', { skip: target !== 'rust' }, async (t) => {
-  for (const args of [['simulate'], ['conn', '-l', 'ws'], ['conn', '-V', '3.1'], ['conn', '-am', 'SCRAM-SHA-256']]) {
+  for (const args of [
+    ['conn', '-l', 'ws'],
+    ['conn', '-V', '3.1'],
+    ['conn', '-am', 'SCRAM-SHA-256'],
+  ]) {
     const cli = run(t, args)
     assert.equal((await cli.exit()).code, 2, cli.output())
     assert.match(cli.output(), /npx mqttx-cli/)

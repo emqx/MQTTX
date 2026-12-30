@@ -38,6 +38,15 @@ pub enum Cmd {
     Pub(PubCmd),
     /// Subscribes to one or more topics.
     Sub(SubCmd),
+    /// List available simulation scenarios.
+    Ls {
+        #[arg(long, required = true, help = "list built-in scenarios (-sc)")]
+        scenarios: bool,
+        #[arg(long, help = "output machine-readable JSON")]
+        json: bool,
+    },
+    /// Publish simulated device data from a built-in scenario.
+    Simulate(Box<SimulateCmd>),
     /// MQTT Benchmark in performance testing.
     #[command(subcommand)]
     Bench(BenchCmd),
@@ -560,6 +569,51 @@ pub struct PublishSchedule {
     pub conn_user_properties: Vec<String>,
     #[command(flatten)]
     pub common: Common,
+}
+
+#[derive(Args, Debug)]
+#[command(mut_arg("count", |a| a.default_value_if("preview", clap::builder::ArgPredicate::IsPresent, "1")))]
+pub struct SimulateCmd {
+    #[arg(long, help = "built-in name (-sc), see ls --scenarios")]
+    pub scenario: String,
+    #[arg(short, long, value_parser = crate::arguments::publish_topic, default_value = "mqttx/simulate/%sc/%c", help = "topic template with %sc, %c, %i and %u")]
+    pub topic: String,
+    #[arg(
+        long,
+        value_name = "JSON",
+        help = "scenario parameter overrides as a JSON object"
+    )]
+    pub params: Option<String>,
+    #[arg(long, help = "seed the per-device random streams")]
+    pub seed: Option<u64>,
+    #[arg(
+        long,
+        value_name = "TIME",
+        help = "fixed clock origin (RFC 3339 or Unix milliseconds)"
+    )]
+    pub start_time: Option<String>,
+    #[arg(long, value_enum, default_value_t = Clock::Fixed, help = "advance by -im per sample or read wall time")]
+    pub time_mode: Clock,
+    #[arg(
+        long,
+        conflicts_with = "preview",
+        help = "describe the scenario and defaults without connecting"
+    )]
+    pub describe: bool,
+    #[arg(long, num_args = 0..=1, default_missing_value = "1", value_name = "STEPS", value_parser = clap::value_parser!(u32).range(1..), help = "generate N samples per device offline (default one device)")]
+    pub preview: Option<u32>,
+    #[arg(long, help = "output JSON for --preview or --describe")]
+    pub json: bool,
+    #[command(flatten)]
+    pub schedule: PublishSchedule,
+    #[command(flatten)]
+    pub delivery: Delivery,
+}
+
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clock {
+    Fixed,
+    Real,
 }
 
 #[derive(Args, Debug)]

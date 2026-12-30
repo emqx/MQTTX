@@ -13,7 +13,7 @@ assert.equal(target, 'rust')
 assert.ok(process.env.MQTTX_BIN, 'Point MQTTX_BIN at the staged executable')
 assert.ok(process.env.MQTTX_VERSION, 'Set MQTTX_VERSION to the expected crate version')
 
-test('the staged executable reports the expected version and exposes all nine commands', async (t) => {
+test('the staged executable reports the expected version and exposes all eleven commands', async (t) => {
   for (const flag of ['-v', '--version']) {
     const { code, stdout, stderr } = await run(t, [flag]).exit()
     assert.equal(code, 0, stderr)
@@ -21,7 +21,7 @@ test('the staged executable reports the expected version and exposes all nine co
   }
   for (const prefix of [[], ['bench']]) {
     const commands = ['conn', 'pub', 'sub']
-    if (!prefix.length) commands.push('check', 'update', 'init')
+    if (!prefix.length) commands.push('check', 'update', 'init', 'simulate', 'ls')
     for (const command of commands) {
       const { code, stdout, stderr } = await run(t, [...prefix, command, '--help']).exit()
       assert.equal(code, 0, stderr)

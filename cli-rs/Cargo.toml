@@ -15,7 +15,9 @@ async-trait = "0.1"
 getrandom = "0.2"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 clap = { version = "4", features = ["derive"] }
-serde = "1"
+serde = { version = "1", features = ["derive"] }
+fastrand = "2"
+time = { version = "0.3", features = ["formatting", "parsing"] }
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
 base64 = "0.22"
 ciborium = "0.2"

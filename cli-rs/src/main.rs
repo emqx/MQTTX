@@ -12,6 +12,7 @@ mod options;
 mod packet;
 mod payload;
 mod schema;
+mod simulate;
 mod subscription;
 mod update;
 
@@ -36,10 +37,17 @@ fn main() {
             runtime = mqtt_runtime(false);
             runtime.block_on(commands::subscribe(c))
         }
+        Cmd::Ls { json, .. } => simulate::list(json),
+        Cmd::Simulate(c) => {
+            runtime = mqtt_runtime(c.describe || c.preview.is_some());
+            runtime
+                .block_on(simulate::run(*c))
+                .unwrap_or_else(|e| commands::exit_err(&e))
+        }
         Cmd::Bench(c) => {
             let local = matches!(&c, BenchCmd::Pub(c) if bench::use_current_thread(c));
             runtime = mqtt_runtime(local);
-            runtime.block_on(bench::run(c))
+            runtime.block_on(bench::run(c, None))
         }
     };
     std::process::exit(code)

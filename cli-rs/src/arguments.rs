@@ -84,8 +84,6 @@ fn normalize(root: &clap::Command, args: impl IntoIterator<Item = String>) -> Ve
         if !token.starts_with('-') {
             if let Some(sub) = cmd.find_subcommand(&token) {
                 cmd = sub;
-            } else if cmd.get_name() == "mqttx" && matches!(token.as_str(), "simulate" | "ls") {
-                unsupported(&token);
             }
             result.push(token);
             continue;
@@ -94,8 +92,12 @@ fn normalize(root: &clap::Command, args: impl IntoIterator<Item = String>) -> Ve
             Some((flag, value)) => (flag, Some(value)),
             None => (token.as_str(), None),
         };
-        let flag = alias(raw);
-        if cmd.get_name() == "pub" {
+        let flag = match (cmd.get_name(), raw) {
+            ("ls", "-sc") => "--scenarios",
+            ("simulate", "-sc") => "--scenario",
+            _ => alias(raw),
+        };
+        if matches!(cmd.get_name(), "pub" | "simulate") {
             match flag {
                 "-d" | "--dup" => invalid(
                     "DUP is managed by MQTT retransmission. Remove --dup from new publishes."
@@ -113,7 +115,7 @@ fn normalize(root: &clap::Command, args: impl IntoIterator<Item = String>) -> Ve
         if flag == "-h"
             && matches!(
                 cmd.get_name(),
-                "mqttx" | "bench" | "init" | "check" | "update"
+                "mqttx" | "ls" | "bench" | "init" | "check" | "update"
             )
         {
             result.push("--help".into());
@@ -152,6 +154,7 @@ pub(crate) fn network(cmd: &mut Cmd) -> Option<(&mut Common, &mut Option<String>
         Cmd::Bench(BenchCmd::Pub(c)) => {
             Some((&mut c.schedule.common, &mut c.schedule.bench.client_id))
         }
+        Cmd::Simulate(c) => Some((&mut c.schedule.common, &mut c.schedule.bench.client_id)),
         Cmd::Bench(BenchCmd::Sub(c)) => Some((&mut c.common, &mut c.bench.client_id)),
         _ => None,
     }
