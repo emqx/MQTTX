@@ -27,6 +27,8 @@ module.exports = {
     // copies nested under the importing package. For zod v4 this picks the CJS
     // build, which webpack 4 can parse.
     const aliases = {
+      // SheetJS only wires up Node's file system automatically in its CommonJS build.
+      xlsx$: require.resolve('xlsx'),
       // KaTeX echoes unparsable LaTeX as raw HTML, which would let Agent reply text
       // inject markup; replies need no math, so resolve it to a no-op plugin.
       'markdown-it-katex$': path.resolve(__dirname, 'src/utils/markdownItNoop.js'),
@@ -159,6 +161,7 @@ module.exports = {
       // In order to connect to websocket.
       externals: ['mqtt', 'ws', 'vm2', 'log4js', 'typeorm', '@napi-rs/keyring'],
       chainWebpackMainProcess: (config) => {
+        config.resolve.alias.set('xlsx$', require.resolve('xlsx'))
         config.entry('cloud-install-worker').add(path.resolve(__dirname, 'src/main/cloud/installer-worker.ts'))
         // The MCP SDK is only reachable through package `exports` subpaths and ships syntax
         // webpack 4 cannot parse, so let Node require its subpaths at runtime.

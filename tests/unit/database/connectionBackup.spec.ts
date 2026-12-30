@@ -521,7 +521,9 @@ describe('Desktop connection backup (native SQLite)', () => {
       } else if (format === 'Excel') {
         const workbook = Excel.readFile(output)
         expect(workbook.SheetNames).to.deep.equal(['Connection_1'])
-        expect(Excel.utils.sheet_to_json(workbook.Sheets.Connection_1)).to.have.lengthOf(1)
+        const rows = Excel.utils.sheet_to_json(workbook.Sheets.Connection_1)
+        expect(rows).to.have.lengthOf(1)
+        expect(rows[0]).to.include({ client_id: 'connection', payload: 'payload', createAt: '2026-01-01 00:00:00' })
       } else {
         expect(content).not.to.contain('Unrelated group')
         expect(content).to.contain('payload')
