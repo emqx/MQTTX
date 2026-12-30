@@ -215,8 +215,8 @@ pub struct ConnCmd {
     pub common: Common,
 }
 
-/// Publish message options shared by `pub` and `bench pub`.
-#[derive(Args, Debug, Clone)]
+/// Static inputs and batching shared by `pub` and `bench pub`.
+#[derive(Args, Debug, Clone, Default)]
 pub struct PublishProps {
     #[arg(
         short = 'b',
@@ -229,10 +229,30 @@ pub struct PublishProps {
         help = "require batch-publish=v1 from the broker (MQTT 5.0, requires -b)"
     )]
     pub batch_negotiate: bool,
-    #[arg(long, value_name = "NUMBER", value_parser = clap::value_parser!(u16).range(1..), help = "MQTT 5 topic alias for PUBLISH (-ta, 1-65535, requires broker support)")]
-    pub topic_alias: Option<u16>,
+    #[command(flatten)]
+    pub delivery: Delivery,
     #[arg(long, value_name = "REGEX", num_args = 0..=1, default_missing_value = r"\n", help = "split --file-read by a byte regex (default newline). Requires -b for pub, conflicts with -b for bench pub")]
     pub split: Option<String>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "read the entire message body from a file"
+    )]
+    pub file_read: Option<PathBuf>,
+    #[arg(
+        short = 'S',
+        long = "payload-size",
+        value_name = "SIZE",
+        help = "generate a random payload of specified size (e.g., 1KB, 512B, 2MB); ignored if -m, -s, -M, or --file-read is present"
+    )]
+    pub payload_size: Option<String>,
+}
+
+/// MQTT delivery options shared by all publishers.
+#[derive(Args, Debug, Clone, Default)]
+pub struct Delivery {
+    #[arg(long, value_name = "NUMBER", value_parser = clap::value_parser!(u16).range(1..), help = "MQTT 5 topic alias for PUBLISH (-ta, 1-65535, requires broker support)")]
+    pub topic_alias: Option<u16>,
     #[arg(short = 'q', long, value_name = "0/1/2", default_value_t = 0, value_parser = clap::value_parser!(u8).range(0..=2), help = "the QoS of the message")]
     pub qos: u8,
     #[arg(short = 'r', long, help = "send a retained message")]
@@ -269,19 +289,6 @@ pub struct PublishProps {
     pub content_type: Option<String>,
     #[arg(long = "user-properties", value_name = "USERPROPERTIES", num_args = 1.., action = ArgAction::Append, help = "the user properties of MQTT 5.0 (e.g. -up \"name: mqttx cli\")")]
     pub user_properties: Vec<String>,
-    #[arg(
-        long,
-        value_name = "PATH",
-        help = "read the entire message body from a file"
-    )]
-    pub file_read: Option<PathBuf>,
-    #[arg(
-        short = 'S',
-        long = "payload-size",
-        value_name = "SIZE",
-        help = "generate a random payload of specified size (e.g., 1KB, 512B, 2MB); ignored if -m, -s, -M, or --file-read is present"
-    )]
-    pub payload_size: Option<String>,
 }
 
 impl PublishProps {
@@ -499,6 +506,24 @@ pub struct BenchPubCmd {
     #[arg(long, value_name = "NUMBER", value_parser = clap::value_parser!(u16).range(1..), help = "items per packet (-bi, requires -b). Send batches of 100 items by default. -L counts packets")]
     pub batch_items: Option<u16>,
     #[command(flatten)]
+    pub schedule: PublishSchedule,
+    #[arg(short = 't', long, value_parser = crate::arguments::publish_topic, value_name = "TOPIC", required = true, help = "the message topic, support %u (username), %c (client id), %i (index) variables")]
+    pub topic: String,
+    #[arg(
+        short = 'm',
+        long,
+        value_name = "BODY",
+        default_value = "Hello From MQTTX CLI",
+        help = "the message body"
+    )]
+    pub message: String,
+    #[command(flatten)]
+    pub props: PublishProps,
+}
+
+#[derive(Args, Debug)]
+pub struct PublishSchedule {
+    #[command(flatten)]
     pub bench: BenchOpts,
     #[arg(
         long = "message-interval",
@@ -517,16 +542,6 @@ pub struct BenchPubCmd {
     pub limit: u64,
     #[arg(long = "max-inflight", value_name = "NUMBER", default_value_t = 1000, value_parser = clap::value_parser!(u32).range(1..=65535), help = "the maximum number of unacknowledged messages per connection (1-65535)")]
     pub max_inflight: u32,
-    #[arg(short = 't', long, value_parser = crate::arguments::publish_topic, value_name = "TOPIC", required = true, help = "the message topic, support %u (username), %c (client id), %i (index) variables")]
-    pub topic: String,
-    #[arg(
-        short = 'm',
-        long,
-        value_name = "BODY",
-        default_value = "Hello From MQTTX CLI",
-        help = "the message body"
-    )]
-    pub message: String,
     #[arg(
         short = 'v',
         long,
@@ -543,8 +558,6 @@ pub struct BenchPubCmd {
     pub keepalive: u16,
     #[arg(long = "conn-user-properties", value_name = "USERPROPERTIES", num_args = 1.., action = ArgAction::Append, help = "the connect user properties of MQTT 5.0 (e.g. -up \"name: mqttx cli\")")]
     pub conn_user_properties: Vec<String>,
-    #[command(flatten)]
-    pub props: PublishProps,
     #[command(flatten)]
     pub common: Common,
 }

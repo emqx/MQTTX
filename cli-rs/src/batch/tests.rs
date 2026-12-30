@@ -141,7 +141,7 @@ fn metadata_precedes_budget_and_count_checks() {
 async fn packet_budget_includes_count_width_and_remaining_length_vbi() {
     let cli = Cli::try_parse_from(["mqttx", "pub", "-t", "demo/topic", "-q", "1", "-b"]).unwrap();
     let Cmd::Pub(mut c) = cli.cmd else { panic!() };
-    let opts = publish_options(&c.props, true).unwrap();
+    let opts = publish_options(&c.props.delivery, true).unwrap();
     c.message = vec![String::new(); 10];
     let data = publish::Outgoing::read(&c).await.unwrap();
     let sizes = |data: &publish::Outgoing, c: &crate::cli::PubCmd, limit| {
@@ -154,7 +154,7 @@ async fn packet_budget_includes_count_width_and_remaining_length_vbi() {
     c.message = vec!["x".repeat(76), String::new()];
     let data = publish::Outgoing::read(&c).await.unwrap();
     assert_eq!(sizes(&data, &c, 130).unwrap(), [1, 1]);
-    c.props.retain = true;
+    c.props.delivery.retain = true;
     assert!(sizes(&data, &c, 130).unwrap_err().contains("131 bytes"));
     assert_eq!(sizes(&data, &c, 131).unwrap(), [2]);
 }
