@@ -17,6 +17,7 @@ import MessageService from '@/database/services/MessageService'
 import { StreamDataExporter } from '@/main/streamExportData'
 import { Container } from 'typedi'
 import { CollectionBackup } from '@/utils/connectionBackup'
+import { writeAgentFields } from '@/utils/ai/agent/connectionFields'
 import YAML from 'js-yaml'
 import Excel from 'xlsx'
 import ImportData from '@/components/ImportData.vue'
@@ -310,6 +311,25 @@ describe('Desktop connection backup (native SQLite)', () => {
     expect(tree[0].id).to.equal('nested')
     expect(tree[0].children.map((item) => item.id)).to.deep.equal(['root'])
     expect(await target.getTreeRepository(CollectionEntity).findAncestors(tree[0])).to.have.lengthOf(1)
+  })
+
+  it('removes every property of a will that the Agent removes', async () => {
+    const properties = { contentType: 'text/plain', responseTopic: 'reply', correlationData: 'private-value' }
+    const will = {
+      id: 'will',
+      lastWillTopic: 'will',
+      lastWillPayload: 'x',
+      lastWillQos: 1 as QoS,
+      lastWillRetain: true,
+    }
+    expect(await targetService.import([{ ...connection('c1'), will: { ...will, properties } }])).to.equal('ok')
+    const saved = (await targetService.get('c1'))!
+    expect(saved.will!.properties).to.include(properties)
+
+    const removed = await targetService.update('c1', writeAgentFields(saved, { will: null }))
+    const restored = await targetService.update('c1', writeAgentFields(removed!, { will: { topic: 'new' } }))
+    expect(restored!.will).to.include({ id: 'will', lastWillTopic: 'new', lastWillPayload: '' })
+    expect(Object.values(restored!.will!.properties!).filter(Boolean)).to.deep.equal([])
   })
 
   it('restores an older snapshot whose will is no longer owned by a connection', async () => {

@@ -16,11 +16,11 @@
         v-if="mode === 'full' && conversationTitle"
         class="conv-title"
         :title="conversationTitle"
-        @dblclick="$emit('rename')"
+        @dblclick="$emit('rename', activeId)"
         >{{ conversationTitle }}</span
       >
     </div>
-    <div class="actions">
+    <div class="actions" :class="{ 'history-open': historyOpen }">
       <button
         v-if="canExport"
         type="button"
@@ -32,16 +32,42 @@
       >
         <i class="el-icon-download"></i>
       </button>
-      <button
+      <!-- A mouse click leaves the focus where it was, so no focus ring appears on the button and Esc still works -->
+      <el-popover
         v-if="mode === 'float'"
-        type="button"
-        class="icon-btn"
-        :data-tip="$t('agent.history')"
-        :aria-label="$t('agent.history')"
-        @click.stop="$emit('history')"
+        ref="history"
+        :value="historyOpen"
+        trigger="manual"
+        placement="bottom-end"
+        transition="el-zoom-in-top"
+        popper-class="history-popover"
+        :append-to-body="false"
+        @mousedown.native.prevent
+        @after-leave="historyRendered = false"
+        @hook:destroyed="historyRendered = false"
       >
-        <i class="el-icon-time"></i>
-      </button>
+        <agent-conversation-list
+          v-if="historyRendered"
+          :conversations="conversations"
+          :active-id="activeId"
+          :running-id="runningId"
+          @select="selectConversation"
+          @rename="$emit('rename', $event)"
+          @delete="$emit('delete', $event)"
+        />
+        <button
+          slot="reference"
+          type="button"
+          class="icon-btn"
+          :data-tip="$t('agent.history')"
+          :aria-label="$t('agent.history')"
+          :aria-expanded="String(historyOpen)"
+          data-test="history"
+          @click="setHistoryOpen(!historyOpen)"
+        >
+          <i class="el-icon-time"></i>
+        </button>
+      </el-popover>
       <button
         v-if="mode === 'float' || sidebarCollapsed"
         type="button"
@@ -50,7 +76,7 @@
         :aria-label="$t('agent.newChat')"
         @click="$emit('new-chat')"
       >
-        <i class="el-icon-chat-dot-square"></i>
+        <i class="el-icon-circle-plus-outline"></i>
       </button>
       <button
         type="button"
@@ -69,7 +95,7 @@
             "
             fill="none"
             stroke="currentColor"
-            stroke-width="1.4"
+            stroke-width="1.6"
           />
         </svg>
       </button>
@@ -87,13 +113,67 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop } from 'vue-property-decorator'
+import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
+import AgentConversationList from './AgentConversationList.vue'
+import type { ConversationLike } from './AgentConversationList.vue'
 
-@Component
+@Component({ components: { AgentConversationList } })
 export default class AgentHeader extends Vue {
   @Prop({ default: 'float' }) readonly mode!: 'float' | 'full'
   @Prop({ default: '' }) readonly conversationTitle!: string
   @Prop({ default: false }) readonly sidebarCollapsed!: boolean
   @Prop({ default: false }) readonly canExport!: boolean
+  @Prop({ default: false }) readonly historyOpen!: boolean
+  @Prop({ default: () => [] }) readonly conversations!: ConversationLike[]
+  @Prop({ default: null }) readonly activeId!: string | null
+  @Prop({ default: null }) readonly runningId!: string | null
+
+  /** Stays true until the closing animation ends, so the list does not vanish before its popover */
+  private historyRendered = false
+
+  private setHistoryOpen(open: boolean) {
+    this.$emit('update:historyOpen', open)
+  }
+
+  private selectConversation(id: string) {
+    this.setHistoryOpen(false)
+    this.$emit('select', id)
+  }
+
+  @Watch('historyOpen')
+  private onHistoryOpenChange(open: boolean) {
+    this.stopHistoryListeners()
+    if (!open) return
+    this.historyRendered = true
+    document.addEventListener('click', this.onDocumentClick)
+    // Captured, so Esc closes the list before the panel handles it and closes the whole window
+    document.addEventListener('keydown', this.onDocumentKeydown, true)
+  }
+
+  private stopHistoryListeners() {
+    document.removeEventListener('click', this.onDocumentClick)
+    document.removeEventListener('keydown', this.onDocumentKeydown, true)
+  }
+
+  /** The rename and delete dialogs belong to the list: using them keeps it open, and Esc closes only them */
+  private isInDialog(event: Event): boolean {
+    return !!(event.target as HTMLElement).closest?.('.el-message-box__wrapper')
+  }
+
+  private onDocumentClick(event: MouseEvent) {
+    const history = (this.$refs.history as Vue | undefined)?.$el
+    if (history?.contains(event.target as Node) || this.isInDialog(event)) return
+    this.setHistoryOpen(false)
+  }
+
+  private onDocumentKeydown(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || this.isInDialog(event)) return
+    event.stopPropagation()
+    this.setHistoryOpen(false)
+  }
+
+  beforeDestroy() {
+    this.stopHistoryListeners()
+  }
 }
 </script>

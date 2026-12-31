@@ -4,6 +4,7 @@ import { IPublishPacket, MqttClient } from 'mqtt'
 import type { AIModel } from '@/types/agent'
 import type { BatchStorageMode } from '@/utils/data'
 import type { AgentReasoning } from '@/utils/ai/reasoning'
+import type { AgentInstructions } from '@/utils/ai/agent/instructions'
 
 declare global {
   type $TSFixed = any
@@ -117,6 +118,9 @@ declare global {
     agentPermissionMode: 'ask' | 'auto'
     agentMaxSteps: number
     agentReasoning: AgentReasoning
+    agentThinkingDisplay: 'normal' | 'verbose'
+    agentSuggestion: boolean
+    agentInstructions: AgentInstructions
     openAIAPIHost: string
     openAIAPIKey: string
     model: AIModel

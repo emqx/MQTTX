@@ -118,7 +118,8 @@ export default class Connections extends Vue {
     }
     const { connectionService } = useServices()
     const res = await connectionService.get(id)
-    if (res) {
+    // The user can open another connection while this one loads
+    if (res && id === this.connectionId) {
       this.currentConnection = res
     }
   }

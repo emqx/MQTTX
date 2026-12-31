@@ -703,6 +703,21 @@ describe('agent tools — settings', () => {
     expect(result.updated).to.deep.equal({ maxReconnectTimes: 20, maxPayloadDisplaySize: 32768 })
   })
 
+  it('should turn on Batch publishing and change its limits', async () => {
+    const spies = makeSpies()
+    const tools = createSettingsTools(makeDeps(spies))
+    await tools.update_settings.execute!(
+      { batchPublishEnabled: true, batchMaxItems: 500, batchMaxBytes: 131072 } as any,
+      {} as any,
+    )
+
+    expect(spies.dispatched).to.deep.equal([
+      { type: 'SET_BATCH_PUBLISH_ENABLED', payload: { batchPublishEnabled: true } },
+      { type: 'SET_BATCH_MAX_ITEMS', payload: { batchMaxItems: 500 } },
+      { type: 'SET_BATCH_MAX_BYTES', payload: { batchMaxBytes: 131072 } },
+    ])
+  })
+
   it('should change the language and send the language IPC', async () => {
     const spies = makeSpies()
     const tools = createSettingsTools(makeDeps(spies))
@@ -728,7 +743,12 @@ describe('agent tools — settings', () => {
   it('should reject out-of-range numbers without changing anything', async () => {
     const spies = makeSpies()
     const tools = createSettingsTools(makeDeps(spies))
-    for (const input of [{ maxReconnectTimes: 0 }, { maxPayloadDisplaySize: 10 }]) {
+    for (const input of [
+      { maxReconnectTimes: 0 },
+      { maxPayloadDisplaySize: 10 },
+      { batchMaxItems: 65536 },
+      { batchMaxBytes: 1023 },
+    ]) {
       let error: unknown
       try {
         await tools.update_settings.execute!(input as any, {} as any)
@@ -750,6 +770,7 @@ describe('agent tools — settings', () => {
       { agentPermissionMode: 'auto' },
       { enableAgent: false },
       { logLevel: 'debug' },
+      { batchStorageMode: 'summary' },
       { nope: 1 },
     ]) {
       let error: unknown

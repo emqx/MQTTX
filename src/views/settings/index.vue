@@ -256,7 +256,7 @@
       <div class="settings-title">{{ $t('settings.advanced') }}</div>
       <el-divider></el-divider>
 
-      <el-row class="settings-item" type="flex" justify="space-between">
+      <el-row class="settings-item" type="flex" justify="space-between" align="middle">
         <el-col :span="20">
           <label>{{ $t('log.logLevel') }}</label>
           <el-tooltip placement="top" :effect="currentTheme !== 'light' ? 'light' : 'dark'" :open-delay="500">
@@ -359,7 +359,7 @@
         <el-col :span="4">
           <el-switch
             :value="batchPublishEnabled"
-            active-color="#13ce66"
+            active-color="var(--color-action-green)"
             inactive-color="#A2A9B0"
             @change="handleBatchPublishEnabledChange"
           />
@@ -638,11 +638,39 @@
       </template>
 
       <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+        <el-col :span="20">
+          <label>{{ $t('settings.agentThinkingDisplay') }}</label>
+          <el-tooltip
+            placement="top"
+            :effect="currentTheme !== 'light' ? 'light' : 'dark'"
+            :open-delay="500"
+            :content="$t('settings.agentThinkingDisplayDesc')"
+          >
+            <a href="javascript:;" class="icon-oper"><i class="el-icon-warning-outline"></i></a>
+          </el-tooltip>
+        </el-col>
+        <el-col :span="4">
+          <el-select
+            class="settings-options"
+            size="mini"
+            :value="agentThinkingDisplay"
+            :disabled="!enableAgent"
+            @change="actionSetAgentThinkingDisplay({ agentThinkingDisplay: $event })"
+          >
+            <el-option value="normal" :label="$t('settings.agentThinkingDisplayNormal')" />
+            <el-option value="verbose" :label="$t('settings.agentThinkingDisplayVerbose')" />
+          </el-select>
+        </el-col>
+      </el-row>
+      <el-divider></el-divider>
+
+      <el-row class="settings-item" type="flex" justify="space-between" align="middle">
         <el-col :span="18">
           <label>{{ $t('settings.agentPermissionMode') }}</label>
         </el-col>
         <el-col :span="6">
           <el-select
+            class="settings-options"
             size="mini"
             :value="agentPermissionMode"
             :disabled="!enableAgent"
@@ -668,6 +696,32 @@
             :disabled="!enableAgent"
             @change="handleMaxStepsChange"
           ></el-input-number>
+        </el-col>
+      </el-row>
+      <el-divider></el-divider>
+
+      <AgentInstructionsSettings :disabled="!enableAgent" />
+
+      <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+        <el-col :span="20">
+          <label>{{ $t('settings.agentSuggestion') }}</label>
+          <el-tooltip
+            placement="top"
+            :effect="currentTheme !== 'light' ? 'light' : 'dark'"
+            :open-delay="500"
+            :content="$t('settings.agentSuggestionDesc')"
+          >
+            <a href="javascript:;" class="icon-oper"><i class="el-icon-warning-outline"></i></a>
+          </el-tooltip>
+        </el-col>
+        <el-col :span="4">
+          <el-switch
+            :value="agentSuggestion"
+            :disabled="!enableAgent"
+            active-color="var(--color-action-green)"
+            inactive-color="#A2A9B0"
+            @change="actionSetAgentSuggestion({ agentSuggestion: $event })"
+          />
         </el-col>
       </el-row>
       <el-divider></el-divider>
@@ -711,6 +765,7 @@ import { BATCH_SUMMARY_ITEMS, BATCH_SUMMARY_BYTES } from '@/utils/batchPayload'
 import { formatBytes } from '@/utils/formatter'
 
 import { applyLangChange, applyThemeChange, themeFromOs } from '@/utils/settingsEffects'
+import AgentInstructionsSettings from '@/components/agent/AgentInstructionsSettings.vue'
 import AgentReasoningOptions from '@/components/agent/AgentReasoningOptions.vue'
 import MCPSettings from '@/components/agent/MCPSettings.vue'
 import PayloadSizeControl from '@/components/PayloadSizeControl.vue'
@@ -724,6 +779,7 @@ import AiProviderIcon from '@/components/AiProviderIcon.vue'
     MCPSettings,
     PayloadSizeControl,
     AiProviderIcon,
+    AgentInstructionsSettings,
     AgentReasoningOptions,
   },
   directives: {
@@ -763,6 +819,10 @@ export default class Settings extends Vue {
   }) => void
   @Action('SET_AGENT_MAX_STEPS') private actionSetAgentMaxSteps!: (payload: { agentMaxSteps: number }) => void
   @Action('SET_AGENT_REASONING') private actionSetAgentReasoning!: (payload: { agentReasoning: AgentReasoning }) => void
+  @Action('SET_AGENT_THINKING_DISPLAY') private actionSetAgentThinkingDisplay!: (payload: {
+    agentThinkingDisplay: App['agentThinkingDisplay']
+  }) => void
+  @Action('SET_AGENT_SUGGESTION') private actionSetAgentSuggestion!: (payload: { agentSuggestion: boolean }) => void
 
   @Action('SET_BATCH_PUBLISH_ENABLED') private actionBatchPublishEnabled!: (payload: {
     batchPublishEnabled: boolean
@@ -784,6 +844,8 @@ export default class Settings extends Vue {
   @Getter('enableAgent') private enableAgent!: boolean
   @Getter('agentPermissionMode') private agentPermissionMode!: PermissionMode
   @Getter('agentMaxSteps') private agentMaxSteps!: number
+  @Getter('agentThinkingDisplay') private agentThinkingDisplay!: App['agentThinkingDisplay']
+  @Getter('agentSuggestion') private agentSuggestion!: boolean
   @Getter('agentReasoning') private agentReasoning!: AgentReasoning
   @Getter('openAIAPIHost') private openAIAPIHost!: string
   @Getter('openAIAPIKey') private openAIAPIKey!: string
@@ -1167,7 +1229,7 @@ export default class Settings extends Vue {
     margin-bottom: 56px;
   }
 
-  // The MCP section renders its own rows inside this view, so they need ::v-deep.
+  // Some sections render their own rows inside this view, so they need ::v-deep.
   ::v-deep .el-divider--horizontal {
     margin: 15px 0;
   }
@@ -1177,10 +1239,8 @@ export default class Settings extends Vue {
     margin-bottom: -5px;
   }
 
-  .settings-item {
-    label {
-      color: var(--color-text-title);
-    }
+  ::v-deep .settings-item label {
+    color: var(--color-text-title);
   }
 
   ::v-deep .el-col-4,
@@ -1195,19 +1255,29 @@ export default class Settings extends Vue {
     gap: 8px;
   }
 
-  .settings-options {
-    ::v-deep .el-input__inner {
+  ::v-deep .settings-options {
+    max-width: 100%;
+
+    .el-input__inner {
+      // As wide as the chosen option, up to the width of the column
+      field-sizing: content;
+      width: auto;
+      min-width: 108px;
+      max-width: 100%;
       border: none;
       background: transparent;
       font-size: $font-size--body;
       color: var(--color-text-default);
+      // Without a border, the text and the arrow are what lines up with the other rows
+      text-align: right;
+      padding-right: 22px;
     }
 
-    &.el-select {
-      width: 108px;
+    .el-input__suffix {
+      right: -5px;
     }
 
-    &.el-select ::v-deep .el-input .el-select__caret {
+    &.el-select .el-input .el-select__caret {
       color: var(--color-text-default);
     }
   }

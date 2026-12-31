@@ -14,6 +14,8 @@ import { buildReasoningCallOptions } from '@/utils/ai/reasoning'
 import type { AgentReasoning } from '@/utils/ai/reasoning'
 import { COMPACT_THRESHOLD, estimateTokens, getContextWindow, trimToolResults } from '@/utils/ai/agent/contextBudget'
 import compactPrompt from '@/utils/ai/prompts/compact.txt'
+import followUpPrompt from '@/utils/ai/prompts/followUp.txt'
+import { cleanFollowUp, followUpTranscript } from '@/utils/ai/agent/followUps'
 import { loadMCPTools } from '@/utils/ai/mcp/MCPUtils'
 import {
   applyStreamPart,
@@ -28,7 +30,7 @@ import {
 import { AgentContextUsage, AgentMessage, AIModel } from '@/types/agent'
 import { ApprovalDecision, ApprovalGate, PermissionMode, WaitingState, withApproval } from '@/utils/ai/agent/approval'
 import { AgentToolDeps } from '@/utils/ai/agent/tools/types'
-import { AGENT_ALWAYS_ASK_TOOLS, AGENT_WRITE_TOOLS, createMQTTTools } from '@/utils/ai/agent/tools'
+import { AGENT_ALWAYS_ASK_TOOLS, AGENT_WRITE_TOOLS, createMQTTTools, visibleTools } from '@/utils/ai/agent/tools'
 import { buildAppContext, renderAppContext } from '@/utils/ai/agent/tools/appContext'
 
 const normalizeHost = (url?: string): string => (url ? url.toLowerCase().replace(/\/+$/, '') : '')
@@ -81,7 +83,6 @@ export class MQTTXAgent {
   private abortController: AbortController | null = null
 
   // Callback handlers
-  public onStreamStart: (() => void) | null = null
   public onUpdate: ((responseMessage: AgentMessage) => void) | null = null
   /** Token usage of the last finished step, for the context meter and breakdown popover */
   public onUsage: ((usage: AgentContextUsage) => void) | null = null
@@ -104,7 +105,6 @@ export class MQTTXAgent {
     allowedTools: Set<string>
     maxSteps: number
     reasoning: AgentReasoning
-    onStreamStart?: () => void
     onUpdate?: (responseMessage: AgentMessage) => void
     onUsage?: (usage: AgentContextUsage) => void
     onError?: (error: unknown, partialMessage: AgentMessage) => void
@@ -120,7 +120,6 @@ export class MQTTXAgent {
     this.allowedTools = options.allowedTools
     this.maxSteps = options.maxSteps
     this.reasoning = options.reasoning
-    this.onStreamStart = options.onStreamStart || null
     this.onUpdate = options.onUpdate || null
     this.onUsage = options.onUsage || null
     this.onError = options.onError || null
@@ -158,16 +157,46 @@ export class MQTTXAgent {
   }
 
   /**
-   * The provider client of the current settings, for both the replies and the summary call
+   * Writes the message the user would most likely send next, with the same model and without thinking.
+   * `abort()` cancels it like a reply.
+   *
+   * @param messages The conversation, ending with the latest reply
    */
-  private async createModel() {
+  public async suggestFollowUp(messages: AgentMessage[]): Promise<string> {
+    const controller = new AbortController()
+    this.abortController = controller
+    const { model, reasoningOptions } = await this.createModel('none')
+    const { text } = await generateText({
+      model,
+      system: followUpPrompt,
+      prompt: followUpTranscript(messages),
+      abortSignal: controller.signal,
+      // Not worth a second try
+      maxRetries: 0,
+      ...reasoningOptions,
+    })
+    return cleanFollowUp(text)
+  }
+
+  /**
+   * The provider client of the current settings, for the replies and the one-off calls
+   *
+   * @param reasoning The strength `reasoningOptions` asks for
+   */
+  private async createModel(reasoning = this.reasoning) {
     // An Azure deployment id carries a `deployment-` prefix that the provider does not take
     const isAzure = this.model.includes('deployment-')
     const actualModel = (isAzure ? this.model.replace('deployment-', '') : this.model) as AIModel
     const providerType = this.determineProviderType(actualModel, this.openAIAPIHost, isAzure)
     return {
       actualModel,
-      providerType,
+      // The strength is one unified AI SDK option; each provider package maps it to its own field
+      reasoningOptions: buildReasoningCallOptions({
+        reasoning,
+        provider: providerType,
+        modelSupportsReasoning: supportsReasoning(actualModel),
+        efforts: getReasoningEfforts(actualModel),
+      }),
       model: getModelProvider({
         model: actualModel,
         baseURL: this.openAIAPIHost,
@@ -228,16 +257,7 @@ export class MQTTXAgent {
    * @param tools Tools the model can call
    */
   private async createAgent(instructions: string, tools: ToolSet) {
-    const { model, actualModel, providerType } = await this.createModel()
-
-    // The strength is one unified AI SDK option; each provider package maps it to its own field
-    const reasoningOptions = buildReasoningCallOptions({
-      reasoning: this.reasoning,
-      provider: providerType,
-      modelSupportsReasoning: supportsReasoning(actualModel),
-      efforts: getReasoningEfforts(actualModel),
-    })
-
+    const { model, actualModel, reasoningOptions } = await this.createModel()
     const window = getContextWindow(actualModel)
 
     return new ToolLoopAgent({
@@ -257,7 +277,11 @@ export class MQTTXAgent {
           typeof inputTokens === 'number' && typeof outputTokens === 'number'
             ? inputTokens + outputTokens
             : estimateTokens(messages)
-        return tokens > window * COMPACT_THRESHOLD ? { messages: trimToolResults(messages) } : undefined
+        return {
+          // Checked before every step, so a setting the reply has just changed already counts
+          activeTools: visibleTools(tools, this.deps.store.getters),
+          messages: tokens > window * COMPACT_THRESHOLD ? trimToolResults(messages) : undefined,
+        }
       },
       ...reasoningOptions,
       temperature: 0.5,
@@ -276,7 +300,6 @@ export class MQTTXAgent {
       content: '',
       parts: [],
     }
-    let isFirstChunk = true
     let lastFinishReason: string | undefined
 
     const controller = new AbortController()
@@ -284,7 +307,8 @@ export class MQTTXAgent {
 
     try {
       const [instructions, tools] = await Promise.all([
-        loadSystemPrompt(this.currentLang),
+        // Read for every reply, so a changed text applies from the next message
+        loadSystemPrompt(this.currentLang, this.deps.store.getters.agentInstructions),
         this.buildTools(responseMessage),
       ])
       const appContext = renderAppContext(buildAppContext(this.deps))
@@ -337,12 +361,6 @@ export class MQTTXAgent {
           }
         }
 
-        if (isFirstChunk) {
-          isFirstChunk = false
-          if (this.onStreamStart) {
-            this.onStreamStart()
-          }
-        }
         if (this.onUpdate) {
           this.onUpdate({ ...responseMessage })
         }

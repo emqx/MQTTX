@@ -135,6 +135,14 @@ export default {
     hu: 'Kliens nincs csatlakozva',
     ko: '클라이언트가 연결되어 있지 않습니다',
   },
+  publishConnectionChanged: {
+    zh: '连接已切换，消息未发送',
+    en: 'Another connection was opened, so the message was not sent',
+    tr: 'Başka bir bağlantı açıldığı için mesaj gönderilmedi',
+    ja: '別の接続に切り替わったため、メッセージは送信されませんでした',
+    hu: 'Másik kapcsolat lett megnyitva, ezért az üzenet nem lett elküldve',
+    ko: '다른 연결로 전환되어 메시지를 보내지 않았습니다',
+  },
   persistentSessionUnsubscribe: {
     zh: '持久会话下 Broker 仍保留该订阅，请连接后再取消订阅',
     en: 'The broker keeps this subscription in a persistent session. Connect to unsubscribe',

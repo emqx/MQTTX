@@ -1,10 +1,16 @@
 import type useServices from '@/database/useServices'
 import type { ConnectionBridge } from '../connectionBridge'
 import type { PermissionMode } from '../approval'
+import type { UserFieldName } from '../connectionFields'
 
 export interface CredentialRequest {
   toolCallId: string
-  focus: 'password' | 'tls' | 'default'
+  /** What the user is asked for. Empty when the form only confirms the connection */
+  fields: UserFieldName[]
+  /** The call sets another broker, which does not get the login details of the old one */
+  resetCredentials?: boolean
+  /** The call sets another proxy, and "replaced" also dropped the login details of the old one */
+  newProxy?: 'added' | 'replaced'
   previousName?: string
   changes?: string
 }

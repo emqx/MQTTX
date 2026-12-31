@@ -27,14 +27,15 @@ function createDetailContext(client: MqttClient) {
     client,
     record: {
       ...getDefaultRecord(),
+      id: 'reconnecting',
       name: 'Reconnecting',
       host: '127.0.0.1',
       clientId: 'edit-stops-reconnect-unit-test',
     },
-    reTryConnectTimes: 2,
-    connectLoading: true,
+    connecting: { reconnecting: true },
     $log: { warn: () => {}, info: () => {} },
   }
+  context.setConnecting = detailOptions.methods.setConnecting.bind(context)
   context.forceStopToReconnect = detailOptions.methods.forceStopToReconnect.bind(context)
   context.forceCloseTheConnection = detailOptions.methods.forceCloseTheConnection.bind(context)
   return context
@@ -48,7 +49,7 @@ describe('Desktop connection errors', () => {
   it('lets MQTT.js reconnect after a socket timeout', async () => {
     const client = createMemoryClient(10)
     const context = createDetailContext(client)
-    client.on('error', detailOptions.methods.onError.bind(context))
+    client.on('error', (error) => detailOptions.methods.onError.call(context, error, context))
     try {
       const reconnect = new Promise<void>((resolve, reject) => {
         client.once('reconnect', () => resolve())
@@ -73,7 +74,7 @@ describe('Desktop connection errors', () => {
       context.$emit = () => {}
       context.$log.error = () => {}
       const ended = new Promise<void>((resolve) => client.once('end', () => resolve()))
-      detailOptions.methods.onError.call(context, Object.assign(new Error('Connection error'), { code }))
+      detailOptions.methods.onError.call(context, Object.assign(new Error('Connection error'), { code }), context)
       await ended
     })
   }
@@ -93,8 +94,7 @@ describe('Desktop editing a connection stops its background reconnect', () => {
     expect(client.disconnecting).to.equal(true)
     expect(client.reconnecting).to.equal(false)
     await ended
-    expect(detailContext.connectLoading).to.equal(false)
-    expect(detailContext.reTryConnectTimes).to.equal(0)
+    expect(detailContext.connecting.reconnecting).to.equal(false)
   })
 
   it('does not stop the client when oper changes to create', async () => {

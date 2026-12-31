@@ -6,7 +6,7 @@ Coverage baseline: repository `cli/src/index.ts` and handlers. All registered ex
 
 | Command | Guidance |
 | --- | --- |
-| `conn`, `pub`, `sub` | [Workflows](workflows.md), [connections](connections.md), [MQTT features](mqtt-features.md), [payloads](payloads.md) |
+| `conn`, `pub`, `sub` | [Workflows](workflows.md), [connections](connections.md), [MQTT features](mqtt-features.md), [payloads](payloads.md), [batches](batches.md) |
 | `bench conn`, `bench pub`, `bench sub` | [Benchmarks](benchmarks-and-simulation.md) |
 | `simulate`, `ls --scenarios` | [Simulation and discovery](benchmarks-and-simulation.md) |
 | `init`, `check`, `update` (from v1.13.3) | [Configuration and utilities](configuration.md) |
@@ -82,6 +82,11 @@ Coverage baseline: repository `cli/src/index.ts` and handlers. All registered ex
 | `--protobuf-message-name` | `pub`, `sub` | [Usage](payloads.md) |
 | `--avsc-path` | `pub`, `sub` | [Usage](payloads.md) |
 | `--payload-size` | `pub`, `bench pub` | [Usage](payloads.md) |
+| `--batch` | `pub`, `sub`, `bench pub`, `bench sub` (Node CLI only) | [Usage](batches.md) |
+| `--batch-max-items` | `pub`, `sub` (Node CLI only) | [Usage](batches.md) |
+| `--batch-max-bytes` | `pub`, `sub` (Node CLI only) | [Usage](batches.md) |
+| `--batch-negotiate` | `pub`, `bench pub` (Node CLI only) | [Usage](batches.md) |
+| `--batch-items` | `bench pub` (Node CLI only) | [Usage](batches.md) |
 | `--no_local` | `sub`, `bench sub` | [Usage](mqtt-features.md) |
 | `--retain-as-published` | `sub`, `bench sub` | [Usage](mqtt-features.md) |
 | `--retain-handling` | `sub`, `bench sub` | [Usage](mqtt-features.md) |
@@ -94,7 +99,8 @@ Coverage baseline: repository `cli/src/index.ts` and handlers. All registered ex
 | `--interval` | `bench conn`, `bench pub`, `bench sub`, `simulate` | [Usage](benchmarks-and-simulation.md) |
 | `--message-interval` | `bench pub`, `simulate` | [Usage](benchmarks-and-simulation.md) |
 | `--limit` | `bench pub`, `simulate` | [Usage](benchmarks-and-simulation.md) |
-| `--split` | `bench pub` (Node CLI only) | [Usage](benchmarks-and-simulation.md) |
+| `--max-inflight` | `bench pub`, `simulate` | [Usage](benchmarks-and-simulation.md) |
+| `--split` | `bench pub`, `pub` with `--batch` (Node CLI only) | [Usage](benchmarks-and-simulation.md) |
 | `--scenario` | `simulate` | [Usage](benchmarks-and-simulation.md) |
 | `--file` | `simulate` | [Usage](benchmarks-and-simulation.md) |
 | `--scenarios` | `ls` | [Usage](benchmarks-and-simulation.md) |
@@ -115,5 +121,7 @@ The specialized guides explain alternatives. Do not work around these limitation
 When updating this skill for a new release, compare command registration and installed help with this table, then inspect the affected handlers before changing examples. Recheck the caveats instead of carrying them forward as universal rules. Validate commands against a local broker with explicit bounds and no operational topics; record which combinations were actually exercised. Documentation coverage and live interoperability coverage are separate.
 
 Validation baseline for this revision: the official Linux x64 CLI 1.13.0 and isolated Mosquitto 2.0.22 listeners. Live checks exercised MQTT 3.1/3.1.1/5.0, TLS and mTLS, WebSocket headers, password authentication through an options file, all six format choices, Protobuf/Avro, random payloads, stdin and file input, piped/TTY line modes, numbered file saving and append delimiters, MQTT 5 publication/subscription properties, retained-message clearing, persistent-session delivery, delayed wills, all three benchmark commands, file splitting, all four bundled scenarios, a custom generator, YAML save/load, and `check`. The first-phase checks also verified deadlines, clean-stream parsing and cleanup.
+
+Batch publishing was checked separately with CLI 1.14.1 and EMQX 6.3.3: MQTT 5.0 and 3.1.1 round trips, splitting by item limit, piped input, a custom separator, hex items, retained batches, clean output, rejected packets and options, and `bench pub`/`bench sub`. A broker that accepts `--batch-negotiate` was not available.
 
 SCRAM against an enhanced-auth broker, service-specific ALPN, WSS, interactive `init` completion, and macOS/Windows execution were not live-validated here. Their workflows and flag availability were checked against source/help. Confirm these in the target environment and do not report interoperability success from syntax checks alone. Session/will validation used a separate anonymous single-listener broker after the combined authentication-listener fixture did not deliver those messages; broker configuration is part of the evidence, not a CLI defect diagnosis.

@@ -6,6 +6,7 @@ import { runInNewContext } from 'vm'
 import Vue from 'vue'
 import * as data from '@/utils/data'
 import * as reasoning from '@/utils/ai/reasoning'
+import * as instructions from '@/utils/ai/agent/instructions'
 import * as settings from '@/utils/settings'
 
 const ts = __non_webpack_require__(resolve('node_modules/typescript'))
@@ -67,6 +68,7 @@ describe('shared settings across renderer lifetimes', () => {
       log4js: { getLogger: () => ({ level: 'info' }) },
       '@/utils/data': data,
       '@/utils/ai/reasoning': reasoning,
+      '@/utils/ai/agent/instructions': instructions,
       '@/utils/settings': settings,
       '@/database/useServices': () => ({
         settingService: { update: async (payload: unknown) => persisted.push(payload) },

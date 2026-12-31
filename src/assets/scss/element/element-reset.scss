@@ -263,6 +263,10 @@
       color: var(--color-text-light);
     }
   }
+  &.is-disabled .el-textarea__inner {
+    border-color: var(--color-border-default);
+    background-color: var(--color-bg-normal);
+  }
 }
 
 /* Input Number */

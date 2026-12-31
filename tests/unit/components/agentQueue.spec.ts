@@ -55,12 +55,33 @@ const createPanel = () => {
     buildDeps: () => ({}),
     initializeAgent(model?: string) {
       const agent = methods.initializeAgent.call(this, model)
-      agent.generateResponse = () => agent.onStreamStart()
+      agent.generateResponse = async () => undefined
       return agent
     },
   }
   return { panel, sent, errors, warnings, composer }
 }
+
+describe('Agent reply in the list', () => {
+  it('swaps the streamed copy for the saved reply in one step', async () => {
+    const { panel } = createPanel()
+    const originalGet = Container.get
+    const shown = () => [panel.messages.length, Boolean(panel.streamingMessage)]
+    const seen: unknown[] = []
+    try {
+      ;(Container as any).get = () => ({ create: async () => undefined, touch: async () => seen.push(shown()) })
+      await panel.generateAIResponse()
+      panel.streamingMessage = { parts: [{ type: 'text', text: 'Done' }] }
+      await panel.aiAgent.onComplete({ conversationId: 'A', content: 'Done' })
+    } finally {
+      Container.get = originalGet
+    }
+    expect([...seen, shown()]).to.deep.equal([
+      [0, true],
+      [1, false],
+    ])
+  })
+})
 
 describe('Agent conversation queue', () => {
   it('sends a single queued message per completed reply in FIFO order', async () => {
@@ -197,7 +218,7 @@ describe('Agent conversation queue', () => {
     composer.draft = message('draft B')
     const prompt = panel.requestCredentials(panel.gate, getDefaultRecord(), false, {
       toolCallId: 'login',
-      focus: 'default',
+      fields: [],
     })
     panel.aiAgent.onUsage({ totalTokens: 12, inputTokens: 10, outputTokens: 2 })
     oldAgent.onUsage({ totalTokens: 99 })

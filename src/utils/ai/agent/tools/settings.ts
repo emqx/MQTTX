@@ -1,7 +1,11 @@
 import { z } from 'zod/v4'
 import { tool, ToolSet } from 'ai'
 import {
+  MAX_BATCH_MAX_BYTES,
+  MAX_BATCH_MAX_ITEMS,
   MAX_MAX_PAYLOAD_DISPLAY_SIZE,
+  MIN_BATCH_MAX_BYTES,
+  MIN_BATCH_MAX_ITEMS,
   MIN_MAX_PAYLOAD_DISPLAY_SIZE,
   normalizeMaxPayloadDisplaySize,
 } from '@/utils/data'
@@ -20,6 +24,9 @@ type SettingKey =
   | 'ignoreQoS0Message'
   | 'topicWhitespaceDetection'
   | 'maxPayloadDisplaySize'
+  | 'batchPublishEnabled'
+  | 'batchMaxItems'
+  | 'batchMaxBytes'
 
 /** Settings the agent may change; each maps to the same store action the Settings page uses */
 const WRITABLE: Record<SettingKey, string> = {
@@ -34,11 +41,17 @@ const WRITABLE: Record<SettingKey, string> = {
   ignoreQoS0Message: 'TOGGLE_IGNORE_QOS0_MESSAGE',
   topicWhitespaceDetection: 'TOGGLE_TOPIC_WHITESPACE_DETECTION',
   maxPayloadDisplaySize: 'SET_MAX_PAYLOAD_DISPLAY_SIZE',
+  batchPublishEnabled: 'SET_BATCH_PUBLISH_ENABLED',
+  batchMaxItems: 'SET_BATCH_MAX_ITEMS',
+  batchMaxBytes: 'SET_BATCH_MAX_BYTES',
 }
 
 /**
  * Readable but deliberately not writable: the agent must not change its own reasoning, limits or the
- * running model, enableHardwareAcceleration needs an app restart, and debug logging exposes packets
+ * running model, enableHardwareAcceleration needs an app restart, debug logging exposes packets, and
+ * the "summary" batch storage mode drops message data, which the Settings page confirms with the user.
+ * The reply preset and the custom instructions are in neither list: the system prompt already contains them, and only the
+ * user may change them.
  */
 const READ_ONLY = [
   'agentReasoning',
@@ -47,6 +60,7 @@ const READ_ONLY = [
   'model',
   'enableHardwareAcceleration',
   'logLevel',
+  'batchStorageMode',
 ] as const
 
 /** The language, theme and syncOsTheme keys are applied by their own side effects below */
@@ -74,6 +88,24 @@ const updateSchema = z
       .max(MAX_MAX_PAYLOAD_DISPLAY_SIZE)
       .optional()
       .describe('Bytes shown per payload before truncation (16 KB to 2 MB)'),
+    batchPublishEnabled: z
+      .boolean()
+      .optional()
+      .describe('Batch publishing (experimental), off by default. Turning it on adds the publish_batch tool'),
+    batchMaxItems: z
+      .number()
+      .int()
+      .min(MIN_BATCH_MAX_ITEMS)
+      .max(MAX_BATCH_MAX_ITEMS)
+      .optional()
+      .describe('Maximum messages in one batch, sent or received'),
+    batchMaxBytes: z
+      .number()
+      .int()
+      .min(MIN_BATCH_MAX_BYTES)
+      .max(MAX_BATCH_MAX_BYTES)
+      .optional()
+      .describe('Maximum payload bytes of one batch, sent or received'),
   })
   .strict()
 
@@ -101,8 +133,10 @@ export const createSettingsTools = (deps: AgentToolDeps): ToolSet => ({
     description:
       `Change MQTTX settings. Writable: ${WRITABLE_NAMES}. ` +
       'Cannot be changed: model, agentReasoning, agentPermissionMode and agentMaxSteps (they affect the running ' +
-      'reply or the agent itself) and enableHardwareAcceleration (needs an app restart); ' +
-      'the API key, the API host and enableAgent are never touched. Unknown keys are rejected. ' +
+      'reply or the agent itself), enableHardwareAcceleration (needs an app restart) and batchStorageMode ' +
+      '(can discard message data); ' +
+      'the API key, the API host, enableAgent, the reply preset and the custom instructions are never touched. ' +
+      'Unknown keys are rejected. ' +
       'When the user asks for one of these, ask them to change it on the Settings page.',
     inputSchema: updateSchema,
     execute: async (input) => {

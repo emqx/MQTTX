@@ -9,10 +9,10 @@ import { getDefaultRecord } from '@/utils/mqttUtils'
 import { Container } from 'typedi'
 import ConnectionSelect from '@/components/ConnectionSelect.vue'
 import ConnectionsList from '@/views/connections/ConnectionsList.vue'
-import { tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
+import { bindMessagePipeline, tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
+import { ConnectionBridge } from '@/utils/ai/agent/connectionBridge'
 import { createConnectionTools } from '@/utils/ai/agent/tools/connections'
 import { isConnectionConnected } from '@/utils/ai/agent/mentions'
-import { connectionBridge } from '@/utils/ai/agent/connectionBridge'
 import AgentPanel from '@/components/agent/AgentPanel.vue'
 import Script from '@/views/script/index.vue'
 
@@ -102,27 +102,33 @@ describe('pending and established client lifecycle', () => {
       type.name === 'ConnectionService' ? connectionService : type.name === 'TopicNodeService' ? topicNodeService : {}
     context = new Vue({
       data: () => ({
-        clientReference: Object.freeze({ client: { connected: false, options: {} } }),
+        pendingClients: Object.freeze({}),
         activeConnection: state.activeConnection,
         curConnectionId: 'a',
         record,
-        connectLoading: false,
+        connecting: {},
         disconnectLoding: false,
-        reTryConnectTimes: 0,
         maxReconnectTimes: 10,
         showClientInfo: false,
       }),
-      computed: { client: options.computed.client, clientConnected: options.computed.clientConnected },
+      computed: {
+        client: options.computed.client,
+        clientConnected: options.computed.clientConnected,
+        connectLoading: options.computed.connectLoading,
+      },
       methods: {
         ...Object.fromEntries(
           [
+            'setPendingClient',
+            'clientOf',
+            'setConnecting',
+            'isConnecting',
             'connect',
             'onConnect',
             'onError',
             'onReConnect',
             'onDisconnect',
             'onOffline',
-            'onClose',
             'onMessageArrived',
             'forceCloseTheConnection',
             'cancel',
@@ -135,13 +141,14 @@ describe('pending and established client lifecycle', () => {
         removeActiveConnection: ({ id }: { id: string }) => app.mutations.REMOVE_ACTIVE_CONNECTION(state, id),
         stopTimedSend() {},
         setShowClientInfo() {},
+        resubscribe: async () => {},
         onPacketSent() {},
         onPacketReceived() {},
         notifyMsgWithAgent: (message: string) => errors.push(message),
       },
     })
     context.$log = { info() {}, warn() {}, error() {} }
-    context.$tc = (key: string) => key
+    context.$t = context.$tc = (key: string) => key
     context.$notify = () => {}
     context.$message = { success() {}, warning() {} }
     const router = {
@@ -212,6 +219,182 @@ describe('pending and established client lifecycle', () => {
     expect(state.activeConnection).not.to.have.property('a')
   })
 
+  it('finds the pending client of a connection again after another one was shown', async () => {
+    await context.connect()
+    const shown = context.record
+    context.record = { ...shown, id: 'b' }
+    expect(context.client.connected).to.equal(false)
+    expect(context.client).not.to.equal(fake)
+    context.record = shown
+    expect(context.client).to.equal(fake)
+  })
+
+  it('takes the client from the store once it connected, also on a page that was opened meanwhile', async () => {
+    await context.connect()
+    const page: any = new Vue({
+      data: () => ({ pendingClients: {}, activeConnection: state.activeConnection, record: context.record }),
+      computed: { client: options.computed.client },
+      methods: { clientOf: options.methods.clientOf },
+    })
+    try {
+      expect(page.client).not.to.equal(fake)
+      fake.connected = true
+      fake.emit('connect', { properties: {} })
+      expect(page.client).to.equal(fake)
+      expect(context.pendingClients.a).to.equal(undefined)
+      expect(context.client).to.equal(fake)
+    } finally {
+      page.$destroy()
+    }
+  })
+
+  it('closes only its own connection when another one is shown before the disconnect is complete', async () => {
+    await establish()
+    let closed!: () => void
+    fake.end = (_force: boolean, callback: () => void) => (closed = callback)
+    const other = Object.assign(client(), { connected: true, options: {} })
+    const stopped: string[] = []
+    bindMessagePipeline(fake, () => stopped.push('a'))
+    bindMessagePipeline(other as any, () => stopped.push('b'))
+    context.disconnect()
+    app.mutations.CHANGE_ACTIVE_CONNECTION(state, { id: 'b', client: other as any })
+    context.record = { ...context.record, id: 'b' }
+    context.curConnectionId = 'b'
+    fake.connected = false
+    closed()
+    expect(stopped).to.deep.equal(['a'])
+    expect(state.activeConnection.a).to.include({ client: fake, connected: false })
+    expect(state.activeConnection.b).to.include({ client: other, connected: true })
+  })
+
+  describe('events of a connection that is not shown', () => {
+    let a: any
+    let b: any
+    let asked: string[]
+    let touched: string[]
+    const show = (id: string) => {
+      context.record = { ...context.record, id, name: id, reconnect: true }
+      context.curConnectionId = id
+    }
+    const start = async (id: string) => {
+      show(id)
+      fake = Object.assign(client(), { options: { protocol: 'mqtt', reconnectPeriod: 4000 }, end: fake.end })
+      await context.connect()
+      return fake
+    }
+    const establish = async (id: string) => {
+      const opened = await start(id)
+      opened.connected = true
+      opened.emit('connect', { properties: {} })
+      return opened
+    }
+    const interrupt = (target: any) => {
+      target.connected = false
+      target.emit('close')
+      target.emit('reconnect')
+    }
+
+    beforeEach(async () => {
+      asked = []
+      touched = []
+      context.notifyMsgWithAgent = (_: string, { connection }: any) => asked.push(connection.id)
+      context.setShowClientInfo = (_: boolean, id: string) => touched.push(`panel ${id}`)
+      context.resubscribe = async ({ record }: any) => touched.push(`topics ${record.id}`)
+      context.$on('reload', () => touched.push(`reload ${context.record.id}`))
+      a = await establish('a')
+      b = await establish('b')
+      touched.length = 0
+    })
+
+    afterEach(() => {
+      for (const opened of [a, b]) {
+        tearDownMessagePipeline(opened)
+        opened.removeAllListeners()
+      }
+    })
+
+    it('closes only the connection that failed, and asks the Agent about that one', () => {
+      a.emit('error', new Error('Connection refused: Not authorized'))
+      expect({ a: a.connected, b: b.connected }).to.deep.equal({ a: false, b: true })
+      b.emit('disconnect', { reasonCode: 139 })
+      show('a')
+      b.emit('disconnect', { reasonCode: 139 })
+      expect(asked).to.deep.equal(['a', 'b', 'b'])
+    })
+
+    it('closes the info panel and subscribes the topics of the connection that reconnected', () => {
+      interrupt(a)
+      a.connected = true
+      a.emit('connect', { properties: {} })
+      expect(touched).to.deep.equal(['panel a', 'topics a'])
+      expect(state.activeConnection.a.connected).to.equal(true)
+      interrupt(b)
+      b.connected = true
+      b.emit('connect', { properties: {} })
+      expect(touched).to.deep.equal(['panel a', 'topics a', 'panel b', 'reload b', 'topics b'])
+    })
+
+    it('closes the info panel of the connection that connected, and opens that of the one that disconnected', async () => {
+      Object.assign(context, {
+        setShowClientInfo: options.methods.setShowClientInfo,
+        changeShowClientInfo: (payload: ClientInfo) => app.mutations.SHOW_CLIENT_INFO(state, payload),
+      })
+      state.showClientInfo = {}
+      show('a')
+      a.emit('connect', { properties: {} })
+      show('b')
+      context.disconnect()
+      show('c')
+      const panel = context.showClientInfo
+      await new Promise((resolve) => setTimeout(resolve, 550))
+      expect(state.showClientInfo).to.deep.equal({ a: false, b: true })
+      expect(context.showClientInfo).to.equal(panel)
+    })
+
+    it('lets the shown connection connect while the other one reconnects', async () => {
+      context.disconnect()
+      interrupt(a)
+      expect(context.connectLoading).to.equal(false)
+      b = await establish('b')
+      expect(context.clientConnected).to.equal(true)
+      show('a')
+      expect(context.connectLoading).to.equal(true)
+    })
+
+    it('counts the reconnect attempts of each connection and gives up only the one with too many', () => {
+      for (let attempt = 0; attempt < 6; attempt++) {
+        interrupt(a)
+        interrupt(b)
+      }
+      expect({ a: a.disconnecting, b: b.disconnecting }).to.deep.equal({ a: undefined, b: undefined })
+      b.connected = true
+      b.emit('connect', { properties: {} })
+      for (let attempt = 0; attempt < 5; attempt++) interrupt(a)
+      expect({ a: a.disconnecting, b: b.connected }).to.deep.equal({ a: true, b: true })
+    })
+
+    it('cancels only its own connection when a connect of the Agent times out', async () => {
+      show('c')
+      const c: any = (fake = Object.assign(client(), { options: { protocol: 'mqtt' }, end: fake.end }))
+      const view = options.methods.createConnectionView.call(context)
+      const result = new ConnectionBridge().connect(view, 60).catch((error: Error) => error.message)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      show('b')
+      expect(await result).to.include('timed out')
+      expect({ b: b.connected, c: c.disconnecting }).to.deep.equal({ b: true, c: true })
+    })
+
+    it('deletes the connection the Agent was asked to delete when another one is opened meanwhile', async () => {
+      const end = b.end
+      b.end = (...args: unknown[]) => setTimeout(() => end.apply(b, args), 10)
+      const result: any = tools.delete_connection.execute!({ connectionId: 'b' } as any, {} as any)
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      show('a')
+      expect((await result).deleted).to.equal(true)
+      expect(deleted).to.deep.equal(['b'])
+    })
+  })
+
   it('shows a failed connection as disconnected, allows editing/deletion, and reports it disconnected to Agent tools', async () => {
     await context.connect()
     fake.emit('error', new Error('connect ECONNREFUSED unreachable.invalid'))
@@ -270,40 +453,27 @@ describe('pending and established client lifecycle', () => {
     expect(routes).to.deep.equal(['/recent_connections'])
   })
 
-  it('keeps AgentPanel currentConnected reactive when a raw client connects and disconnects', async () => {
-    const panelOptions = (AgentPanel as any).options
-    const view = options.methods.createConnectionView.call(context)
-    connectionBridge.configure({
-      router: {
-        push: async () => undefined,
-        currentRoute: { path: '/recent_connections/a', query: {}, params: { id: 'a' } },
-      },
-      connectionExists: async () => true,
-    })
-    connectionBridge.register(view)
+  it('keeps the dot of a connection mention reactive when a raw client connects and disconnects', async () => {
     const panelVm = new Vue({
-      data: () => ({ activeConnection: state.activeConnection }),
-      computed: {
-        currentConnectionId: panelOptions.computed.currentConnectionId,
-        currentConnected: panelOptions.computed.currentConnected,
-      },
-    }) as Vue & { currentConnected: boolean }
+      data: () => ({ activeConnection: state.activeConnection, connections: [{ id: 'a', name: 'A' }] }),
+      computed: { connectionMentions: (AgentPanel as any).options.computed.connectionMentions },
+    }) as Vue & { connectionMentions: Array<{ connected: boolean }> }
+    const connected = () => panelVm.connectionMentions[0].connected
     try {
-      expect(panelVm.currentConnected).to.equal(false)
+      expect(connected()).to.equal(false)
       await establish()
       await Vue.nextTick()
-      expect(panelVm.currentConnected).to.equal(true)
+      expect(connected()).to.equal(true)
       fake.connected = false
       fake.emit('close')
       await Vue.nextTick()
-      expect(panelVm.currentConnected).to.equal(false)
+      expect(connected()).to.equal(false)
       fake.connected = true
       fake.emit('connect', { properties: {} })
       await Vue.nextTick()
-      expect(panelVm.currentConnected).to.equal(true)
+      expect(connected()).to.equal(true)
     } finally {
       panelVm.$destroy()
-      connectionBridge.unregister(view)
     }
   })
 

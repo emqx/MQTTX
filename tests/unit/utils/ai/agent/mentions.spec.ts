@@ -127,7 +127,7 @@ describe('agent connection mentions', () => {
       ])
 
       expect(prompt).to.equal(
-        '[Connections mentioned by the user: "Local broker" (id: c1), "Prod" (id: c2)] ' +
+        '[Connections attached to this message: "Local broker" (id: c1), "Prod" (id: c2)] ' +
           'Read them with get_connection before using them.',
       )
       expect(prompt).to.not.contain('password')

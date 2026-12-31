@@ -38,6 +38,7 @@ const CATEGORY_TOOLS: Record<Exclude<AgentToolCategory, 'mcp'>, readonly string[
     'subscribe',
     'unsubscribe',
     'publish',
+    'publish_batch',
     'stop_timed_publish',
     'list_messages',
     'get_messages',
@@ -78,7 +79,7 @@ const CATEGORY_ICONS: Record<AgentToolCategory, string> = {
   file: 'el-icon-folder-opened',
   skill: 'el-icon-reading',
   settings: 'el-icon-setting',
-  mcp: 'el-icon-cpu',
+  mcp: 'el-icon-suitcase',
 }
 
 /** Returns the semantic category, icon and output style for any MQTTX or MCP tool */

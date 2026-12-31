@@ -51,3 +51,26 @@ describe('initial connection list load', () => {
     }
   })
 })
+
+describe('loading the opened connection', () => {
+  it('ignores a connection that finishes loading after another one was opened', async () => {
+    const originalGet = Container.get
+    const loads: Record<string, () => void> = {}
+    ;(Container as any).get = () => ({
+      get: (id: string) => new Promise((resolve) => (loads[id] = () => resolve({ id }))),
+    })
+    const context: any = { connectionId: 'a', setCurrentConnectionId: () => undefined }
+    try {
+      const refresh = methods.loadDetail.call(context, 'a')
+      context.connectionId = 'b'
+      const opened = methods.loadDetail.call(context, 'b')
+      loads.b()
+      await opened
+      loads.a()
+      await refresh
+      expect(context.currentConnection).to.deep.equal({ id: 'b' })
+    } finally {
+      Container.get = originalGet
+    }
+  })
+})

@@ -1,8 +1,11 @@
+import '../mocks/browserStorage'
 import { expect } from 'chai'
 import fs from 'fs'
 import path from 'path'
+import { createLocalVue, shallowMount } from '@vue/test-utils'
 import { compile, parseComponent } from 'vue-template-compiler'
 import AgentComposer from '@/components/agent/AgentComposer.vue'
+import AgentPanel from '@/components/agent/AgentPanel.vue'
 import { ConnectionMention } from '@/utils/ai/agent/mentions'
 
 const methods = (AgentComposer as any).options.methods
@@ -26,7 +29,6 @@ const context = (overrides: Record<string, unknown> = {}): any => ({
   disabled: false,
   connections,
   currentConnectionId: '',
-  connectionName: '',
   skillMenuOpen: false,
   mentionMenuOpen: true,
   mentionMenuIndex: 0,
@@ -35,19 +37,17 @@ const context = (overrides: Record<string, unknown> = {}): any => ({
   $nextTick: (callback: () => void) => callback(),
   closeMentionMenu: methods.closeMentionMenu,
   closeSkillMenu: methods.closeSkillMenu,
-  closeMenus: methods.closeMenus,
   moveMentionSelection: methods.moveMentionSelection,
+  showSelectedOption: methods.showSelectedOption,
   confirmMentionSelection: methods.confirmMentionSelection,
   applyConnection: methods.applyConnection,
   selectConnection: methods.selectConnection,
   removeConnection: methods.removeConnection,
-  mentionCurrentConnection: methods.mentionCurrentConnection,
   syncMentionMenu: methods.syncMentionMenu,
   onKeydown: methods.onKeydown,
   handleEnterKey: methods.handleEnterKey,
   handleInput: () => undefined,
   clearAttachments: () => undefined,
-  resize: () => undefined,
   focus: () => undefined,
   warn: () => undefined,
   $emit: () => undefined,
@@ -196,16 +196,99 @@ describe('Agent mention menu', () => {
     expect(ctx.selectedConnections).to.deep.equal([{ id: 'c2', name: 'Beta' }])
   })
 
-  it('should mention the current connection from the composer button', () => {
-    const ctx = context({
-      currentConnectionId: 'c9',
-      connectionName: 'Local broker',
-      selectedConnections: [],
+  describe('current connection', () => {
+    const mountComposer = () => {
+      const wrapper = shallowMount(AgentComposer, {
+        localVue: createLocalVue(),
+        sync: false,
+        propsData: { model: 'deepseek-flash', connections, currentConnectionId: 'c1' },
+        mocks: { $t: (key: string) => key },
+      })
+      const composer = wrapper.vm as any
+      return {
+        wrapper,
+        composer,
+        chips: () => wrapper.findAll('[data-test="connection-chip"]').wrappers.map((chip) => chip.text()),
+        remove: () => wrapper.find('.chip-remove').trigger('click'),
+        send: () => {
+          composer.message = 'hi'
+          return composer.buildOutgoingMessage().connections
+        },
+      }
+    }
+
+    it('should be in the input and in a message by default, but not be a draft of its own', async () => {
+      const { wrapper, composer, chips, send } = mountComposer()
+      expect(chips()).to.deep.equal(['@Alpha'])
+      expect(composer.hasDraft).to.equal(false)
+      expect(composer.snapshotDraft()).to.equal(null)
+
+      expect(send()).to.deep.equal([{ id: 'c1', name: 'Alpha' }])
+      await wrapper.vm.$nextTick()
+      expect(chips()).to.deep.equal(['@Alpha'])
+
+      // A draft keeps its text only, so it follows the connection that is open later
+      composer.message = 'later'
+      expect(composer.snapshotDraft().connections).to.deep.equal([])
+      wrapper.setProps({ currentConnectionId: 'c2' })
+      await wrapper.vm.$nextTick()
+      expect(chips()).to.deep.equal(['@Beta'])
+
+      wrapper.setProps({ currentConnectionId: '' })
+      await wrapper.vm.$nextTick()
+      expect(chips()).to.deep.equal([])
+      wrapper.destroy()
     })
 
-    methods.mentionCurrentConnection.call(ctx)
+    it('should give way to the connections the user chooses', async () => {
+      const { wrapper, composer, chips, remove, send } = mountComposer()
+      composer.selectConnection({ id: 'c2', name: 'Beta' })
+      await wrapper.vm.$nextTick()
+      expect(chips()).to.deep.equal(['@Beta'])
 
-    expect(ctx.selectedConnections).to.deep.equal([{ id: 'c9', name: 'Local broker' }])
+      composer.selectConnection({ id: 'c1', name: 'Alpha' })
+      await wrapper.vm.$nextTick()
+      expect(chips()).to.deep.equal(['@Beta', '@Alpha'])
+
+      remove()
+      expect(send()).to.deep.equal([{ id: 'c1', name: 'Alpha' }])
+      wrapper.destroy()
+    })
+
+    it('should stay out of the input once it is removed, until another connection is opened', async () => {
+      const { wrapper, composer, chips, remove, send } = mountComposer()
+      remove()
+      await wrapper.vm.$nextTick()
+      expect(chips()).to.deep.equal([])
+      expect(send()).to.deep.equal([])
+      expect(send()).to.deep.equal([])
+
+      wrapper.setProps({ currentConnectionId: 'c2' })
+      await wrapper.vm.$nextTick()
+      expect(chips()).to.deep.equal(['@Beta'])
+
+      remove()
+      composer.selectConnection({ id: 'c2', name: 'Beta' })
+      expect(send()).to.deep.equal([{ id: 'c2', name: 'Beta' }])
+      await wrapper.vm.$nextTick()
+      expect(chips()).to.deep.equal(['@Beta'])
+      wrapper.destroy()
+    })
+
+    it('should load the names again when the connection was just created or renamed', () => {
+      const { onCurrentConnectionChanged } = (AgentPanel as any).options.methods
+      let refreshes = 0
+      const open = (current: unknown, showAgent = true) => {
+        const panel = { showAgent, connectionNames: { c1: 'Alpha' }, refreshConnectionsQuietly: () => refreshes++ }
+        onCurrentConnectionChanged.call(panel, current)
+        return refreshes
+      }
+      expect(open(null)).to.equal(0)
+      expect(open({ id: 'c1', name: 'Alpha' })).to.equal(0)
+      expect(open({ id: 'c3', name: 'New' }, false)).to.equal(0)
+      expect(open({ id: 'c3', name: 'New' })).to.equal(1)
+      expect(open({ id: 'c1', name: 'Renamed' })).to.equal(2)
+    })
   })
 
   it('should render the menu from the shared Skill menu shell', () => {

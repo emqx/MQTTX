@@ -57,16 +57,18 @@ function createContext(client: Partial<MqttClient> = { connected: true }) {
   const state = Vue.observable({ ...app.state, activeConnection: {} } as App)
   return Vue.observable({
     client,
-    record: { ...getDefaultRecord(), mqttVersion: '5.0' },
+    record: { ...getDefaultRecord(), id: 'A', mqttVersion: '5.0' },
     curConnectionId: 'A',
     activeConnection: state.activeConnection,
-    connectLoading: true,
+    connecting: {} as Record<string, boolean>,
+    setConnecting: options.methods.setConnecting,
     changeActiveConnection(payload: Client) {
       app.mutations.CHANGE_ACTIVE_CONNECTION(state, payload)
     },
     $notify: () => {},
     $tc: (key: string) => key,
     setShowClientInfo: () => {},
+    resubscribe: async () => {},
     $emit: () => {},
     $log: { info: () => {} },
   })
@@ -74,9 +76,8 @@ function createContext(client: Partial<MqttClient> = { connected: true }) {
 
 function onConnect(context: ReturnType<typeof createContext>, packet: IConnackPacket) {
   options.methods.onConnect.call(context, packet, {
-    id: context.curConnectionId,
     client: context.client,
-    mqttVersion: context.record.mqttVersion,
+    record: { ...context.record, id: context.curConnectionId },
   })
 }
 
@@ -145,13 +146,12 @@ describe('Desktop CONNACK response information', () => {
     const first = createMemoryClient()
     const second = createMemoryClient()
     const context = createContext({ connected: false })
-    context.connectLoading = false
-    context.record.id = 'A'
     Object.assign(context, {
+      pendingClients: {},
+      setPendingClient: options.methods.setPendingClient.bind(context),
       onConnect: options.methods.onConnect.bind(context),
       onError: () => {},
       onReConnect: options.methods.onReConnect.bind(context),
-      reTryConnectTimes: 0,
       maxReconnectTimes: 10,
       onDisconnect: () => {},
       onOffline: () => {},
@@ -173,18 +173,18 @@ describe('Desktop CONNACK response information', () => {
       await second.connect('responses/B')
       await first.close()
       first.client.reconnect()
-      expect(context.connectLoading).to.equal(true)
+      expect(context.connecting).to.deep.equal({ A: true, B: false })
       await first.connect('responses/A-reconnected')
-      expect(context.connectLoading).to.equal(false)
+      expect(context.connecting).to.deep.equal({ A: false, B: false })
       expect(context.activeConnection.A.responseInformation).to.equal('responses/A-reconnected')
       expect(context.activeConnection.B.responseInformation).to.equal('responses/B')
       expect(context.activeConnection.A.client).to.equal(first.client)
       expect(context.activeConnection.B.client).to.equal(second.client)
       await first.close()
       first.client.reconnect()
-      expect(context.connectLoading).to.equal(true)
+      expect(context.connecting).to.deep.equal({ A: true, B: false })
       await first.connect()
-      expect(context.connectLoading).to.equal(false)
+      expect(context.connecting).to.deep.equal({ A: false, B: false })
       expect(context.activeConnection.A.responseInformation).to.equal('')
       expect(context.activeConnection.B.responseInformation).to.equal('responses/B')
     } finally {

@@ -43,47 +43,34 @@
           :title="$t('agent.resize')"
           @mousedown.prevent="startHistoryResize"
         ></div>
-        <div class="chat" @click="showHistory = false">
+        <div class="chat">
           <agent-header
             :mode="mode"
             :conversation-title="currentTitle"
             :sidebar-collapsed="historyCollapsed"
             :can-export="messages.length > 0"
+            :history-open.sync="showHistory"
+            :conversations="conversations"
+            :active-id="conversationId"
+            :running-id="runningConversationId"
             @mousedown.native="startFloatDrag"
-            @history="toggleHistory"
+            @select="selectConversation"
             @new-chat="newConversation"
             @export="exportConversation"
             @toggle-full="toggleFull"
             @toggle-sidebar="toggleSidebar"
             @close="closePanel"
-            @rename="renameActiveConversation"
+            @rename="renameConversation"
+            @delete="deleteConversation"
           />
 
-          <!-- History dropdown (float mode) -->
-          <div v-if="showHistory && mode === 'float'" class="history-dropdown" @click.stop>
-            <button class="new-chat" @click="newConversation">
-              <i class="el-icon-plus"></i>
-              {{ $t('agent.newChat') }}
-            </button>
-            <div
-              v-for="conversation in conversations"
-              :key="conversation.id"
-              class="conv"
-              :class="{ active: conversation.id === conversationId }"
-              @click="selectConversation(conversation.id)"
-            >
-              <span :title="conversation.title || $t('agent.untitled')">{{
-                conversation.title || $t('agent.untitled')
-              }}</span>
-              <i v-if="conversation.id === runningConversationId" class="live el-icon-loading"></i>
-            </div>
-          </div>
-
+          <h2 v-if="isEmpty" class="welcome-title">{{ $t('agent.welcomeTitle') }}</h2>
           <agent-messages
+            v-show="!isEmpty"
             ref="messages"
             :messages="messages"
             :streaming-message="streamingMessage"
-            :is-sending="isSending"
+            :is-sending="isResponseStream && !streamingMessage"
             :connection-names="connectionNames"
             :error-message="errorMessage"
             :compacting="compacting"
@@ -94,7 +81,6 @@
             @retry="regenerate"
             @copy="copyText"
             @view="viewConnection"
-            @suggest="sendMessage"
           />
 
           <agent-credential-card
@@ -110,8 +96,6 @@
             :disabled="isSending || isResponseStream || compacting"
             :is-response-streaming="isResponseStream"
             :permission-mode="permissionMode"
-            :connection-name="currentConnectionName"
-            :connected="currentConnected"
             :model="model"
             :agent-reasoning="agentReasoning"
             :connections="connectionMentions"
@@ -122,7 +106,7 @@
             :context-usage="reportedUsage || null"
             :can-compact="canCompact"
             :compacting="compacting"
-            :follow-ups="followUpSuggestions"
+            :suggestion="agentSuggestion ? suggestion : ''"
             :queued-messages="queuedMessages"
             :queue-paused="!!activeQueue && activeQueue.paused"
             @mention-open="refreshConnectionsQuietly"
@@ -131,7 +115,6 @@
             @resume-queue="resumeQueue"
             @remove-queued="removeQueuedMessage"
             @clear-queue="clearQueuedMessages"
-            @dismiss-follow-ups="followUpsDismissed = true"
             @compact-now="compactNow"
             @abort-response="abortAIResponse"
             @update:permissionMode="setPermissionMode"
@@ -139,6 +122,7 @@
             @update:agentReasoning="setReasoning"
             @open-settings="goToSettings"
           />
+          <agent-welcome v-if="isEmpty" @suggest="sendMessage" />
         </div>
       </div>
     </div>
@@ -158,6 +142,7 @@ import AgentSidebar from './AgentSidebar.vue'
 import AgentMessages from './AgentMessages.vue'
 import AgentComposer from './AgentComposer.vue'
 import AgentCredentialCard from './AgentCredentialCard.vue'
+import AgentWelcome from './AgentWelcome.vue'
 import { AgentAttachmentPart, AgentContextUsage, AgentMessage, AgentMessagePart } from '@/types/agent'
 import { MQTTXAgent } from '@/utils/ai/agent/MQTTXAgent'
 import {
@@ -173,11 +158,11 @@ import { compactionPartOf, setToolState, toHistoryMessages } from '@/utils/ai/ag
 import { describeAgentError } from '@/utils/ai/agent/errors'
 import { deleteConversationFiles } from '@/utils/ai/agent/files'
 import { conversationToMarkdown, sanitizeExportFilename } from '@/utils/ai/agent/exportMarkdown'
-import { buildFollowUpSuggestions, FollowUpSuggestion } from '@/utils/ai/agent/followUps'
 import { materializeAttachments, OutgoingMessage } from '@/utils/ai/agent/attachments'
 import { ApprovalGate } from '@/utils/ai/agent/approval'
 import type { ApprovalDecision, PermissionMode } from '@/utils/ai/agent/approval'
 import type { AgentReasoning } from '@/utils/ai/reasoning'
+import type { AgentInstructions } from '@/utils/ai/agent/instructions'
 import { isConnectionConnected } from '@/utils/ai/agent/mentions'
 import type { ConnectionMention } from '@/utils/ai/agent/mentions'
 import { connectionBridge } from '@/utils/ai/agent/connectionBridge'
@@ -221,7 +206,9 @@ const CONNECTION_CHANGE_TOOLS = new Set([
   'delete_connection',
 ])
 
-@Component({ components: { AgentHeader, AgentSidebar, AgentMessages, AgentComposer, AgentCredentialCard } })
+@Component({
+  components: { AgentHeader, AgentSidebar, AgentMessages, AgentComposer, AgentCredentialCard, AgentWelcome },
+})
 export default class AgentPanel extends Vue {
   @Getter('openAIAPIHost') private openAIAPIHost!: string
   @Getter('openAIAPIKey') private openAIAPIKey!: string
@@ -230,6 +217,8 @@ export default class AgentPanel extends Vue {
   @Getter('agentPermissionMode') private defaultPermissionMode!: PermissionMode
   @Getter('agentMaxSteps') private agentMaxSteps!: number
   @Getter('agentReasoning') private agentReasoning!: AgentReasoning
+  @Getter('agentSuggestion') private agentSuggestion!: boolean
+  @Getter('agentInstructions') private agentInstructions!: AgentInstructions
   @Getter('activeConnection') private activeConnection!: ActiveConnection
 
   // Full screen is the Agent route; the float window is a local flag. The panel is a singleton in
@@ -273,8 +262,8 @@ export default class AgentPanel extends Vue {
   /** Unsent files and drafts stay in memory and belong to their original chat. */
   private drafts = new Map<string, OutgoingMessage>()
   private queues: Record<string, MessageQueue> = {}
-  /** Whether the user dismissed the contextual follow-up bar for the latest reply */
-  private followUpsDismissed = false
+  /** What to ask next, written by the model after a reply and shown in the empty input */
+  private suggestion = ''
   private credentialQueue: CredentialPrompt[] = []
   private connections: Pick<ConnectionModel, 'id' | 'name' | 'host' | 'port'>[] = []
   private permissionMode: PermissionMode = 'ask'
@@ -292,8 +281,9 @@ export default class AgentPanel extends Vue {
   private awaitingNotice: { close: () => void } | null = null
   private namesSyncedFor = new Set<string>()
 
+  /** Shows the start page: the title, the composer and the suggestions */
   get isEmpty(): boolean {
-    return this.messages.length === 0 && !this.isSending && !this.streamingMessage
+    return this.messages.length === 0 && !this.isLoading && !this.isSending && !this.streamingMessage
   }
 
   /** Context window of the model in use, for the meter in the composer */
@@ -303,7 +293,7 @@ export default class AgentPanel extends Vue {
 
   /** Tokens the system prompt takes in every request */
   get systemTokens(): number {
-    return estimateTokens(loadSystemPrompt(this.currentLang))
+    return estimateTokens(loadSystemPrompt(this.currentLang, this.agentInstructions))
   }
 
   /** Tokens in the context of the conversation on screen, for the meter in the composer */
@@ -325,16 +315,6 @@ export default class AgentPanel extends Vue {
   get canCompact(): boolean {
     const userTurns = this.messages.filter((message) => message.role === 'user').length
     return userTurns > KEEP_RECENT_TURNS || this.hasMore
-  }
-
-  /** Contextual follow-up suggestions based on the latest completed reply */
-  get followUpSuggestions(): FollowUpSuggestion[] {
-    if (this.followUpsDismissed || this.isSending || this.isResponseStream || this.errorMessage) return []
-    return buildFollowUpSuggestions({
-      messages: this.messages,
-      hasConnection: Boolean(this.currentConnectionName),
-      connected: this.currentConnected,
-    })
   }
 
   /** The route is the only source of full screen; the float window is a local flag */
@@ -369,17 +349,20 @@ export default class AgentPanel extends Vue {
     return this.isResponseStream ? this.conversationId : null
   }
 
-  get currentConnectionName(): string {
-    return connectionBridge.current()?.record.name || ''
+  /** The connection the user is looking at */
+  get currentConnection(): { id: string; name: string } | null {
+    const view = connectionBridge.current()
+    return view && { id: view.connectionId, name: view.record.name }
   }
 
-  get currentConnected(): boolean {
-    return isConnectionConnected(this.activeConnection, this.currentConnectionId)
-  }
-
-  /** Id of the connection the user is looking at, so its mention is listed first */
   get currentConnectionId(): string {
-    return connectionBridge.current()?.connectionId ?? ''
+    return this.currentConnection?.id ?? ''
+  }
+
+  /** The input shows it by name, and one that was just created or renamed is not in the list yet */
+  @Watch('currentConnection')
+  private onCurrentConnectionChanged(current: { id: string; name: string } | null) {
+    if (this.showAgent && current && this.connectionNames[current.id] !== current.name) this.refreshConnectionsQuietly()
   }
 
   /** Id -> name, for the tool steps and the chips of sent messages */
@@ -599,7 +582,7 @@ export default class AgentPanel extends Vue {
   /** Drags the float window by its title bar; buttons and inputs keep their own behavior */
   private startFloatDrag(event: MouseEvent) {
     if (this.mode !== 'float') return
-    if ((event.target as HTMLElement).closest('button, input, textarea, a, .el-dropdown')) return
+    if ((event.target as HTMLElement).closest('button, input, textarea, a, .el-dropdown, .el-popover')) return
     event.preventDefault()
     const start = { ...this.floatRect }
     this.dragging = true
@@ -628,10 +611,6 @@ export default class AgentPanel extends Vue {
         localStorage.setItem('agentFloatRect', JSON.stringify(this.floatRect))
       },
     )
-  }
-
-  private toggleHistory() {
-    this.showHistory = !this.showHistory
   }
 
   private emitStatus() {
@@ -738,9 +717,8 @@ export default class AgentPanel extends Vue {
       this.drafts.delete(id)
     }
     this.conversationId = id
-    this.followUpsDismissed = false
     this.errorMessage = null
-    this.showHistory = false
+    this.suggestion = ''
     this.estimatedTokens = 0
   }
 
@@ -797,10 +775,6 @@ export default class AgentPanel extends Vue {
     } catch {
       // cancelled
     }
-  }
-
-  private renameActiveConversation() {
-    if (this.conversationId) this.renameConversation(this.conversationId)
   }
 
   private async applyRename(id: string, title: string) {
@@ -1000,7 +974,6 @@ export default class AgentPanel extends Vue {
         parts.push({ type: 'connection', connectionId: connection.id, name: connection.name })
       }
       this.errorMessage = null
-      this.followUpsDismissed = false
       this.overflowRetried = false
       await this.saveUserMessage(id, content, parts)
       if (queue && queue.items[0] === payload) {
@@ -1055,6 +1028,7 @@ export default class AgentPanel extends Vue {
   private async generateAIResponse(model = this.model, forceCompact = false): Promise<void> {
     // The names are only needed while rendering tool steps, so this does not block the request
     this.refreshConnections().catch((error) => this.$log.warn(`[Agent] Failed to refresh connection names: ${error}`))
+    this.suggestion = ''
     const agent = this.initializeAgent(model)
 
     this.isSending = true
@@ -1167,6 +1141,8 @@ export default class AgentPanel extends Vue {
   }
 
   private initializeAgent(model = this.model): MQTTXAgent {
+    // A suggestion that the previous agent still writes comes too late
+    this.aiAgent?.abort()
     // Each reply owns its approval gate, even when the user switches conversations.
     const gate = new ApprovalGate()
     this.gate = gate
@@ -1183,9 +1159,6 @@ export default class AgentPanel extends Vue {
       allowedTools: this.allowedTools,
       maxSteps: this.agentMaxSteps || 50,
       reasoning: this.agentReasoning,
-      onStreamStart: () => {
-        if (gate === this.gate) this.isSending = false
-      },
       onUpdate: (responseMessage) => {
         if (gate === this.gate) this.scheduleStreamUpdate(responseMessage)
       },
@@ -1254,23 +1227,37 @@ export default class AgentPanel extends Vue {
     } else if (!hasContent || !this.conversations.some((conversation) => conversation.id === targetId)) {
       return
     }
+    const saved: AgentMessage = { ...responseMessage, id: getAgentMessageId() }
     // A stopped reply may still be saved in its original chat, but cannot advance another queue.
     if (hasContent) {
       const { agentMessageService, agentConversationService } = useServices()
-      const saved: AgentMessage = { ...responseMessage, id: getAgentMessageId() }
       await agentMessageService.create(saved)
-      // Only show it if the user is still looking at the conversation it belongs to
-      if (gate === this.gate && targetId && targetId === this.conversationId) {
-        this.messages.push(saved)
-      }
       if (targetId) await agentConversationService.touch(targetId)
     }
+    // Only show it if the user is still looking at the conversation it belongs to
     if (gate !== this.gate || targetId !== this.conversationId) return
     this.refreshConnectionsQuietly()
+    // Both in one step, or the reply shows twice or not at all for a moment
+    if (hasContent) this.messages.push(saved)
     this.resetResponseState()
     void this.refreshContextUsage()
 
-    if (outcome === 'complete' && !this.startCancelled) await this.sendNextQueued()
+    if (outcome === 'complete' && !this.startCancelled) {
+      await this.sendNextQueued()
+      void this.refreshSuggestion()
+    }
+  }
+
+  /** Every suggestion is a request of its own, so it is only made while the setting is on and the input can show it */
+  private async refreshSuggestion(): Promise<void> {
+    const agent = this.aiAgent
+    if (!this.agentSuggestion || this.currentPublishMsg || !agent || this.isSending || this.isResponseStream) return
+    try {
+      const suggestion = await agent.suggestFollowUp(this.messages)
+      if (agent === this.aiAgent) this.suggestion = suggestion
+    } catch (error) {
+      if (agent === this.aiAgent) this.$log.warn(`[Agent] Failed to suggest a message: ${describeAgentError(error)}`)
+    }
   }
 
   private resetResponseState(): void {
@@ -1353,8 +1340,12 @@ export default class AgentPanel extends Vue {
       if (id !== this.conversationId) return
       this.hasMore = hasMore
       this.messages = this.removeDuplicates([...(newMessages as AgentMessage[]), ...this.messages])
-      if (this.messages.length) this.$nextTick(() => this.scrollToBottom('auto'))
-      if (reset === true) void this.refreshContextUsage()
+      if (reset === true) {
+        this.$nextTick(() => this.scrollToBottom(true))
+        void this.refreshContextUsage()
+      } else {
+        ;(this.$refs.messages as AgentMessages | undefined)?.keepPosition()
+      }
     } finally {
       if (id === this.conversationId) this.isLoading = false
     }
@@ -1376,8 +1367,8 @@ export default class AgentPanel extends Vue {
     })
   }
 
-  private scrollToBottom(behavior: ScrollBehavior = 'smooth') {
-    ;(this.$refs.messages as AgentMessages | undefined)?.scrollToBottom(behavior)
+  private scrollToBottom(instant = false) {
+    ;(this.$refs.messages as AgentMessages | undefined)?.scrollToBottom(instant)
   }
 
   private abortAIResponse(): void {
@@ -1425,12 +1416,18 @@ export default class AgentPanel extends Vue {
     })
   }
 
+  /** Closing the window or going full screen without a click, such as by shortcut, closes the list too */
+  @Watch('mode')
+  @Watch('showAgent')
+  private closeHistory() {
+    this.showHistory = false
+  }
+
   @Watch('showAgent')
   private onShowChange() {
     this.emitStatus()
     // Connections may have been renamed or created outside the Agent; history shows the current names
     if (this.showAgent) this.refreshConnections()
-    this.$nextTick(() => setTimeout(() => this.scrollToBottom(), 100))
   }
 
   private created() {
@@ -1465,64 +1462,3 @@ export default class AgentPanel extends Vue {
   }
 }
 </script>
-
-<style lang="scss">
-.history-dropdown {
-  position: absolute;
-  top: 48px;
-  left: 8px;
-  right: 8px;
-  z-index: 25;
-  max-height: 60vh;
-  overflow-y: auto;
-  background: var(--color-bg-normal);
-  border: 1px solid var(--color-border-default);
-  border-radius: 12px;
-  box-shadow: 0 8px 28px var(--color-shadow-card);
-  padding: 8px;
-  .new-chat {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    height: 36px;
-    padding: 0 12px;
-    margin-bottom: 8px;
-    border-radius: 8px;
-    border: 1px solid var(--color-border-default);
-    background: var(--color-bg-normal);
-    color: var(--color-text-title);
-    font-size: 13px;
-  }
-  .conv {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    height: 34px;
-    padding: 0 10px;
-    border-radius: 8px;
-    font-size: 13px;
-    cursor: pointer;
-    color: var(--color-text-default);
-    span {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    &:hover {
-      background: var(--color-bg-item);
-    }
-    &.active {
-      background: var(--color-bg-item);
-      color: var(--color-text-title);
-      font-weight: 500;
-    }
-    .live {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--color-main-green);
-    }
-  }
-}
-</style>

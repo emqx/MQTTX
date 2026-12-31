@@ -6,6 +6,8 @@ import { renderSkillPrompt } from './skills'
 import { renderConnectionPrompt } from './mentions'
 import { containsPem } from './attachments'
 import { redactLogLine } from './tools/logs'
+import { MASKED } from './tools/helpers'
+import { PRIVATE_FIELDS } from './connectionFields'
 
 type ToolPart = Extract<AgentMessagePart, { type: 'tool' }>
 type AttachmentPart = Extract<AgentMessagePart, { type: 'attachment' }>
@@ -84,26 +86,17 @@ const CONNECTION_TOOLS = new Set([
   'get_connection',
   'create_zero_emqx_connection',
 ])
-const PRIVATE_FIELDS = new Set([
-  'username',
-  'password',
-  'authenticationData',
-  'ca',
-  'cert',
-  'key',
-  'keyPath',
-  'certPath',
-  'certType',
-  'rejectUnauthorized',
-  'ALPNProtocols',
-])
 
 /** Strip private fields when recording, displaying or replaying a tool step. */
 export const publicToolData = (name: string, value: unknown): unknown => {
   if (!value || typeof value !== 'object') return value
   if (CONNECTION_TOOLS.has(name)) {
+    let userProperties: unknown
     return JSON.parse(
-      JSON.stringify(value, (key, field) => {
+      JSON.stringify(value, function (this: unknown, key, field) {
+        // The user chose these names, so one that is also the name of a setting stays visible, also when it is removed
+        if (this === userProperties) return PRIVATE_FIELDS.has(key) && field !== null ? MASKED : field
+        if (key === 'userProperties') userProperties = field
         if (PRIVATE_FIELDS.has(key)) return undefined
         if (key === 'path' && typeof field === 'string') return field.split(/[?#]/, 1)[0]
         return field

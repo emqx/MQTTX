@@ -203,7 +203,7 @@ describe('Desktop message ingest', () => {
       const saved: string[] = []
       const context: any = {
         ...contextFor(),
-        onClose: () => {},
+        setConnecting: () => {},
         saveMessage: (_: string, messages: MessageModel[]) => saved.push(...messages.map(({ payload }) => payload)),
       }
       const client: any = new EventEmitter()
@@ -232,7 +232,7 @@ describe('Desktop message ingest', () => {
       const savedByPage: string[] = []
       const page: any = {
         ...contextFor(),
-        onClose: () => {},
+        setConnecting: () => {},
         changeActiveConnection: () => {},
         activeConnection: { conn: { client } },
         saveMessage: (_: string, messages: MessageModel[]) =>

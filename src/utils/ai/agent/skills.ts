@@ -13,6 +13,7 @@ import cliWorkflows from '../../../../skills/mqttx-cli/references/workflows.md'
 import cliConnections from '../../../../skills/mqttx-cli/references/connections.md'
 import cliMqttFeatures from '../../../../skills/mqttx-cli/references/mqtt-features.md'
 import cliPayloads from '../../../../skills/mqttx-cli/references/payloads.md'
+import cliBatches from '../../../../skills/mqttx-cli/references/batches.md'
 import cliBenchmarks from '../../../../skills/mqttx-cli/references/benchmarks-and-simulation.md'
 import cliConfiguration from '../../../../skills/mqttx-cli/references/configuration.md'
 import cliCapabilities from '../../../../skills/mqttx-cli/references/capabilities.md'
@@ -52,6 +53,7 @@ export const CLI_REFERENCE_NAMES = [
   'connections',
   'mqtt-features',
   'payloads',
+  'batches',
   'benchmarks-and-simulation',
   'configuration',
   'capabilities',
@@ -69,6 +71,7 @@ const CLI_REFERENCES: Record<CliReferenceName, string> = {
   connections: cliConnections,
   'mqtt-features': cliMqttFeatures,
   payloads: cliPayloads,
+  batches: cliBatches,
   'benchmarks-and-simulation': cliBenchmarks,
   configuration: cliConfiguration,
   capabilities: cliCapabilities,

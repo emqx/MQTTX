@@ -34,11 +34,11 @@
     border-radius: var(--agent-radius-xs);
     font-size: 12px;
     font-weight: 500;
-    line-height: 1;
+    /* The names hide their overflow, which cuts the lower part of letters such as "g" at a line height of 1 */
+    line-height: 1.5;
   }
 
-  /* One dot for every "connected" marker: the composer button, the chips and the mention rows */
-  .pill .on-dot,
+  /* One dot for every "connected" marker: the chips and the mention rows */
   .chip-dot,
   .mention-dot {
     flex: none;
@@ -50,9 +50,6 @@
   .chip-dot.off,
   .mention-dot.off {
     background: var(--color-text-light);
-  }
-  .pill .on-dot.off {
-    background: var(--color-text-tips);
   }
 
   position: fixed;
@@ -172,9 +169,8 @@
   &.is-full .history {
     display: flex;
   }
-  /* The contents keep their open width while the sidebar animates, so they slide out instead of reflowing.
-     The row menu is left out: it is fixed-positioned and sizes itself to its items. */
-  .history > :not(.contextmenu) {
+  /* The contents keep their open width while the sidebar animates, so they slide out instead of reflowing */
+  .history > * {
     min-width: var(--agent-history-inner);
   }
   /* Once the width animation ends, the closed sidebar drops its border and leaves the tab order */
@@ -242,6 +238,13 @@
   }
   .history-new:hover {
     background: var(--color-bg-item);
+  }
+  /* The conversations by day and their row menu, in the sidebar and in the float window's popover */
+  .conversations {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
   }
   /* The list only shows its scrollbar while hovered, like the connection list */
   .history-list {
@@ -326,6 +329,35 @@
     font-size: 12px;
     line-height: 1;
     color: var(--color-main-green);
+  }
+  /* The history of the float window hangs from its button and never leaves the window, which clips it */
+  .history-popover.el-popover {
+    width: min(300px, calc(100cqw - 112px));
+    padding: 0;
+    border-radius: var(--agent-radius-md);
+    /* Not the popper color: in the night theme that is also the color of the active row */
+    background: var(--color-bg-normal);
+    box-shadow: 0 8px 28px var(--color-shadow-card);
+    line-height: normal;
+    text-align: left;
+    .popper__arrow::after {
+      border-bottom-color: var(--color-bg-normal);
+    }
+  }
+  .history-popover .history-list {
+    max-height: min(400px, calc(100cqh - 80px));
+    padding-bottom: 0;
+    border-radius: calc(var(--agent-radius-md) - 1px);
+  }
+  /* Fades the row at the bottom edge while there is more below; at the end it is the bottom padding */
+  .history-popover .history-list::after {
+    content: '';
+    position: sticky;
+    bottom: 0;
+    display: block;
+    height: var(--agent-space-4);
+    background: linear-gradient(transparent, var(--color-bg-normal));
+    pointer-events: none;
   }
 
   .chat {
@@ -413,7 +445,8 @@
     position: relative;
     cursor: pointer;
   }
-  .icon-btn:hover {
+  .icon-btn:hover,
+  .icon-btn[aria-expanded='true'] {
     background: var(--color-bg-item);
     color: var(--color-text-title);
   }
@@ -430,6 +463,10 @@
     font-size: 12px;
     z-index: 20;
     pointer-events: none;
+  }
+  /* The open history would cover half of a tooltip */
+  .agent-header .history-open .icon-btn[data-tip]:hover::after {
+    content: none;
   }
   .icon-btn:focus-visible,
   .step-row:focus-visible,
@@ -451,7 +488,6 @@
     min-height: 0;
     overflow-y: auto;
     padding: var(--agent-space-3) var(--agent-space-4) var(--agent-space-4);
-    scroll-behavior: smooth;
     scrollbar-color: transparent transparent;
   }
   .messages:hover {
@@ -582,7 +618,6 @@
     display: grid;
     place-items: center;
     flex: none;
-    margin-top: 2px;
   }
   .agent-content {
     flex: 1;
@@ -604,16 +639,17 @@
   }
 
   // Markdown in replies
+  // A reply is split into one block per paragraph, so only its outer edges drop their margin
+  .message-render > .chat-content:first-child > :first-child {
+    margin-top: 0;
+  }
+  .message-render > .chat-content:last-child > :last-child {
+    margin-bottom: 0;
+  }
   .chat-content {
     line-height: 1.8;
 
-    > :first-child {
-      margin-top: 0;
-    }
-    > :last-child {
-      margin-bottom: 0;
-    }
-    // Headings stay close to the body size: a chat reply is not a document
+    // Headings are bold text in the body size: a chat reply is not a document
     h1,
     h2,
     h3,
@@ -621,21 +657,9 @@
     h5,
     h6 {
       color: var(--color-text-title);
+      font-size: inherit;
       font-weight: 600;
-      line-height: 1.45;
-      margin: var(--agent-space-6) 0 var(--agent-space-3);
-    }
-    h1 {
-      font-size: 16px;
-    }
-    h2 {
-      font-size: 15px;
-    }
-    h3,
-    h4,
-    h5,
-    h6 {
-      font-size: 14px;
+      margin: var(--agent-space-6) 0 var(--agent-space-2);
     }
     p {
       margin: 0 0 var(--agent-space-4);
@@ -687,13 +711,11 @@
         margin: 0;
       }
     }
-    // Wide tables scroll inside a rounded wrapper without breaking native table layout
+    // Wide tables scroll inside a wrapper without breaking native table layout
     .md-table-wrap {
       max-width: 100%;
       overflow-x: auto;
-      margin: var(--agent-space-4) 0;
-      border: 1px solid var(--color-border-default);
-      border-radius: var(--agent-radius-sm);
+      margin: var(--agent-space-3) 0 var(--agent-space-4);
     }
     table {
       width: 100%;
@@ -704,18 +726,19 @@
       th,
       td {
         border-bottom: 1px solid var(--color-border-default);
-        border-right: 1px solid var(--color-border-default);
         padding: 8px 12px;
         text-align: left;
+        &:first-child {
+          padding-left: 0;
+        }
         &:last-child {
-          border-right: 0;
+          padding-right: 0;
         }
       }
       tr:last-child td {
         border-bottom: 0;
       }
       th {
-        background: var(--color-bg-primary);
         color: var(--color-text-title);
         font-weight: 600;
       }
@@ -941,13 +964,19 @@
   .msg-actions .icon-btn.copied {
     color: var(--color-main-green);
   }
+  /* Opens upward: below the last reply the composer would cover it */
+  .msg-actions .icon-btn[data-tip]:hover::after {
+    top: auto;
+    bottom: 30px;
+  }
 
-  /* Inline activity and results */
+  /* Inline activity and results: as tall as the avatar, so the two centre on each other; so is .reasoning-trigger */
   .thinking,
   .credential-status {
     display: inline-flex;
     align-items: center;
     gap: 8px;
+    min-height: var(--agent-space-6);
     font-size: 13px;
     color: var(--color-text-light);
   }
@@ -1062,7 +1091,8 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 3px 8px 3px 4px;
+    min-height: var(--agent-space-6);
+    padding: 2px 8px 2px 4px;
     margin-left: -4px;
     border: 0;
     border-radius: var(--agent-radius-xs);
@@ -1087,9 +1117,6 @@
     width: 16px;
     height: 16px;
     font-size: 13px;
-    color: var(--color-text-light);
-  }
-  .reasoning.is-streaming .reasoning-icon {
     color: var(--color-main-green);
   }
   .reasoning-label {
@@ -1170,13 +1197,18 @@
   .steps-head .count {
     color: var(--color-text-title);
     font-weight: 500;
-    flex: none;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .steps-head .count.shimmer {
     color: transparent;
   }
   .steps-head .meta {
+    flex: none;
     display: flex;
+    align-items: baseline;
     gap: var(--agent-space-2);
     color: var(--color-text-light);
     margin-left: auto;
@@ -1206,7 +1238,6 @@
     min-height: 0;
   }
   .step {
-    position: relative;
     border-top: 1px solid var(--color-border-default);
   }
   .step-row {
@@ -1224,26 +1255,6 @@
   }
   .step-row:hover {
     background: var(--color-bg-primary);
-  }
-  .step-rail {
-    position: relative;
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 16px;
-    align-self: stretch;
-  }
-  /* Vertical ChainOfThought connector line between consecutive steps */
-  .step-list.has-rail .step:not(:last-child)::after {
-    content: '';
-    position: absolute;
-    left: 19.5px;
-    top: 26px;
-    bottom: -10px;
-    width: 1px;
-    background: var(--color-border-default);
-    pointer-events: none;
-    z-index: 1;
   }
   .step-cat-ico {
     flex: none;
@@ -1399,12 +1410,8 @@
   }
   .step-row .tool-name,
   .steps-head .tool-names {
-    font-family: var(--agent-mono);
-    font-size: 11px;
-    color: var(--color-text-tips);
-    background: var(--color-bg-code);
-    padding: 1px 5px;
-    border-radius: 4px;
+    font-size: 12px;
+    color: var(--color-text-light);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1413,12 +1420,18 @@
     flex: none;
     max-width: 40%;
   }
-  /* The tool names give way first, so the count, the failure/denied meta and the arrow stay visible */
+  /* The tool names give way first, then the count, so the failure/denied meta and the arrow stay visible.
+     The factor is this large because losing even a fraction of a pixel cuts the count with an ellipsis. */
   .steps-head .tool-names {
-    flex: 0 1 auto;
+    flex: 0 99999 auto;
     min-width: 0;
   }
+  /* A narrow row has no room for them beside a failed or denied count */
+  &.is-narrow .steps-head .tool-names:has(+ .meta > :nth-child(2)) {
+    display: none;
+  }
   .step-row .dur {
+    flex: none;
     font-size: 12px;
     color: var(--color-text-tips);
     font-variant-numeric: tabular-nums;
@@ -1427,7 +1440,7 @@
     width: 16px;
     height: 16px;
     display: grid;
-    place-items: center;
+    place-content: center;
     flex: none;
   }
   .st i {
@@ -1479,9 +1492,9 @@
     flex-direction: column;
     gap: var(--agent-space-3);
   }
-  .approval:focus-visible {
-    outline: 1px solid var(--color-main-green);
-    outline-offset: 4px;
+  /* It takes the focus by itself so Enter and Esc work; only its buttons show where the keyboard is */
+  .approval:focus {
+    outline: none;
   }
   @keyframes agent-rise {
     from {
@@ -1588,9 +1601,6 @@
   }
   .btn.text:hover {
     color: var(--color-minor-red);
-  }
-  .kbd {
-    font-size: 11px;
   }
 
   /* Saved project files (inspired by AI Elements FileTree & Artifact) */
@@ -1798,7 +1808,8 @@
   .jump {
     position: sticky;
     bottom: var(--agent-space-3);
-    margin: 0 auto;
+    /* Lies over the last line, so the list keeps its height when the button comes and goes */
+    margin: -32px auto 0;
     width: 32px;
     height: 32px;
     border-radius: 50%;
@@ -2047,6 +2058,8 @@
     color: var(--color-text-title);
     font: inherit;
     line-height: 1.55;
+    /* As tall as the text or, while it is empty, the placeholder */
+    field-sizing: content;
     min-height: 24px;
     max-height: 186px;
     padding: 2px 0;
@@ -2083,24 +2096,7 @@
     color: var(--agent-amber);
     background: #e6a23c10;
   }
-  /* The "@ current connection" button speaks the same language as the connection chip */
-  .pill.ctx {
-    max-width: 180px;
-    min-width: 0;
-    flex: 0 1 auto;
-  }
-  .pill.ctx .ctx-at {
-    flex: none;
-    color: var(--color-text-default);
-  }
-  .pill.ctx .ctx-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--color-text-title);
-  }
-  /* Composer queue & contextual follow-up suggestions (inspired by AI Elements Queue & Suggestion) */
+  /* Composer queue (inspired by AI Elements Queue) */
   .composer-queue {
     max-width: var(--agent-content-max);
     margin: 0 auto var(--agent-space-2);
@@ -2193,67 +2189,6 @@
     border-radius: var(--agent-radius-xs);
     background: transparent;
     color: var(--color-text-light);
-    font-size: 12px;
-    cursor: pointer;
-    &:hover {
-      background: var(--agent-chip-bg);
-      color: var(--color-text-title);
-    }
-  }
-  .follow-ups {
-    max-width: var(--agent-content-max);
-    margin: 0 auto var(--agent-space-2);
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding: 2px 0;
-    &::-webkit-scrollbar {
-      display: none;
-    }
-  }
-  .follow-up-pill {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 26px;
-    padding: 0 10px;
-    border: 1px solid var(--color-border-default);
-    border-radius: 999px;
-    background: var(--color-bg-normal);
-    color: var(--color-text-default);
-    font-size: 12px;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: border-color 0.12s var(--agent-ease), color 0.12s var(--agent-ease),
-      background-color 0.12s var(--agent-ease);
-    i {
-      font-size: 12px;
-      color: var(--color-main-green);
-    }
-    &:hover {
-      border-color: var(--color-main-green);
-      background: var(--color-bg-primary);
-      color: var(--color-text-title);
-    }
-    &:focus-visible {
-      outline: 2px solid var(--color-main-green);
-      outline-offset: 1px;
-    }
-  }
-  .follow-up-dismiss {
-    flex: none;
-    margin-left: auto;
-    display: grid;
-    place-items: center;
-    width: 22px;
-    height: 22px;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--color-text-tips);
     font-size: 12px;
     cursor: pointer;
     &:hover {
@@ -2547,8 +2482,7 @@
     white-space: nowrap;
   }
   // Icon-font glyphs centered on the first text line
-  .skill-ico,
-  .suggestion .s-ico {
+  .skill-ico {
     flex: none;
     width: 20px;
     line-height: 20px;
@@ -2638,7 +2572,7 @@
   .skill-menu .opt:hover {
     background: var(--color-bg-primary);
   }
-  /* One line per skill so all seven fit without scrolling */
+  /* One line per skill so all of them fit without scrolling */
   .skill-menu .opt > div {
     flex: 1;
     min-width: 0;
@@ -2724,52 +2658,68 @@
   }
 
   /* Welcome */
-  .welcome {
-    display: none;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    padding-top: 40px;
+  /* An empty chat is a start page: the title, the composer below it, then the suggestions.
+     The composer starts at a fixed share of the panel, so its menus know how much room is left below. */
+  &.is-empty {
+    --start-top: 34cqh;
   }
-  &.is-empty .welcome {
-    display: flex;
-  }
-  &.is-empty .conversation {
-    display: none;
-  }
-  .welcome .mark {
-    width: 52px;
-    height: 52px;
-    border-radius: var(--agent-radius-lg);
-    border: 1px solid var(--color-border-default);
-    background: var(--color-bg-normal);
+  .welcome-title {
+    flex: none;
     display: grid;
-    place-items: center;
-    margin-bottom: 16px;
-    box-shadow: 0 6px 18px var(--color-shadow-card);
-  }
-  .welcome h2 {
-    margin: 0 0 6px;
+    place-content: end center;
+    height: calc(var(--start-top) - 48px);
+    margin: 0;
+    padding: 0 var(--agent-space-4) 20px;
     color: var(--color-text-title);
     font-size: 20px;
-    font-weight: 600;
+    font-weight: 500;
+    line-height: 1.4;
+    text-align: center;
   }
-  .welcome p {
-    margin: 0 0 var(--agent-space-6);
-    color: var(--color-text-light);
-    max-width: 420px;
-    line-height: 1.6;
+  &.is-full .welcome-title {
+    padding-bottom: 28px;
+    font-size: 26px;
+  }
+  /* Room for three lines, so the start page invites a full question */
+  &.is-empty .composer textarea {
+    min-height: 70px;
+  }
+  &.is-empty .composer-wrap::before,
+  &.is-empty .composer-wrap .composer-hint {
+    display: none;
+  }
+  &.is-empty .composer-wrap .menu {
+    /* Below the composer, but still usable when a long draft expands it */
+    --menu-top: min(100%, 33cqh);
+    top: var(--menu-top);
+    bottom: auto;
+    max-height: calc(100cqh - var(--start-top) - var(--menu-top) - 40px);
+    overflow-y: auto;
+  }
+  .welcome {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: var(--agent-space-2);
+    padding: var(--agent-space-2) var(--agent-space-3);
+  }
+  &.is-full .welcome {
+    padding: var(--agent-space-3) var(--agent-space-6);
   }
   .suggestions {
+    min-height: 0;
+    overflow-y: auto;
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--agent-space-2);
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--agent-space-3);
     width: 100%;
-    max-width: 560px;
+    max-width: var(--agent-content-max);
+    margin: 0 auto;
   }
-  // The side panel can be narrow in a wide window, so this follows the panel width, not the viewport
-  &.is-narrow .suggestions {
-    grid-template-columns: 1fr;
+  &.is-full .suggestions {
+    gap: var(--agent-space-4);
   }
   // The permission pill keeps its icon and tooltip so the connection chip has room
   &.is-narrow .pill.mode .mode-label {
@@ -2788,33 +2738,64 @@
     display: none;
   }
   .suggestion {
-    text-align: left;
-    padding: var(--agent-space-2) var(--agent-space-3);
-    border-radius: var(--agent-radius-md);
-    border: 1px solid var(--color-border-default);
-    background: var(--color-bg-normal);
-    color: var(--color-text-title);
-    font-size: 13px;
-    line-height: 1.5;
     display: flex;
-    gap: var(--agent-space-2);
+    flex-direction: column;
+    gap: var(--agent-space-1);
+    min-width: 0;
+    padding: 14px;
+    border: 1px solid var(--color-border-default);
+    border-radius: var(--agent-radius-md);
+    background: var(--color-bg-normal);
+    text-align: left;
+    line-height: 20px;
     cursor: pointer;
   }
   .suggestion:hover {
-    border-color: var(--color-main-green);
-    background: var(--color-bg-primary);
+    background: var(--color-bg-item);
   }
-  .suggestion small {
-    display: block;
+  .suggestion:focus-visible {
+    outline-offset: -2px;
+  }
+  .suggestion .s-ico {
+    margin-bottom: var(--agent-space-2);
+    line-height: 20px;
+    color: var(--color-main-green);
+  }
+  .suggestion .s-title {
+    color: var(--color-text-title);
+    font-size: 13px;
+  }
+  .suggestion .s-desc {
     color: var(--color-text-light);
     font-size: 12px;
-    margin-top: 2px;
+    text-wrap: balance;
   }
-  .suggestion code {
-    background: var(--color-bg-code);
-    padding: 0 4px;
-    border-radius: 3px;
-    font-size: 12px;
+  &.is-full .suggestion {
+    padding: var(--agent-space-4);
+    .s-title {
+      font-size: 14px;
+    }
+  }
+  /* One line each before the descriptions need more than two lines in three columns */
+  @container (max-width: 499px) {
+    .suggestions {
+      grid-template-columns: 1fr;
+      gap: var(--agent-space-2);
+    }
+    .suggestion {
+      flex-direction: row;
+      align-items: center;
+      gap: var(--agent-space-2);
+      padding: var(--agent-space-2) var(--agent-space-3);
+      .s-ico {
+        width: 20px;
+        margin: 0;
+        text-align: center;
+      }
+      .s-desc {
+        display: none;
+      }
+    }
   }
 
   /* Icon fonts: the font-size per glyph compensates the different ink sizes so a row looks even.
@@ -2822,8 +2803,7 @@
   .icon-btn i {
     line-height: 1;
   }
-  /* Title bar: ~14px ink. Element only, except the sidebar toggle, which is the iconfont pair the
-     left navigation also uses for showing/hiding the connection list. */
+  /* Title bar: ~14px ink. Element only, except the sidebar toggle shared with the connection list. */
   .agent-header .icon-btn .iconfont {
     font-size: 16px; /* icon-show/hide-connections: 14.1x12.1 */
   }
@@ -2832,12 +2812,9 @@
   .agent-header .icon-btn .el-icon-download {
     font-size: 17px;
   }
-  .agent-header .icon-btn .el-icon-time {
+  .agent-header .icon-btn .el-icon-time,
+  .agent-header .icon-btn .el-icon-circle-plus-outline {
     font-size: 18px; /* 15.8x15.8 */
-  }
-  .agent-header .icon-btn .el-icon-chat-dot-square {
-    font-size: 17px; /* 13.8x13.3, ink sits 0.3px low */
-    transform: translateY(-0.3px);
   }
   .agent-header .icon-btn .el-icon-close {
     font-size: 20px; /* 12.1x12.1; larger makes the X heavier than its neighbours */
@@ -2851,9 +2828,8 @@
   }
   /* Composer row: pills and the model selector share height/radius; icons are centered */
   .pill.attach i {
-    font-size: 16px; /* el-icon-paperclip: 12.7x13.2; the clip sits 0.6px high */
+    font-size: 12px; /* el-icon-plus: 10.2x10.2, as wide as the lock next to it */
     line-height: 1;
-    transform: translateY(0.6px);
   }
   .mode-ico {
     font-size: 14px; /* lock 10.5x12.3, bolt 12.3x12.3; both sit 0.4px high */
@@ -2870,16 +2846,16 @@
     font-size: 16px; /* el-icon-position: 13.2x13.2 */
     line-height: 1;
   }
-  /* Step states: ~12px ink */
+  /* Step states: ~10px ink */
   .st .el-icon-check {
-    font-size: 16px; /* 12.3x8.9 */
+    font-size: 14px; /* 10.8x7.8 */
   }
   .st .el-icon-close {
-    font-size: 20px; /* 12.1x12.1 */
+    font-size: 16px; /* 9.7x9.7 */
   }
   .st .el-icon-circle-close,
   .st .el-icon-loading {
-    font-size: 14px; /* 12.3x12.3 */
+    font-size: 12px; /* 10.5x10.5 */
   }
   .attachment-ico i {
     font-size: 16px;
@@ -2889,10 +2865,6 @@
   .error-block .ico i,
   .jump i {
     font-size: 16px;
-    line-height: 1;
-  }
-  .new-chat i {
-    font-size: 15px; /* el-icon-plus: 12.2x12.2 */
     line-height: 1;
   }
   .file-ico i {

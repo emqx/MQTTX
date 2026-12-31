@@ -1,18 +1,16 @@
 <template>
   <div class="step" :class="[part.state, { open: expanded, 'is-terminal': toolMeta.terminalOutput }]">
     <button class="step-row" type="button" :aria-expanded="String(expanded)" @click="toggle">
-      <span class="step-rail" aria-hidden="true">
-        <span class="st" :class="part.state">
-          <i v-if="part.state === 'done'" class="el-icon-check"></i>
-          <i v-else-if="part.state === 'error'" class="el-icon-close"></i>
-          <i v-else-if="part.state === 'denied'" class="el-icon-circle-close"></i>
-          <span v-else-if="part.state === 'awaiting-approval'" class="st-dot-warn"></span>
-          <i v-else class="el-icon-loading"></i>
-        </span>
+      <span class="st" :class="part.state" aria-hidden="true">
+        <i v-if="part.state === 'done'" class="el-icon-check"></i>
+        <i v-else-if="part.state === 'error'" class="el-icon-close"></i>
+        <i v-else-if="part.state === 'denied'" class="el-icon-circle-close"></i>
+        <span v-else-if="part.state === 'awaiting-approval'" class="st-dot-warn"></span>
+        <i v-else class="el-icon-loading"></i>
       </span>
       <i class="step-cat-ico" :class="toolMeta.icon" aria-hidden="true"></i>
       <span class="label" :class="{ shimmer: part.state === 'running' }" v-html="label"></span>
-      <code v-if="showsToolName" class="tool-name">{{ part.toolName }}</code>
+      <span v-if="showsToolName" class="tool-name">{{ part.toolName }}</span>
       <span v-if="stateBadge" class="step-badge" :class="`tone-${stateBadge.tone}`">{{ $t(stateBadge.i18nKey) }}</span>
       <a v-if="viewConnectionId" class="view" href="javascript:;" @click.stop="$emit('view', viewConnectionId)">{{
         $t('agent.view')
@@ -226,7 +224,7 @@ export default class AgentStep extends Vue {
     const withTitle = input.title
       ? withName.replace(escapeHtml(input.title), `<strong>${escapeHtml(input.title)}</strong>`)
       : withName
-    const showsConnectionSuffix = ['subscribe', 'unsubscribe', 'publish'].includes(this.part.toolName)
+    const showsConnectionSuffix = ['subscribe', 'unsubscribe', 'publish', 'publish_batch'].includes(this.part.toolName)
     const withConnection =
       showsConnectionSuffix && this.connectionName
         ? `${withTitle} <span class="conn">${escapeHtml(this.connectionName)}</span>`

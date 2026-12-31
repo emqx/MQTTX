@@ -1,18 +1,30 @@
 import time from '@/utils/time'
+import { BROKER_CREDENTIALS, readAgentFields, usesMqtt5 } from '../connectionFields'
 
 export const MASKED = '***'
 export const PAYLOAD_LIMIT = 2000
 
 export const hasCredentials = (record: ConnectionModel): boolean =>
   Boolean(
-    record.username ||
-      record.password ||
-      record.ca ||
-      record.cert ||
-      record.key ||
-      record.properties?.authenticationMethod ||
+    BROKER_CREDENTIALS.some((name) => record[name as keyof ConnectionModel]) ||
       record.properties?.authenticationData?.length,
   )
+
+export const hasUserProperties = ({ properties }: Pick<ConnectionModel | WillModel, 'properties'>): boolean =>
+  Object.keys(properties?.userProperties ?? {}).length > 0
+
+/** Whether connecting sends a will with values that the model never reads */
+export const hasPrivateWill = (record: ConnectionModel): boolean => {
+  const { lastWillTopic, lastWillPayload, properties } = record.will ?? {}
+  if (!lastWillTopic) return false
+  return (
+    !!lastWillPayload || (usesMqtt5(record) && !!(properties?.correlationData || hasUserProperties({ properties })))
+  )
+}
+
+/** Whether connecting sends saved secrets. A WebSocket query, user properties and a will can contain them as well */
+export const sendsSecrets = (record: ConnectionModel): boolean =>
+  hasCredentials(record) || /[?#]/.test(record.path) || hasUserProperties(record) || hasPrivateWill(record)
 
 /** Truncates a payload so a large message cannot flood the model context */
 export const truncatePayload = (payload: string): { payload: string; truncated?: boolean } =>
@@ -21,17 +33,8 @@ export const truncatePayload = (payload: string): { payload: string; truncated?:
 /** Removes secrets from a connection record before it is returned to the model */
 export const sanitizeConnection = (record: ConnectionModel, connected: boolean) => ({
   id: record.id,
-  name: record.name,
-  host: record.host,
-  port: record.port,
-  protocol: record.protocol,
-  // WebSocket query strings can contain access tokens.
-  path: record.path?.split(/[?#]/, 1)[0],
-  clientId: record.clientId,
+  ...readAgentFields(record),
   hasCredentials: hasCredentials(record),
-  mqttVersion: record.mqttVersion,
-  clean: record.clean,
-  keepalive: record.keepalive,
   ssl: record.ssl,
   connected,
   subscriptions: (record.subscriptions ?? []).map((sub) => ({
@@ -39,14 +42,6 @@ export const sanitizeConnection = (record: ConnectionModel, connected: boolean) 
     qos: sub.qos,
     disabled: sub.disabled,
   })),
-  will: record.will
-    ? {
-        lastWillTopic: record.will.lastWillTopic,
-        lastWillQos: record.will.lastWillQos,
-        lastWillRetain: record.will.lastWillRetain,
-        hasPayload: Boolean(record.will.lastWillPayload),
-      }
-    : null,
 })
 
 export const now = (): string => time.getNowDate()
