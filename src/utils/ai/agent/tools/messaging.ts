@@ -58,13 +58,14 @@ export const createMessagingTools = (deps: AgentToolDeps): ToolSet => ({
     execute: async ({ connectionId, topic, qos, nl, rap, rh }) => {
       const view = await deps.bridge.open(connectionId)
       assertConnected(view)
-      await withTimeout(
+      const { error, rejected } = await withTimeout(
         view.subscribe({ topic, qos: qos ?? 0, nl, rap, rh, disabled: false, createAt: now() }),
         SUBSCRIBE_TIMEOUT,
         `The broker did not answer the subscription to ${topic} within ${SUBSCRIBE_TIMEOUT / 1000}s`,
       )
-      if (!(view.record.subscriptions ?? []).some((sub) => sub.topic === topic)) {
-        throw new Error(`The broker rejected the subscription to ${topic}`)
+      if (error) throw error
+      if (rejected.length) {
+        throw new Error(`The broker rejected the subscription to ${rejected.map(({ topic }) => topic).join(', ')}`)
       }
       return { subscribed: true, topic, qos: qos ?? 0 }
     },

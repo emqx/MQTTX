@@ -84,7 +84,7 @@ describe('MQTT tools', () => {
         disconnectCalls += 1
         client.connected = false
       },
-      subscribe: async () => undefined,
+      subscribe: async ({ topic }: { topic: string }) => ({ accepted: [topic], rejected: [] }),
       unsubscribe: async () => true,
       publish: async (message: MessageModel, type: PayloadType) => {
         publishCalls.push({ topic: message.topic, type, properties: message.properties })
@@ -903,7 +903,8 @@ describe('MQTT tools', () => {
 
   it('subscribes and verifies the subscription was accepted', async () => {
     let subscribed: any
-    view = { ...view, subscribe: async (sub: any) => (subscribed = sub) } as ConnectionView
+    const { subscribe } = view
+    view = { ...view, subscribe: (sub) => subscribe((subscribed = sub)) } as ConnectionView
     deps.bridge.current = () => view
     const tools = createMessagingTools(deps)
 
@@ -912,19 +913,24 @@ describe('MQTT tools', () => {
     expect(subscribed.topic).to.equal('a/#')
   })
 
-  it('fails when the broker rejects a subscription', async () => {
-    view = { ...view, record: { ...connection, subscriptions: [] } as ConnectionModel } as ConnectionView
-    deps.bridge.current = () => view
-    const tools = createMessagingTools(deps)
+  for (const [reason, answer, expected] of [
+    ['the broker rejects a subscription', { rejected: [{ topic: 'a/#', code: 135 }] }, 'The broker rejected'],
+    ['a subscription cannot be sent', { rejected: [], error: new Error('Invalid topic a/#/b') }, 'Invalid topic'],
+  ] as const) {
+    it(`fails when ${reason}`, async () => {
+      view = { ...view, subscribe: async () => ({ accepted: [], ...answer }) } as unknown as ConnectionView
+      deps.bridge.current = () => view
+      const tools = createMessagingTools(deps)
 
-    let error: Error | undefined
-    try {
-      await tools.subscribe.execute!({ connectionId: 'c1', topic: 'a/#', qos: 1 } as any, {} as any)
-    } catch (caught) {
-      error = caught as Error
-    }
-    expect(error?.message).to.contain('rejected')
-  })
+      let error: Error | undefined
+      try {
+        await tools.subscribe.execute!({ connectionId: 'c1', topic: 'a/#', qos: 1 } as any, {} as any)
+      } catch (caught) {
+        error = caught as Error
+      }
+      expect(error?.message).to.contain(expected)
+    })
+  }
 
   it('waits for messages, attaching the listener before the first await', async () => {
     const tools = createMessagingTools(deps)

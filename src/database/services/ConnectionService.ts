@@ -99,13 +99,7 @@ export default class ConnectionService {
         data?.messages
           ?.sort((a, b) => (moment(new Date(a.createAt), sqliteDateFormat).isBefore(new Date(b.createAt)) ? -1 : 1))
           .map((entity) => ConnectionService.messageEntityToModel(entity)) ?? [],
-      subscriptions:
-        data?.subscriptions
-          ?.sort((a, b) => (moment(new Date(a.createAt), sqliteDateFormat).isBefore(new Date(b.createAt)) ? -1 : 1))
-          .map((sub) => ({
-            ...sub,
-            userProperties: sub.userProperties ? JSON.parse(sub.userProperties) : undefined,
-          })) ?? [],
+      subscriptions: SubscriptionService.entitiesToModels(data?.subscriptions ?? []),
       will: willModel,
       properties: {
         sessionExpiryInterval,
@@ -263,7 +257,7 @@ export default class ConnectionService {
     reportProgress(1 / 3)
     if (data.subscriptions) {
       const subscriptionService = new SubscriptionService(manager.getRepository(SubscriptionEntity))
-      await subscriptionService.updateSubscriptions(id, data.subscriptions)
+      await subscriptionService.changeSubscriptions(id, () => data.subscriptions)
     }
     reportProgress(2 / 3)
     if (data.messages?.length) {

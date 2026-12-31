@@ -1,6 +1,7 @@
 import Vue from 'vue'
 import type { MqttClient } from 'mqtt'
 import { onWebSocketRefused } from '@/utils/webSocketErrors'
+import type { SubscribeResult } from '@/utils/subscriptionUtils'
 
 const CONNECTION_ERROR_CODES = new Set([
   'ECONNREFUSED',
@@ -54,7 +55,8 @@ export interface ConnectionView {
   connect(): Promise<boolean | void>
   cancelConnect(connection: OpenedConnection): void
   disconnect(): void
-  subscribe(sub: Partial<SubscriptionModel> & { topic: string; qos: QoS }): Promise<void>
+  /** Resolves with the answer of the broker for this connection, also when another one is shown by then */
+  subscribe(sub: Partial<SubscriptionModel> & { topic: string; qos: QoS }): Promise<SubscribeResult>
   unsubscribe(topic: string): Promise<boolean>
   /** The signal only cancels it before the message is sent */
   publish(message: PublishDraft, type: PayloadType, abortSignal?: AbortSignal): Promise<void>

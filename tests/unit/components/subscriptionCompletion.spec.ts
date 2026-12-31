@@ -22,14 +22,14 @@ describe('Subscription completion', () => {
       subLoading: true,
       $log: { info: (message: string) => events.push(message), error: (message: string) => events.push(message) },
       $emit: (...args: unknown[]) => events.push(args),
-      getCurrentConnection: () => {},
-      saveTopicToSubList: methods.saveTopicToSubList,
-      latestRecord: methods.latestRecord,
-      syncSubscriptions: async () => undefined,
+      showDialog: true,
+      toSubscriptions: methods.toSubscriptions,
+      addTopics: methods.addTopics,
+      changeSubscriptions: methods.changeSubscriptions,
       subscribe: methods.subscribe,
       client: {
-        subscribe: (topic: string, _options: unknown, callback: SubscribeCallback) => {
-          topics.push(topic)
+        subscribe: (requested: string[], _options: unknown, callback: SubscribeCallback) => {
+          topics.push(...requested)
           callbacks.push(callback)
         },
       },
@@ -40,16 +40,14 @@ describe('Subscription completion', () => {
   it('resolves success after persistence without waiting for a timer', async () => {
     const { context, callbacks } = createContext()
     let finishSync!: () => void
-    context.syncSubscriptions = (record: unknown, subscriptions: unknown, closeDialog: boolean) => {
-      expect(record).to.equal(context.record)
-      expect(subscriptions).to.equal(context.record.subscriptions)
-      expect(closeDialog).to.equal(true)
+    context.changeSubscriptions = (...args: unknown[]) => {
+      methods.changeSubscriptions.apply(context, args)
       return new Promise<void>((resolve) => {
         finishSync = resolve
       })
     }
     let resolved = false
-    const completion = methods.subscribe.call(context, context.subRecord).then(() => {
+    const completion = methods.subscribeFromDialog.call(context, context.subRecord).then(() => {
       resolved = true
     })
     await Promise.resolve()
@@ -57,53 +55,47 @@ describe('Subscription completion', () => {
 
     const callbackCompletion = callbacks[0](null, [{ topic: 'test/topic', qos: 1 }])
     await Promise.resolve()
-    expect(context.subLoading).to.equal(false)
     expect(context.record.subscriptions.map((sub: any) => sub.topic)).to.deep.equal(['test/topic'])
-    expect(resolved).to.equal(false)
+    expect([resolved, context.subLoading, context.showDialog]).to.deep.equal([false, true, true])
 
     finishSync()
     await callbackCompletion
-    await Promise.resolve()
-    expect(resolved).to.equal(true)
     await completion
+    expect([resolved, context.subLoading, context.showDialog]).to.deep.equal([true, false, false])
   })
 
   it('resolves an error after emitting without waiting for a timer', async () => {
     const { context, callbacks, events } = createContext()
     let resolved = false
-    const completion = methods.subscribe.call(context, context.subRecord).then(() => {
+    const completion = methods.subscribeFromDialog.call(context, context.subRecord).then(() => {
       resolved = true
     })
     await Promise.resolve()
     expect(resolved).to.equal(false)
 
     await callbacks[0](new Error('subscribe failed'))
-    await Promise.resolve()
-    expect(resolved).to.equal(true)
-    expect(context.subLoading).to.equal(false)
-    expect(context.record.subscriptions).to.have.length(0)
-    expect(events).to.deep.include(['onSubError', 'Error: subscribe failed', 'Topics: "test/topic"', context.record])
     await completion
+    expect([resolved, context.subLoading, context.showDialog]).to.deep.equal([true, false, true])
+    expect(context.record.subscriptions).to.have.length(0)
+    expect(events).to.deep.include(['onSubError', 'Error: subscribe failed', 'Topics: ["test/topic"]', context.record])
   })
 
   it('resolves missing grants without waiting for a timer', async () => {
     const { context, callbacks } = createContext()
-    context.syncSubscriptions = () => {
+    context.changeSubscriptions = () => {
       throw new Error('Missing grants must not be persisted')
     }
     let resolved = false
-    const completion = methods.subscribe.call(context, context.subRecord).then(() => {
+    const completion = methods.subscribeFromDialog.call(context, context.subRecord).then(() => {
       resolved = true
     })
     await Promise.resolve()
     expect(resolved).to.equal(false)
 
     await callbacks[0](null, undefined)
-    await Promise.resolve()
-    expect(resolved).to.equal(true)
-    expect(context.subLoading).to.equal(false)
-    expect(context.record.subscriptions).to.have.length(0)
     await completion
+    expect([resolved, context.subLoading, context.showDialog]).to.deep.equal([true, false, true])
+    expect(context.record.subscriptions).to.have.length(0)
   })
 
   it('saves only accepted topics when MQTT.js returns a mixed SUBACK with an error', async () => {
@@ -112,7 +104,7 @@ describe('Subscription completion', () => {
     context.subRecord.topic = 'allowed,denied'
     const errors: [string, number][] = []
     context.$emit = (_event: string, topic: string, code: number) => errors.push([topic, code])
-    const completion = methods.subscribe.call(context, context.subRecord)
+    const completion = methods.subscribeFromDialog.call(context, context.subRecord)
     await callbacks[0](
       new Error('Subscribe error'),
       [
@@ -135,7 +127,7 @@ describe('Subscription completion', () => {
         order.push('error')
       }
     }
-    const completion = methods.subscribe.call(context, context.subRecord).then(() => {
+    const completion = methods.subscribeFromDialog.call(context, context.subRecord).then(() => {
       order.push('resolved')
     })
     await Promise.resolve()

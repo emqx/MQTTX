@@ -270,8 +270,9 @@ import time from '@/utils/time'
 import { getSubscriptionId } from '@/utils/idGenerator'
 import getContextmenuPosition from '@/utils/getContextmenuPosition'
 import { LeftValues } from '@/utils/styles'
-import { hasPersistentSession, subscribeTopics } from '@/utils/subscriptionUtils'
+import { hasPersistentSession, subscribeTopics, SubscribeResult } from '@/utils/subscriptionUtils'
 import type { OpenedConnection } from '@/utils/ai/agent/connectionBridge'
+import type { SubscriptionsChange } from '@/database/services/SubscriptionService'
 
 @Component({
   components: {
@@ -371,17 +372,13 @@ export default class SubscriptionsList extends Vue {
     return this.record.subscriptions
   }
 
-  /** The record to change once the broker has answered: another connection can be shown by then, or this one reloaded */
-  private latestRecord(record: ConnectionModel): ConnectionModel {
-    return this.record.id === record.id ? this.record : record
-  }
-
   private setColor() {
     this.topicColor = getRandomColor()
   }
 
   private setNewSubscribeId() {
     this.subRecord.id = getSubscriptionId()
+    this.subRecord.createAt = time.getNowDate()
   }
 
   private getSubForm() {
@@ -433,127 +430,93 @@ export default class SubscriptionsList extends Vue {
       this.subLoading = true
       this.subRecord.color = this.topicColor || this.getBorderColor()
       if (!this.isEdit) {
-        await this.subscribe(this.subRecord)
+        await this.subscribeFromDialog(this.subRecord)
       } else {
         this.updateSub()
       }
     })
   }
 
-  private saveTopicToSubList(
-    subscriptions: SubscriptionModel[],
-    topic: string,
-    qos: QoS,
-    index?: number,
-    aliasArr?: string[],
-    id?: string,
-  ): void {
-    const existTopicIndex: number = subscriptions.findIndex((item: SubscriptionModel) => item.topic === topic)
-    if (existTopicIndex !== -1) {
-      // Re-subscribing an existing topic: sync the record with the options just sent to the broker
-      const { nl, rap, rh, subscriptionIdentifier, userProperties } = this.subRecord
-      Object.assign(subscriptions[existTopicIndex], { qos, nl, rap, rh, subscriptionIdentifier, userProperties })
-    } else {
-      let { topic: unuseTopic, id: recordID, color, alias, ...others } = this.subRecord
-      if (index !== undefined && aliasArr !== undefined) {
-        alias = aliasArr ? aliasArr[index] : alias
-        if (index > 0) {
-          color = getRandomColor()
-          id = getSubscriptionId()
-        }
-      }
-      subscriptions.push({
-        topic,
-        id: id ?? recordID,
-        color,
-        alias,
-        ...others,
-      })
-    }
+  /** The topics to save once the broker has accepted them. The dialog can hold another one by then */
+  private toSubscriptions({ topic, alias, id, color, ...options }: SubscriptionModel): SubscriptionModel[] {
+    const topics = this.multiTopics ? [...new Set(topic.split(','))].filter(Boolean) : [topic]
+    const aliases = this.multiTopics ? alias?.split(',') : [alias]
+    return topics.map((topic, index) => ({
+      ...options,
+      topic,
+      alias: aliases?.[index],
+      id: (index === 0 && id) || getSubscriptionId(),
+      color: (index === 0 && color) || getRandomColor(),
+    }))
+  }
+
+  /** Add topics, or update the options of the ones that are in the list already */
+  private addTopics(subscriptions: SubscriptionModel[], topics: SubscriptionModel[]): SubscriptionModel[] {
+    const updated = subscriptions.map((sub) => {
+      const again = topics.find(({ topic }) => topic === sub.topic)
+      if (!again) return sub
+      const { qos, nl, rap, rh, subscriptionIdentifier, userProperties } = again
+      return { ...sub, qos, nl, rap, rh, subscriptionIdentifier, userProperties }
+    })
+    return [...updated, ...topics.filter(({ topic }) => !subscriptions.some((sub) => sub.topic === topic))]
   }
 
   public async subscribe(
-    { topic, alias, qos, nl, rap, rh, subscriptionIdentifier, userProperties, disabled, id }: SubscriptionModel,
-    isAuto?: boolean,
-    enable?: boolean,
+    sub: SubscriptionModel,
     { client, record }: OpenedConnection = this,
-  ) {
-    if (isAuto) {
-      Object.assign(this.subRecord, {
-        nl,
-        rap,
-        rh,
-        topic,
-        qos,
-        subscriptionIdentifier,
-        userProperties,
-        disabled,
-        color: getRandomColor(),
-        // Automatic subscribes share `subRecord`, so a fresh id is needed for each new topic; otherwise
-        // every topic would be persisted under the same primary key and overwrite the previous one
-        id: id ?? getSubscriptionId(),
-      })
-    }
-    if (!client.subscribe) return
+    enable = false,
+  ): Promise<SubscribeResult> {
+    if (!client.subscribe) return { accepted: [], rejected: [] }
 
-    const topicsArr = this.multiTopics ? [...new Set(topic.split(','))].filter(Boolean) : topic
-    const aliasArr = this.multiTopics ? alias?.split(',') : alias
-    const { error, accepted, rejected } = await subscribeTopics(
-      client as MqttClient,
-      topicsArr,
-      { qos, nl, rap, rh, subscriptionIdentifier, userProperties },
-      record.mqttVersion,
-    )
-    this.subLoading = false
+    const subscriptions = this.toSubscriptions(sub)
+    const topics = subscriptions.map(({ topic }) => topic)
+    const result = await subscribeTopics(client as MqttClient, topics, sub, record.mqttVersion)
+    const { error, accepted, rejected } = result
     if (error) {
-      this.$emit('onSubError', error.toString(), `Topics: ${JSON.stringify(topicsArr)}`, record)
+      this.$emit('onSubError', error.toString(), `Topics: ${JSON.stringify(topics)}`, record)
       this.$log.error(`Error subscribing to topic: ${error}`)
-      return
     }
     for (const { topic, code } of rejected) {
       setTimeout(() => this.$emit('onSubRejected', topic, code, record), 0)
     }
-    if (!accepted.length) {
+    if (accepted.length) {
+      const added = subscriptions.filter(({ topic }) => accepted.includes(topic))
+      await this.changeSubscriptions(record, (saved) =>
+        enable ? this.setSubsDisable(saved, sub.topic, false) : this.addTopics(saved, added),
+      )
+      this.$log.info(`Successfully subscribed to topic: ${accepted}`)
+    } else if (rejected.length) {
       // Rejected topics report their error on a timer; callers expect the error before subscribe() resolves
-      if (rejected.length) await new Promise((resolve) => setTimeout(resolve, 0))
-      return
+      await new Promise((resolve) => setTimeout(resolve, 0))
     }
-
-    const latest = this.latestRecord(record)
-    let { subscriptions } = latest
-    if (enable) {
-      subscriptions = this.setSubsDisable(subscriptions, topic, disabled)
-      this.$log.info(`Enabled topic: ${topic}`)
-    } else {
-      if (!Array.isArray(topicsArr)) {
-        this.saveTopicToSubList(subscriptions, topic, qos, undefined, undefined, id)
-      } else {
-        topicsArr.forEach((topic, index) => {
-          if (accepted.includes(topic)) {
-            this.saveTopicToSubList(subscriptions, topic, qos, index, aliasArr as string[], id)
-          }
-        })
-      }
-      this.$log.info(`Saved topic: ${accepted}`)
-    }
-    await this.syncSubscriptions(latest, subscriptions, true)
-    this.$log.info(`Successfully subscribed to topic: ${accepted}`)
+    return result
   }
 
-  // Sync subscriptions list with persistent storage.
-  private async syncSubscriptions(record: ConnectionModel, subscriptions: SubscriptionModel[], closeDialog = false) {
-    record.subscriptions = subscriptions
-    if (record.id) {
-      const { subscriptionService } = useServices()
-      await subscriptionService.updateSubscriptions(record.id, subscriptions)
-      // The connection can be loaded again while its topics are saved, and still have the old ones
-      const latest = this.latestRecord(record)
-      if (latest !== record) latest.subscriptions = subscriptions
-      this.changeSubs({ id: record.id, subscriptions })
+  /** Only its own request closes the dialog, not one that the Agent sends while the user types */
+  private async subscribeFromDialog(sub: SubscriptionModel, connection?: OpenedConnection) {
+    try {
+      const { accepted } = await this.subscribe(sub, connection)
+      if (accepted.length) this.showDialog = false
+    } finally {
+      this.subLoading = false
     }
-    if (closeDialog) {
-      this.showDialog = false
+  }
+
+  /** Change the topics of a connection, in the list and in the database. Another one can be shown by now */
+  private async changeSubscriptions({ id }: ConnectionModel, change: SubscriptionsChange) {
+    let shown: ConnectionModel | undefined
+    const changeShown = () => {
+      if (this.record.id !== id || this.record === shown) return
+      shown = this.record
+      shown.subscriptions = change(shown.subscriptions)
     }
+    changeShown()
+    if (!id) return
+    const { subscriptionService } = useServices()
+    const subscriptions = await subscriptionService.changeSubscriptions(id, change)
+    // It can be opened or loaded again in the meantime, with the topics from before the change
+    changeShown()
+    this.changeSubs({ id, subscriptions })
   }
 
   private async updateSub() {
@@ -563,20 +526,21 @@ export default class SubscriptionsList extends Vue {
     }
     const selectedTopic = this.selectedTopic
     const connection: OpenedConnection = { client: this.client, record: this.record }
-    const disabled = this.subRecord.disabled
+    const edited = { ...this.subRecord }
+    const { disabled } = edited
     const res = await this.unsubscribe({ ...selectedTopic, disabled }, disabled)
     if (!res) {
       this.subLoading = false
       return
     }
     if (!disabled) {
-      // subLoading is reset once the broker has answered
-      this.subscribe(this.subRecord, false, false, connection)
+      await this.subscribeFromDialog(edited, connection)
       return
     }
-    const record = this.latestRecord(connection.record)
-    const updatedSubs = record.subscriptions.map((sub) => (sub.id === selectedTopic.id ? { ...this.subRecord } : sub))
-    await this.syncSubscriptions(record, updatedSubs, true)
+    await this.changeSubscriptions(connection.record, (subscriptions) =>
+      subscriptions.map((sub) => (sub.id === selectedTopic.id ? edited : sub)),
+    )
+    this.showDialog = false
     this.subLoading = false
   }
 
@@ -605,7 +569,7 @@ export default class SubscriptionsList extends Vue {
             return false
           }
           if (record.id) {
-            await this.removeLocalSubscription(this.latestRecord(record), row, disable)
+            await this.removeLocalSubscription(record, row, disable)
             this.$log.info(`Unsubscribe topic: ${topic}`)
             resolve(true)
             return true
@@ -647,17 +611,12 @@ export default class SubscriptionsList extends Vue {
     { topic, disabled }: SubscriptionModel,
     disable?: boolean,
   ) {
-    const { subscriptions } = record
-    if (disable) {
-      await this.syncSubscriptions(record, this.setSubsDisable(subscriptions, topic, disabled))
-      this.$log.info(`Disabled topic: ${topic}`)
-    } else {
-      await this.syncSubscriptions(
-        record,
-        subscriptions.filter((sub: SubscriptionModel) => sub.topic !== topic),
-      )
-      this.$log.info(`Removed topic: ${topic}`)
-    }
+    await this.changeSubscriptions(record, (subscriptions) =>
+      disable
+        ? this.setSubsDisable(subscriptions, topic, disabled)
+        : subscriptions.filter((sub) => sub.topic !== topic),
+    )
+    this.$log.info(`${disable ? 'Disabled' : 'Removed'} topic: ${topic}`)
   }
 
   private resetSubs() {
@@ -678,12 +637,7 @@ export default class SubscriptionsList extends Vue {
   }
 
   private setSubsDisable(subscriptions: SubscriptionModel[], topic: string, disabled: boolean) {
-    return subscriptions.map((sub: SubscriptionModel) => {
-      if (sub.topic === topic) {
-        sub.disabled = disabled
-      }
-      return sub
-    })
+    return subscriptions.map((sub) => (sub.topic === topic ? { ...sub, disabled } : sub))
   }
 
   private onCopySuccess() {
@@ -767,8 +721,7 @@ export default class SubscriptionsList extends Vue {
       })
       return
     }
-    this.selectedTopic.disabled = disable
-    await this.subscribe(this.selectedTopic, false, true)
+    await this.subscribe(this.selectedTopic, undefined, true)
   }
 }
 </script>

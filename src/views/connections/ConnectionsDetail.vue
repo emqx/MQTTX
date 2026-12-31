@@ -2515,23 +2515,27 @@ export default class ConnectionsDetail extends Vue {
       createAt: time.getNowDate(),
       disabled: false,
     }
-    await this.subListRef.subscribe(sysTopic, true)
+    await this.subListRef.subscribe(sysTopic)
     this.$router.push({ name: 'TrafficMonitor', query: { connectionId: this.record.id } })
   }
 
   // Subscribe the saved topics of a connection that has just connected, also when another one is shown
   private async resubscribe({ client, record }: OpenedConnection) {
     if (!client.options?.resubscribe) return
-    const { connectionService } = useServices()
+    const { subscriptionService } = useServices()
     // The topics can have changed since the client was created
-    const saved = await connectionService.get(record.id!, { remember: false })
-    for (const sub of saved?.subscriptions ?? []) {
-      if (sub.disabled) continue
-      this.$log.info(`Resubscription in progress for topic: ${sub.topic}`)
-      const { error, rejected } = await subscribeTopics(client as MqttClient, sub.topic, sub, record.mqttVersion)
-      if (error) this.handleSubTopicError(error.toString(), `Topics: ${sub.topic}`, record)
-      for (const { topic, code } of rejected) this.handleSubRejected(topic, code, record)
-    }
+    const saved = await subscriptionService.getSubscriptions(record.id!)
+    // All are sent at once: one that is removed or disabled from now on is unsubscribed after that
+    await Promise.all(
+      saved
+        .filter(({ disabled }) => !disabled)
+        .map(async (sub) => {
+          this.$log.info(`Resubscription in progress for topic: ${sub.topic}`)
+          const { error, rejected } = await subscribeTopics(client as MqttClient, sub.topic, sub, record.mqttVersion)
+          if (error) this.handleSubTopicError(error.toString(), `Topics: ${sub.topic}`, record)
+          for (const { topic, code } of rejected) this.handleSubRejected(topic, code, record)
+        }),
+    )
   }
 
   // Show use script dialog
@@ -2670,12 +2674,8 @@ export default class ConnectionsDetail extends Vue {
       connect: () => this.connect(),
       cancelConnect: (connection) => this.forceCloseTheConnection(connection),
       disconnect: () => this.disconnect(),
-      subscribe: async (sub) => {
-        await this.subListRef.subscribe(
-          { disabled: false, createAt: time.getNowDate(), ...sub } as SubscriptionModel,
-          true,
-        )
-      },
+      subscribe: (sub) =>
+        this.subListRef.subscribe({ disabled: false, createAt: time.getNowDate(), ...sub } as SubscriptionModel),
       unsubscribe: async (topic) => {
         const subList = this.subListRef as unknown as {
           subsList: SubscriptionModel[]
